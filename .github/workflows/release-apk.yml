@@ -29,6 +29,16 @@ jobs:
       - name: Install Android SDK platform
         run: sdkmanager "platforms;android-36.1" "build-tools;36.0.0"
 
+      - name: Configure Neshan API keys
+        env:
+          NESHAN_API_KEY: ${{ secrets.NESHAN_API_KEY }}
+          NESHAN_SERVICE_API_KEY: ${{ secrets.NESHAN_SERVICE_API_KEY }}
+        run: |
+          test -n "$NESHAN_API_KEY" || { echo "::error::NESHAN_API_KEY is not configured"; exit 1; }
+          test -n "$NESHAN_SERVICE_API_KEY" || { echo "::error::NESHAN_SERVICE_API_KEY is not configured"; exit 1; }
+          printf 'NESHAN_API_KEY=%s\nNESHAN_SERVICE_API_KEY=%s\n' \
+            "$NESHAN_API_KEY" "$NESHAN_SERVICE_API_KEY" > .env
+
       - name: Create debug signing key
         run: >-
           keytool -genkeypair -v -keystore debug.keystore -storetype JKS
