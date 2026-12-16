@@ -1,0 +1,130 @@
+<resources>
+    <string name="app_name">DriveDeck</string>
+    <string name="notification_listener_label">DriveDeck Media Sync</string>
+
+    <!-- Navigation Rail -->
+    <string name="cd_open_app_drawer">Open app drawer</string>
+    <string name="cd_open_settings">Open Android settings</string>
+    <string name="cd_return_home">Return to home dashboard</string>
+    <string name="cd_open_phone">Open phone dialer</string>
+    <string name="cd_toggle_mute">Toggle audio mute</string>
+    <string name="cd_volume_slider">Media volume slider</string>
+
+    <!-- Status Bar -->
+    <string name="cd_theme_mode_auto">Theme: Auto following system. Tap to switch to Light.</string>
+    <string name="cd_theme_mode_light">Theme: Light. Tap to switch to Dark.</string>
+    <string name="cd_theme_mode_dark">Theme: Dark. Tap to switch to Auto.</string>
+    <string name="theme_label_auto">Auto</string>
+    <string name="theme_label_light">Light</string>
+    <string name="theme_label_dark">Dark</string>
+    <string name="cd_bluetooth_active">Bluetooth active</string>
+    <string name="cd_bluetooth_off">Bluetooth off</string>
+    <string name="cd_bluetooth_permission_needed">Bluetooth status permission needed</string>
+    <string name="cd_network_status">Network connectivity status</string>
+    <string name="network_wifi">Wi-Fi</string>
+    <string name="network_cell">CELL</string>
+    <string name="network_ethernet">ETH</string>
+    <string name="network_offline">Offline</string>
+
+    <!-- Map Card -->
+    <string name="map_search_hint">Search destination…</string>
+    <string name="cd_map_search">Search destination</string>
+    <string name="cd_map_clear_search">Clear destination search</string>
+    <string name="cd_map_navigate">Start turn-by-turn navigation</string>
+    <string name="cd_map_compass">Re-center map and reset north</string>
+    <string name="map_api_key_notice_title">Live Neshan map paused</string>
+    <string name="map_api_key_notice_body">Add your free NESHAN_API_KEY from li.neshan.org in AI Studio Secrets. Search still launches navigation.</string>
+    <string name="map_load_error_title">Unable to load Neshan map</string>
+    <string name="map_load_error_body">Check your internet connection and verify NESHAN_API_KEY in AI Studio Secrets.</string>
+    <string name="map_error_wrong_key_type_title">Wrong Neshan API key type (483)</string>
+    <string name="map_error_wrong_key_type_body">Use an Android SDK key from li.neshan.org/panel (not a Web or Web Service key) in AI Studio Secrets. Package: %1$s.</string>
+    <string name="map_error_invalid_key_title">Invalid Neshan API key (480)</string>
+    <string name="map_error_invalid_key_body">Neshan rejected NESHAN_API_KEY. Verify your Android SDK key in AI Studio Secrets with no extra spaces.</string>
+    <string name="map_error_scope_denied_title">App not allowed for key (484)</string>
+    <string name="map_error_scope_denied_body">Add package %1$s to your Android SDK key restrictions in li.neshan.org/panel.</string>
+    <string name="map_error_service_disabled_title">Map service not enabled (485)</string>
+    <string name="map_error_service_disabled_body">Enable the Android map SDK / basemap service on this key in li.neshan.org/panel.</string>
+    <string name="map_error_quota_exceeded_title">Neshan quota exceeded (481)</string>
+    <string name="map_error_quota_exceeded_body">This API key reached its usage limit. Check your quota at li.neshan.org/panel.</string>
+    <string name="map_error_rate_limited_title">Too many map requests (482)</string>
+    <string name="map_error_rate_limited_body">Neshan rate limit reached temporarily. Map tiles will resume shortly.</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_dismiss">Dismiss</string>
+
+    <!-- In-Map Search & Navigation -->
+    <string name="nav_search_loading">Searching places…</string>
+    <string name="nav_search_empty">No matching places found</string>
+    <string name="nav_open_in_neshan">Open in Neshan</string>
+    <string name="nav_open_in_neshan_query">Search \"%1$s\" in Neshan</string>
+    <string name="nav_service_key_missing_title">In-map routing needs a service key</string>
+    <string name="nav_service_key_missing_body">Add a Neshan Web Service (service.) key as NESHAN_SERVICE_API_KEY in AI Studio Secrets, or open navigation in Neshan.</string>
+    <string name="nav_service_key_wrong_type">NESHAN_SERVICE_API_KEY must be a Web Service (service.) key, not a mobile map key (483).</string>
+    <string name="nav_service_key_invalid">NESHAN_SERVICE_API_KEY was rejected by Neshan (480). Check it in AI Studio Secrets.</string>
+    <string name="nav_service_key_scope">NESHAN_SERVICE_API_KEY is blocked by its panel restrictions (484).</string>
+    <string name="nav_service_disabled">Enable Geocoding (or Search) and Direction (Routing) on your Neshan service key (485).</string>
+    <string name="nav_service_quota">Neshan service key quota or rate limit exceeded (%1$d).</string>
+    <string name="nav_service_network_error">Could not reach Neshan. Check your internet connection.</string>
+    <string name="nav_route_no_result">No driving route found to this destination.</string>
+    <string name="nav_route_no_gps">Waiting for GPS fix to calculate a route from your location.</string>
+    <string name="nav_route_error_title">Route unavailable</string>
+    <string name="nav_route_calculating">Calculating route…</string>
+    <string name="nav_route_rerouting">Rerouting…</string>
+    <string name="nav_route_start">Start</string>
+    <string name="nav_route_done">Done</string>
+    <string name="nav_route_arrived">You have arrived</string>
+    <string name="nav_route_continue">Continue on route</string>
+    <string name="nav_in_distance">In %1$s</string>
+    <string name="nav_eta_summary">%1$s • %2$s • %3$s</string>
+    <string name="nav_distance_m">%1$d m</string>
+    <string name="nav_distance_km">%1$.1f km</string>
+    <string name="nav_distance_ft">%1$d ft</string>
+    <string name="nav_distance_mi">%1$.1f mi</string>
+    <string name="nav_duration_min">%1$d min</string>
+    <string name="nav_duration_hr">%1$d hr</string>
+    <string name="nav_duration_hr_min">%1$d hr %2$d min</string>
+    <string name="nav_duration_less_than_min">&lt; 1 min</string>
+    <string name="cd_nav_close_route">End navigation and clear route</string>
+    <string name="cd_nav_open_external">Open destination in Neshan app</string>
+    <string name="cd_nav_maneuver">Next driving maneuver</string>
+    <string name="map_gps_permission_prompt">Location permission needed for live tracking</string>
+    <string name="action_enable_gps">Enable GPS</string>
+    <string name="map_gps_acquiring">Acquiring GPS signal…</string>
+    <string name="map_coords_format">%1$.4f°, %2$.4f°</string>
+    <string name="error_no_maps_app">No navigation app is installed on this device.</string>
+    <string name="error_no_dialer_app">No phone dialer app is available.</string>
+    <string name="error_no_settings_app">Unable to open system settings.</string>
+    <string name="error_launch_app_failed">Unable to launch %1$s.</string>
+
+    <!-- Speedometer Card -->
+    <string name="unit_kmh">km/h</string>
+    <string name="unit_mph">mph</string>
+    <string name="speed_gps_searching">Searching GPS…</string>
+    <string name="speed_gps_permission">Tap GPS prompt</string>
+    <string name="speed_gps_off">GPS disabled</string>
+    <string name="cd_speedometer_gauge">Current speed %1$d %2$s. Tap to switch units.</string>
+
+    <!-- Media Card -->
+    <string name="media_no_track">No media playing</string>
+    <string name="media_idle_subtitle">Start playback in any music app</string>
+    <string name="media_permission_title">Connect Media Players</string>
+    <string name="media_permission_body">Allow notification access to control Spotify, YouTube Music, and Bluetooth audio.</string>
+    <string name="media_permission_action">Grant Access</string>
+    <string name="media_unknown_artist">Unknown artist</string>
+    <string name="media_time_format">%1$s / %2$s</string>
+    <string name="cd_album_art">Album artwork</string>
+    <string name="cd_shuffle">Toggle shuffle</string>
+    <string name="cd_previous_track">Previous track</string>
+    <string name="cd_play">Play</string>
+    <string name="cd_pause">Pause</string>
+    <string name="cd_next_track">Next track</string>
+    <string name="cd_repeat">Cycle repeat mode</string>
+    <string name="cd_media_seek">Playback progress</string>
+
+    <!-- App Drawer -->
+    <string name="drawer_title">Apps</string>
+    <string name="drawer_search_hint">Filter installed apps…</string>
+    <string name="drawer_empty">No matching apps found</string>
+    <string name="drawer_loading">Loading installed apps…</string>
+    <string name="cd_close_drawer">Close app drawer</string>
+    <string name="cd_clear_drawer_search">Clear app filter</string>
+</resources>
