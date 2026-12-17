@@ -61,6 +61,14 @@ jobs:
         with:
           gradle-version: wrapper
 
+      - name: Cache Robolectric SDK jars
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-robolectric-${{ hashFiles('gradle/libs.versions.toml', 'app/build.gradle.kts') }}
+          restore-keys: |
+            ${{ runner.os }}-robolectric-
+
       - name: Generate .env from repository secrets
         if: github.event_name != 'pull_request'
         env:
@@ -126,7 +134,21 @@ jobs:
           else
             GRADLE_CMD="gradle"
           fi
-          "$GRADLE_CMD" :app:testDebugUnitTest --stacktrace
+          for attempt in 1 2 3; do
+            TEST_LOG="$(mktemp)"
+            if "$GRADLE_CMD" :app:testDebugUnitTest --stacktrace 2>&1 | tee "$TEST_LOG"; then
+              rm -f "$TEST_LOG"
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ] && grep -q "MavenArtifactFetcher" "$TEST_LOG"; then
+              echo "::warning::Robolectric failed to download an SDK jar from Maven Central (attempt ${attempt}/3). Retrying in 10s..."
+              rm -f "$TEST_LOG"
+              sleep 10
+              continue
+            fi
+            rm -f "$TEST_LOG"
+            exit 1
+          done
 
       - name: Build debug APK
         if: env.BUILD_TYPE == 'debug'
