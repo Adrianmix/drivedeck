@@ -1,13 +1,18 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,25 +26,38 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.LauncherUiState
+import com.example.R
 import com.example.apps.InstalledApp
+import com.example.data.SpeedUnit
 import com.example.navigation.GeoPoint
 import com.example.navigation.SearchPlace
 import com.example.ui.components.AppDrawerOverlay
 import com.example.ui.components.MapCard
 import com.example.ui.components.MediaCard
 import com.example.ui.components.NavigationRailBar
+import com.example.ui.components.RouteGuidanceCard
 import com.example.ui.components.SpeedometerCard
 import com.example.ui.components.TopStatusBar
+import com.example.ui.components.VolumeSliderPopover
 import com.example.ui.theme.DriveDeckTheme
 
 @Composable
@@ -79,8 +97,10 @@ fun DriveDeckDashboard(
     onRequestBluetoothPermission: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var isVolumeOpen by remember { mutableStateOf(false) }
+
     // Collapse inline map search pill on hardware Back press
-    BackHandler(enabled = state.isMapSearchExpanded && !state.isAppDrawerOpen) {
+    BackHandler(enabled = state.isMapSearchExpanded && !state.isAppDrawerOpen && !isVolumeOpen) {
         onMapSearchExpandedChange(false)
     }
 
@@ -93,28 +113,49 @@ fun DriveDeckDashboard(
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val availableHeight = maxHeight
             val isLandscapeSplit = maxWidth >= 560.dp
+            val veryCompactHeight = maxHeight < 440.dp
             val compactSpacing = maxWidth < 760.dp || maxHeight < 480.dp
-            val cardGap = if (compactSpacing) 10.dp else 14.dp
+            val cardGap = when {
+                veryCompactHeight -> 8.dp
+                compactSpacing -> 10.dp
+                else -> 14.dp
+            }
             val railWidth = when {
-                maxWidth < 600.dp -> 72.dp
+                maxWidth < 600.dp || veryCompactHeight -> 70.dp
                 maxWidth < 900.dp -> 76.dp
                 else -> 82.dp
             }
+            val topPad = if (veryCompactHeight) 0.dp else 4.dp
+            val speedWeight = if (veryCompactHeight) 0.48f else 0.50f
+            val mediaWeight = if (veryCompactHeight) 0.52f else 0.50f
 
             Row(modifier = Modifier.fillMaxSize()) {
                 NavigationRailBar(
                     isAppDrawerOpen = state.isAppDrawerOpen,
+                    isVolumeOpen = isVolumeOpen,
                     volume = state.systemStatus.volume,
                     minVolume = state.systemStatus.minVolume,
                     maxVolume = state.systemStatus.maxVolume,
                     isMuted = state.systemStatus.isMuted,
-                    onToggleAppDrawer = onToggleAppDrawer,
-                    onOpenSettings = onOpenSettings,
-                    onReturnHome = onReturnHome,
-                    onOpenPhone = onOpenPhone,
-                    onVolumeChange = onVolumeChange,
-                    onToggleMute = onToggleMute,
+                    onToggleAppDrawer = {
+                        isVolumeOpen = false
+                        onToggleAppDrawer()
+                    },
+                    onOpenSettings = {
+                        isVolumeOpen = false
+                        onOpenSettings()
+                    },
+                    onReturnHome = {
+                        isVolumeOpen = false
+                        onReturnHome()
+                    },
+                    onOpenPhone = {
+                        isVolumeOpen = false
+                        onOpenPhone()
+                    },
+                    onToggleVolume = { isVolumeOpen = !isVolumeOpen },
                     railWidth = railWidth,
                 )
 
@@ -134,7 +175,7 @@ fun DriveDeckDashboard(
                             .padding(
                                 start = cardGap,
                                 end = cardGap,
-                                top = 4.dp,
+                                top = topPad,
                                 bottom = cardGap,
                             ),
                     ) {
@@ -148,7 +189,7 @@ fun DriveDeckDashboard(
                             onRequestBluetoothPermission = onRequestBluetoothPermission,
                         )
 
-                        Spacer(modifier = Modifier.height(if (compactSpacing) 4.dp else 8.dp))
+                        Spacer(modifier = Modifier.height(if (veryCompactHeight) 2.dp else if (compactSpacing) 4.dp else 8.dp))
 
                         if (isLandscapeSplit) {
                             Row(
@@ -166,13 +207,13 @@ fun DriveDeckDashboard(
                                     mapResetNonce = state.mapResetNonce,
                                     navigation = state.navigation,
                                     speedUnit = state.settings.speedUnit,
-                                    clockTickKey = state.systemStatus.formattedTime,
-                                    onSearchExpandedChange = onMapSearchExpandedChange,
+                                    onSearchExpandedChange = { expanded ->
+                                        if (expanded) isVolumeOpen = false
+                                        onMapSearchExpandedChange(expanded)
+                                    },
                                     onSearchQueryChange = onMapSearchQueryChange,
                                     onSubmitSearch = onSubmitMapSearch,
                                     onSelectSearchPlace = onSelectSearchPlace,
-                                    onStartNavigation = onStartNavigation,
-                                    onClearRoute = onClearRoute,
                                     onDismissRouteError = onDismissRouteError,
                                     onOpenExternalNavigation = onOpenExternalNavigation,
                                     onUserDraggedMap = onUserDraggedMap,
@@ -189,14 +230,14 @@ fun DriveDeckDashboard(
                                         .fillMaxHeight(),
                                     verticalArrangement = Arrangement.spacedBy(cardGap),
                                 ) {
-                                    SpeedometerCard(
-                                        speedKmh = state.locationSpeed.speedKmh,
-                                        speedMph = state.locationSpeed.speedMph,
-                                        speedUnit = state.settings.speedUnit,
-                                        gpsStatus = state.locationSpeed.gpsStatus,
-                                        onToggleUnit = onToggleSpeedUnit,
+                                    SpeedometerOrGuidanceCard(
+                                        state = state,
+                                        onToggleSpeedUnit = onToggleSpeedUnit,
+                                        onStartNavigation = onStartNavigation,
+                                        onClearRoute = onClearRoute,
+                                        onOpenExternalNavigation = onOpenExternalNavigation,
                                         modifier = Modifier
-                                            .weight(0.50f)
+                                            .weight(speedWeight)
                                             .fillMaxWidth(),
                                     )
 
@@ -210,7 +251,7 @@ fun DriveDeckDashboard(
                                         onCycleRepeat = onCycleRepeat,
                                         onOpenNotificationAccess = onOpenNotificationAccess,
                                         modifier = Modifier
-                                            .weight(0.50f)
+                                            .weight(mediaWeight)
                                             .fillMaxWidth(),
                                     )
                                 }
@@ -232,29 +273,29 @@ fun DriveDeckDashboard(
                                     mapResetNonce = state.mapResetNonce,
                                     navigation = state.navigation,
                                     speedUnit = state.settings.speedUnit,
-                                    clockTickKey = state.systemStatus.formattedTime,
-                                    onSearchExpandedChange = onMapSearchExpandedChange,
+                                    onSearchExpandedChange = { expanded ->
+                                        if (expanded) isVolumeOpen = false
+                                        onMapSearchExpandedChange(expanded)
+                                    },
                                     onSearchQueryChange = onMapSearchQueryChange,
                                     onSubmitSearch = onSubmitMapSearch,
                                     onSelectSearchPlace = onSelectSearchPlace,
-                                    onStartNavigation = onStartNavigation,
-                                    onClearRoute = onClearRoute,
                                     onDismissRouteError = onDismissRouteError,
                                     onOpenExternalNavigation = onOpenExternalNavigation,
                                     onUserDraggedMap = onUserDraggedMap,
                                     onCompassClick = onCompassClick,
                                     onRequestLocationPermission = onRequestLocationPermission,
                                     modifier = Modifier
-                                        .weight(0.42f)
+                                        .weight(0.40f)
                                         .fillMaxWidth(),
                                 )
 
-                                SpeedometerCard(
-                                    speedKmh = state.locationSpeed.speedKmh,
-                                    speedMph = state.locationSpeed.speedMph,
-                                    speedUnit = state.settings.speedUnit,
-                                    gpsStatus = state.locationSpeed.gpsStatus,
-                                    onToggleUnit = onToggleSpeedUnit,
+                                SpeedometerOrGuidanceCard(
+                                    state = state,
+                                    onToggleSpeedUnit = onToggleSpeedUnit,
+                                    onStartNavigation = onStartNavigation,
+                                    onClearRoute = onClearRoute,
+                                    onOpenExternalNavigation = onOpenExternalNavigation,
                                     modifier = Modifier
                                         .weight(0.28f)
                                         .fillMaxWidth(),
@@ -270,7 +311,7 @@ fun DriveDeckDashboard(
                                     onCycleRepeat = onCycleRepeat,
                                     onOpenNotificationAccess = onOpenNotificationAccess,
                                     modifier = Modifier
-                                        .weight(0.30f)
+                                        .weight(0.32f)
                                         .fillMaxWidth(),
                                 )
                             }
@@ -293,6 +334,61 @@ fun DriveDeckDashboard(
                             onDismiss = onCloseAppDrawer,
                         )
                     }
+
+                    // Tap-outside backdrop for the floating volume slider (works above map & app drawer)
+                    if (isVolumeOpen) {
+                        // Registered when opened so Back dismisses the volume popover before the App Drawer
+                        BackHandler { isVolumeOpen = false }
+                        val dismissCd = stringResource(R.string.cd_dismiss_volume)
+                        val dismissInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(
+                                    interactionSource = dismissInteraction,
+                                    indication = null,
+                                    onClick = { isVolumeOpen = false },
+                                )
+                                .semantics { contentDescription = dismissCd },
+                        )
+                    }
+
+                    val popoverMaxHeight = (availableHeight - cardGap * 2).coerceAtLeast(180.dp)
+                    val popoverHeight = (availableHeight * 0.78f).coerceIn(200.dp, 320.dp)
+                        .coerceAtMost(popoverMaxHeight)
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isVolumeOpen,
+                        enter = fadeIn(tween(150)) +
+                            slideInHorizontally(tween(170)) { -it / 3 } +
+                            scaleIn(
+                                initialScale = 0.92f,
+                                transformOrigin = TransformOrigin(0f, 1f),
+                                animationSpec = tween(170),
+                            ),
+                        exit = fadeOut(tween(120)) +
+                            slideOutHorizontally(tween(120)) { -it / 4 } +
+                            scaleOut(
+                                targetScale = 0.94f,
+                                transformOrigin = TransformOrigin(0f, 1f),
+                                animationSpec = tween(120),
+                            ),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = cardGap, bottom = cardGap),
+                    ) {
+                        VolumeSliderPopover(
+                            volume = state.systemStatus.volume,
+                            minVolume = state.systemStatus.minVolume,
+                            maxVolume = state.systemStatus.maxVolume,
+                            isMuted = state.systemStatus.isMuted,
+                            onVolumeChange = onVolumeChange,
+                            onToggleMute = onToggleMute,
+                            modifier = Modifier
+                                .width(68.dp)
+                                .height(popoverHeight),
+                        )
+                    }
                 }
             }
         }
@@ -303,5 +399,55 @@ fun DriveDeckDashboard(
                 .align(Alignment.BottomCenter)
                 .padding(16.dp),
         )
+    }
+}
+
+@Composable
+private fun SpeedometerOrGuidanceCard(
+    state: LauncherUiState,
+    onToggleSpeedUnit: () -> Unit,
+    onStartNavigation: () -> Unit,
+    onClearRoute: () -> Unit,
+    onOpenExternalNavigation: (String, GeoPoint?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val showGuidance = state.navigation.activeRoute != null || state.navigation.isCalculatingRoute
+    val displaySpeed = if (state.settings.speedUnit == SpeedUnit.KMH) {
+        state.locationSpeed.speedKmh
+    } else {
+        state.locationSpeed.speedMph
+    }
+
+    AnimatedContent(
+        targetState = showGuidance,
+        transitionSpec = {
+            (fadeIn(tween(180)) + scaleIn(initialScale = 0.98f, animationSpec = tween(180)))
+                .togetherWith(fadeOut(tween(140)))
+        },
+        modifier = modifier,
+        label = "speedometer_or_guidance",
+    ) { guidanceVisible ->
+        if (guidanceVisible) {
+            RouteGuidanceCard(
+                navigation = state.navigation,
+                speedDisplay = displaySpeed,
+                speedUnit = state.settings.speedUnit,
+                clockTickKey = state.systemStatus.formattedTime,
+                onStartNavigation = onStartNavigation,
+                onClearRoute = onClearRoute,
+                onOpenExternal = { place -> onOpenExternalNavigation(place.title, place.location) },
+                onToggleSpeedUnit = onToggleSpeedUnit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            SpeedometerCard(
+                speedKmh = state.locationSpeed.speedKmh,
+                speedMph = state.locationSpeed.speedMph,
+                speedUnit = state.settings.speedUnit,
+                gpsStatus = state.locationSpeed.gpsStatus,
+                onToggleUnit = onToggleSpeedUnit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }

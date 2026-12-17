@@ -102,10 +102,13 @@ fun SpeedometerCard(
             .testTag("speedometer_card"),
         contentAlignment = Alignment.Center,
     ) {
-        val gaugeSize = (min(maxWidth, maxHeight) * 0.82f).coerceIn(132.dp, 320.dp)
-        val speedFontSp = (gaugeSize.value * 0.30f).coerceIn(34f, 82f)
-        val unitFontSp = (gaugeSize.value * 0.088f).coerceIn(12f, 20f)
-        val statusFontSp = (gaugeSize.value * 0.056f).coerceIn(10f, 13f)
+        val minSide = min(maxWidth, maxHeight)
+        val gaugeSize = (minSide * 0.84f)
+            .coerceAtMost((minSide - 8.dp).coerceAtLeast(72.dp))
+            .coerceAtMost(320.dp)
+        val speedFontSp = (gaugeSize.value * 0.30f).coerceIn(28f, 82f)
+        val unitFontSp = (gaugeSize.value * 0.088f).coerceIn(10f, 20f)
+        val statusFontSp = (gaugeSize.value * 0.056f).coerceIn(9f, 13f)
 
         Box(
             modifier = Modifier.size(gaugeSize),

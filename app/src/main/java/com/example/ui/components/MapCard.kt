@@ -143,13 +143,10 @@ fun MapCard(
     mapResetNonce: Int,
     navigation: NavigationUiState,
     speedUnit: SpeedUnit,
-    clockTickKey: String,
     onSearchExpandedChange: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSubmitSearch: (String) -> Unit,
     onSelectSearchPlace: (SearchPlace) -> Unit,
-    onStartNavigation: () -> Unit,
-    onClearRoute: () -> Unit,
     onDismissRouteError: () -> Unit,
     onOpenExternalNavigation: (String, GeoPoint?) -> Unit,
     onUserDraggedMap: () -> Unit,
@@ -216,7 +213,7 @@ fun MapCard(
             )
         }
 
-        // Top floating overlay: search pill + compass, followed by dropdown or route guidance card
+        // Top floating overlay: search pill + compass, followed by search dropdown when active
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -262,31 +259,21 @@ fun MapCard(
                     navigation.searchError != null ||
                     (navigation.hasSearched && searchQuery.trim().length >= 2)
                 )
-            val availableWidth = (this@BoxWithConstraints.maxWidth - overlayPadding * 2).coerceAtLeast(180.dp)
-
             if (showSearchDropdown) {
+                val availableWidth = (this@BoxWithConstraints.maxWidth - overlayPadding * 2).coerceAtLeast(180.dp)
+                val maxListHeight = (this@BoxWithConstraints.maxHeight - overlayPadding * 2 - 64.dp)
+                    .coerceIn(104.dp, 240.dp)
                 SearchResultsDropdown(
                     query = searchQuery,
                     navigation = navigation,
                     userLocation = userGeoPoint,
                     speedUnit = speedUnit,
+                    maxListHeight = maxListHeight,
                     onSelectPlace = onSelectSearchPlace,
                     onOpenExternalSearch = { query -> onOpenExternalNavigation(query, null) },
                     modifier = Modifier
                         .widthIn(max = availableWidth.coerceAtMost(380.dp))
                         .fillMaxWidth(if (compact) 1f else 0.78f),
-                )
-            } else if (navigation.activeRoute != null || navigation.isCalculatingRoute) {
-                RouteGuidanceCard(
-                    navigation = navigation,
-                    speedUnit = speedUnit,
-                    clockTickKey = clockTickKey,
-                    onStartNavigation = onStartNavigation,
-                    onClearRoute = onClearRoute,
-                    onOpenExternal = { place -> onOpenExternalNavigation(place.title, place.location) },
-                    modifier = Modifier
-                        .widthIn(max = availableWidth.coerceAtMost(320.dp))
-                        .fillMaxWidth(if (compact) 0.92f else 0.66f),
                 )
             }
         }
@@ -613,9 +600,11 @@ private fun LiveNeshanMapLayer(
                 null
             }
         }
-        val padSide = with(density) { 56.dp.roundToPx() }
-        val padTop = with(density) { 196.dp.roundToPx() }
-        val padBottom = with(density) { 64.dp.roundToPx() }
+        val maxPadX = if (mapView.width > 0) mapView.width / 4 else Int.MAX_VALUE
+        val maxPadY = if (mapView.height > 0) mapView.height / 3 else Int.MAX_VALUE
+        val padSide = with(density) { 40.dp.roundToPx() }.coerceAtMost(maxPadX)
+        val padTop = with(density) { 80.dp.roundToPx() }.coerceAtMost(maxPadY)
+        val padBottom = with(density) { 40.dp.roundToPx() }.coerceAtMost(maxPadY)
         fitCameraToRoute(
             map = map,
             route = route,

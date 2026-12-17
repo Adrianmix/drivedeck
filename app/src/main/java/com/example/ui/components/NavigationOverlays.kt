@@ -6,16 +6,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,12 +56,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -69,6 +76,7 @@ import com.example.navigation.NavigationUiState
 import com.example.navigation.NeshanRoutingMath
 import com.example.navigation.NeshanServiceError
 import com.example.navigation.SearchPlace
+import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.TabularFigures
 import java.time.LocalTime
@@ -89,6 +97,7 @@ fun SearchResultsDropdown(
     onSelectPlace: (SearchPlace) -> Unit,
     onOpenExternalSearch: (String) -> Unit,
     modifier: Modifier = Modifier,
+    maxListHeight: Dp = 240.dp,
 ) {
     val autoColors = DriveDeckTheme.colors
     val shape = RoundedCornerShape(16.dp)
@@ -167,7 +176,7 @@ fun SearchResultsDropdown(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 240.dp),
+                        .heightIn(max = maxListHeight),
                 ) {
                     itemsIndexed(
                         items = navigation.searchResults,
@@ -323,43 +332,61 @@ private fun ExternalNeshanSearchRow(
 @Composable
 fun RouteGuidanceCard(
     navigation: NavigationUiState,
+    speedDisplay: Int,
     speedUnit: SpeedUnit,
     clockTickKey: String,
     onStartNavigation: () -> Unit,
     onClearRoute: () -> Unit,
     onOpenExternal: (SearchPlace) -> Unit,
+    onToggleSpeedUnit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(20.dp)
     val route = navigation.activeRoute
     val progress = navigation.progress
+    val unitLabel = stringResource(
+        if (speedUnit == SpeedUnit.KMH) R.string.unit_kmh else R.string.unit_mph,
+    )
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .clip(shape)
-            .background(autoColors.mapOverlaySurface)
-            .border(1.dp, autoColors.mapOverlayBorder, shape)
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = listOf(autoColors.cardSurfaceTop, autoColors.cardSurfaceBottom),
+                ),
+            )
+            .border(1.dp, autoColors.cardBorder, shape)
             .testTag("nav_guidance_card"),
     ) {
+        val compact = maxHeight < 175.dp
+        val padH = if (compact) 14.dp else 20.dp
+        val padV = if (compact) 8.dp else 14.dp
+        val showSpeedReadout = maxWidth >= 260.dp
+
         if (route == null && navigation.isCalculatingRoute) {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    .fillMaxSize()
+                    .padding(start = padH, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(if (compact) 22.dp else 26.dp),
                     strokeWidth = 2.5.dp,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
                     text = stringResource(R.string.nav_route_calculating),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = if (compact) 15.sp else 17.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(
@@ -374,10 +401,10 @@ fun RouteGuidanceCard(
                     )
                 }
             }
-            return
+            return@BoxWithConstraints
         }
 
-        if (route == null) return
+        if (route == null) return@BoxWithConstraints
 
         val remainingMeters = progress?.remainingDistanceMeters ?: route.totalDistanceMeters
         val remainingSeconds = progress?.remainingDurationSeconds ?: route.totalDurationSeconds
@@ -390,24 +417,34 @@ fun RouteGuidanceCard(
         val summaryLine = stringResource(R.string.nav_eta_summary, etaText, durationText, distanceText)
 
         if (!navigation.isNavigating) {
-            // Route overview preview before entering active driving mode
-            Column(modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 8.dp)) {
+            // Route overview preview displayed inside the speedometer container
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = padH, end = padH, top = padV, bottom = padV),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
                 Row(
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.LocationOn,
                         contentDescription = null,
                         tint = autoColors.routeDestinationPin,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(20.dp),
+                        modifier = Modifier.size(if (compact) 22.dp else 26.dp),
                     )
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
                         Text(
                             text = route.destination.title,
-                            style = MaterialTheme.typography.titleSmall.copy(
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = if (compact) 15.sp else 19.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 textDirection = TextDirection.Content,
                             ),
@@ -419,11 +456,27 @@ fun RouteGuidanceCard(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = summaryLine,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TabularFigures),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = if (compact) 12.sp else 14.sp,
+                                fontFeatureSettings = TabularFigures,
+                            ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (!compact && route.summary.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(R.string.nav_via_route, route.summary),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    textDirection = TextDirection.Content,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                     IconButton(
                         onClick = onClearRoute,
@@ -438,18 +491,18 @@ fun RouteGuidanceCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(if (compact) 4.dp else 8.dp))
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(end = 6.dp),
+                        .height(48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Button(
                         onClick = onStartNavigation,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = autoColors.routeLineCore,
                             contentColor = MaterialTheme.colorScheme.onSecondary,
@@ -457,7 +510,7 @@ fun RouteGuidanceCard(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp)
+                            .height(48.dp)
                             .testTag("nav_start_button"),
                     ) {
                         Icon(
@@ -487,7 +540,7 @@ fun RouteGuidanceCard(
                 }
             }
         } else {
-            // Active turn-by-turn driving card matching the dashboard aesthetic
+            // Active turn-by-turn driving card sized for the speedometer container
             val hasArrived = progress?.hasArrived == true
             val upcomingStep = if (route.steps.isNotEmpty() && progress != null) {
                 route.steps.getOrNull(progress.upcomingStepIndex)
@@ -507,107 +560,174 @@ fun RouteGuidanceCard(
                     stringResource(R.string.nav_in_distance, formatDistanceLabel(stepMeters, speedUnit))
                 }
             }
-            val instructionText = when {
-                hasArrived -> route.destination.title
-                !upcomingStep?.instruction.isNullOrBlank() -> upcomingStep!!.instruction
-                !upcomingStep?.name.isNullOrBlank() -> upcomingStep!!.name
-                else -> stringResource(R.string.nav_route_continue)
-            }
+            val instructionText = upcomingStep?.instruction?.takeIf { it.isNotBlank() && !hasArrived }
+                ?: upcomingStep?.name?.takeIf { it.isNotBlank() && !hasArrived }
+                ?: if (hasArrived) route.destination.title else stringResource(R.string.nav_route_continue)
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (navigation.isRerouting) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = padH, vertical = if (compact) 6.dp else 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
+                ) {
+                    val badgeSize = if (compact) 48.dp else 64.dp
+                    val badgeShape = RoundedCornerShape(if (compact) 14.dp else 18.dp)
                     Box(
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier
+                            .size(badgeSize)
+                            .clip(badgeShape)
+                            .background(
+                                if (hasArrived) {
+                                    autoColors.statusSuccess.copy(alpha = 0.14f)
+                                } else {
+                                    autoColors.railActiveIndicator
+                                },
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(24.dp),
-                            strokeWidth = 2.5.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        if (navigation.isRerouting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(if (compact) 22.dp else 28.dp),
+                                strokeWidth = 2.5.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = stringResource(R.string.cd_nav_maneuver),
+                                tint = if (hasArrived) autoColors.statusSuccess else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(if (compact) 30.dp else 40.dp),
+                            )
+                        }
                     }
-                } else {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = stringResource(R.string.cd_nav_maneuver),
-                        tint = if (hasArrived) autoColors.statusSuccess else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(36.dp),
-                    )
-                }
 
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = headline,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = TabularFigures,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = instructionText,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 13.sp,
-                            textDirection = TextDirection.Content,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-
-            HorizontalDivider(color = autoColors.mapOverlayBorder)
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = if (hasArrived) route.destination.subtitle.ifEmpty { summaryLine } else summaryLine,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFeatureSettings = TabularFigures,
-                        textDirection = if (hasArrived) TextDirection.Content else TextDirection.Ltr,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (hasArrived) {
-                    TextButton(
-                        onClick = onClearRoute,
-                        modifier = Modifier.testTag("nav_close_route_button"),
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.Center,
                     ) {
                         Text(
-                            text = stringResource(R.string.nav_route_done),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            text = headline,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = DisplayFontFamily,
+                                fontSize = if (compact) 20.sp else 28.sp,
+                                lineHeight = if (compact) 24.sp else 32.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = TabularFigures,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = instructionText,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = if (compact) 12.sp else 15.sp,
+                                lineHeight = if (compact) 16.sp else 20.sp,
+                                textDirection = TextDirection.Content,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = if (compact) 2 else 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                } else {
-                    IconButton(
-                        onClick = onClearRoute,
-                        modifier = Modifier.testTag("nav_close_route_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.cd_nav_close_route),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp),
-                        )
+
+                    if (showSpeedReadout) {
+                        val speedCd = stringResource(R.string.cd_speedometer_gauge, speedDisplay, unitLabel)
+                        val speedInteraction = remember { MutableInteractionSource() }
+                        val chipShape = RoundedCornerShape(14.dp)
+                        Column(
+                            modifier = Modifier
+                                .widthIn(min = 52.dp)
+                                .heightIn(min = 48.dp)
+                                .clip(chipShape)
+                                .background(autoColors.railCapsuleBackground)
+                                .border(1.dp, autoColors.cardBorder, chipShape)
+                                .clickable(
+                                    interactionSource = speedInteraction,
+                                    indication = ripple(bounded = true),
+                                    onClick = onToggleSpeedUnit,
+                                )
+                                .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 4.dp)
+                                .semantics(mergeDescendants = true) { contentDescription = speedCd }
+                                .testTag("nav_speed_readout"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = speedDisplay.toString(),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = DisplayFontFamily,
+                                    fontSize = if (compact) 18.sp else 24.sp,
+                                    lineHeight = if (compact) 20.sp else 26.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = TabularFigures,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = unitLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = if (compact) 9.sp else 11.sp,
+                                    lineHeight = if (compact) 11.sp else 13.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = autoColors.cardBorder)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .padding(start = padH, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (hasArrived) route.destination.subtitle.ifEmpty { summaryLine } else summaryLine,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = if (compact) 12.sp else 14.sp,
+                            fontFeatureSettings = TabularFigures,
+                            textDirection = if (hasArrived) TextDirection.Content else TextDirection.Ltr,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (hasArrived) {
+                        TextButton(
+                            onClick = onClearRoute,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("nav_close_route_button"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.nav_route_done),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                        }
+                    } else {
+                        IconButton(
+                            onClick = onClearRoute,
+                            modifier = Modifier.testTag("nav_close_route_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.cd_nav_close_route),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
             }

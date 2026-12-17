@@ -78,6 +78,11 @@ import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.TabularFigures
 import kotlin.math.roundToLong
 
+private val TRANSPORT_ROW_HEIGHT = 52.dp
+private val PLAY_BUTTON_SIZE = 52.dp
+private val TRANSPORT_BUTTON_SIZE = 48.dp
+private val FIVE_BUTTONS_MIN_WIDTH = TRANSPORT_BUTTON_SIZE * 4 + PLAY_BUTTON_SIZE
+
 @Composable
 fun MediaCard(
     media: MediaPlaybackState,
@@ -107,15 +112,29 @@ fun MediaCard(
         if (!media.hasNotificationAccess) {
             NotificationAccessPrompt(
                 compact = maxHeight < 210.dp,
+                ultraCompact = maxHeight < 155.dp,
                 onGrantClick = onOpenNotificationAccess,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            val compact = maxHeight < 220.dp
-            val padH = if (compact) 16.dp else 22.dp
-            val padV = if (compact) 12.dp else 18.dp
-            val artSize = (maxHeight * 0.37f).coerceIn(58.dp, 108.dp)
-            val playButtonSize = if (compact) 50.dp else 56.dp
+            val ultraCompact = maxHeight < 175.dp
+            val compact = maxHeight < 225.dp
+            val padH = when {
+                ultraCompact -> 12.dp
+                compact -> 16.dp
+                else -> 22.dp
+            }
+            val padV = when {
+                ultraCompact -> 8.dp
+                compact -> 12.dp
+                else -> 18.dp
+            }
+            val artSize = when {
+                ultraCompact -> 40.dp
+                compact -> (maxHeight * 0.30f).coerceIn(48.dp, 64.dp)
+                else -> (maxHeight * 0.37f).coerceIn(68.dp, 108.dp)
+            }
+            val showSecondaryControls = (maxWidth - padH * 2) >= FIVE_BUTTONS_MIN_WIDTH
 
             var isScrubbing by remember { mutableStateOf(false) }
             var scrubFraction by remember { mutableFloatStateOf(0f) }
@@ -148,125 +167,198 @@ fun MediaCard(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = padH, vertical = padV),
-                verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Top row: album artwork + track info
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                // Upper region adapts to leftover space so the fixed-height transport row is never shrunk
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    AlbumArtwork(
-                        bitmap = media.albumArt,
-                        size = artSize,
-                    )
-
-                    Spacer(modifier = Modifier.width(if (compact) 12.dp else 16.dp))
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.Center,
+                    // Top row: album artwork + track info
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = titleText,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontSize = if (compact) 17.sp else 21.sp,
-                                lineHeight = if (compact) 21.sp else 26.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("media_title"),
+                        AlbumArtwork(
+                            bitmap = media.albumArt,
+                            size = artSize,
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = subtitleText,
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontSize = if (compact) 13.sp else 15.sp,
-                                lineHeight = if (compact) 17.sp else 20.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("media_artist"),
-                        )
-                        Spacer(modifier = Modifier.height(if (compact) 4.dp else 8.dp))
-                        Text(
-                            text = timeText,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = if (compact) 12.sp else 13.sp,
-                                fontFeatureSettings = TabularFigures,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            modifier = Modifier.testTag("media_time"),
+
+                        Spacer(modifier = Modifier.width(if (ultraCompact) 10.dp else if (compact) 12.dp else 16.dp))
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = titleText,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = when {
+                                        ultraCompact -> 14.sp
+                                        compact -> 17.sp
+                                        else -> 21.sp
+                                    },
+                                    lineHeight = when {
+                                        ultraCompact -> 18.sp
+                                        compact -> 21.sp
+                                        else -> 26.sp
+                                    },
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("media_title"),
+                            )
+                            Spacer(modifier = Modifier.height(if (ultraCompact) 1.dp else 2.dp))
+                            if (ultraCompact) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = subtitleText,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 11.sp,
+                                            lineHeight = 14.sp,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("media_artist"),
+                                    )
+                                    Text(
+                                        text = timeText,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 11.sp,
+                                            lineHeight = 14.sp,
+                                            fontFeatureSettings = TabularFigures,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        modifier = Modifier.testTag("media_time"),
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = subtitleText,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontSize = if (compact) 13.sp else 15.sp,
+                                        lineHeight = if (compact) 17.sp else 20.sp,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("media_artist"),
+                                )
+                                Spacer(modifier = Modifier.height(if (compact) 4.dp else 8.dp))
+                                Text(
+                                    text = timeText,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = if (compact) 12.sp else 13.sp,
+                                        fontFeatureSettings = TabularFigures,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    modifier = Modifier.testTag("media_time"),
+                                )
+                            }
+                        }
+                    }
+
+                    // Middle: interactive seek/progress bar
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        MediaSeekBar(
+                            fraction = displayedFraction,
+                            enabled = media.canSeek && media.durationMs > 0L,
+                            isScrubbing = isScrubbing,
+                            onScrubStart = { frac ->
+                                isScrubbing = true
+                                scrubFraction = frac
+                            },
+                            onScrubMove = { frac ->
+                                scrubFraction = frac
+                            },
+                            onScrubEnd = { frac ->
+                                isScrubbing = false
+                                if (media.durationMs > 0L) {
+                                    onSeekTo((frac * media.durationMs).roundToLong())
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (ultraCompact) {
+                                        Modifier.heightIn(max = 48.dp).fillMaxSize()
+                                    } else {
+                                        Modifier.height(48.dp)
+                                    },
+                                )
+                                .testTag("media_seek_bar"),
                         )
                     }
                 }
 
-                // Middle: interactive seek/progress bar with 48.dp touch target
-                MediaSeekBar(
-                    fraction = displayedFraction,
-                    enabled = media.canSeek && media.durationMs > 0L,
-                    isScrubbing = isScrubbing,
-                    onScrubStart = { frac ->
-                        isScrubbing = true
-                        scrubFraction = frac
-                    },
-                    onScrubMove = { frac ->
-                        scrubFraction = frac
-                    },
-                    onScrubEnd = { frac ->
-                        isScrubbing = false
-                        if (media.durationMs > 0L) {
-                            onSeekTo((frac * media.durationMs).roundToLong())
-                        }
-                    },
+                // Bottom row: fixed-height playback transport buttons (always measured first)
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("media_seek_bar"),
-                )
-
-                // Bottom row: driver-friendly playback transport buttons
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .height(TRANSPORT_ROW_HEIGHT),
+                    horizontalArrangement = if (showSecondaryControls) {
+                        Arrangement.SpaceBetween
+                    } else {
+                        Arrangement.SpaceEvenly
+                    },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(
-                        onClick = onToggleShuffle,
-                        enabled = media.hasActiveSession,
-                        modifier = Modifier.testTag("media_shuffle_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shuffle,
-                            contentDescription = stringResource(R.string.cd_shuffle),
-                            tint = when {
-                                !media.hasActiveSession -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                                media.isShuffleEnabled -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(22.dp),
-                        )
+                    if (showSecondaryControls) {
+                        IconButton(
+                            onClick = onToggleShuffle,
+                            enabled = media.hasActiveSession,
+                            modifier = Modifier
+                                .size(TRANSPORT_BUTTON_SIZE)
+                                .testTag("media_shuffle_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shuffle,
+                                contentDescription = stringResource(R.string.cd_shuffle),
+                                tint = when {
+                                    !media.hasActiveSession -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                    media.isShuffleEnabled -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
 
                     IconButton(
                         onClick = onSkipPrevious,
-                        modifier = Modifier.testTag("media_prev_button"),
+                        modifier = Modifier
+                            .size(TRANSPORT_BUTTON_SIZE)
+                            .testTag("media_prev_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.SkipPrevious,
                             contentDescription = stringResource(R.string.cd_previous_track),
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(29.dp),
+                            modifier = Modifier.size(28.dp),
                         )
                     }
 
                     val playInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
-                            .size(playButtonSize)
+                            .size(PLAY_BUTTON_SIZE)
                             .clip(CircleShape)
                             .background(autoColors.playButtonContainer)
                             .clickable(
@@ -289,36 +381,42 @@ fun MediaCard(
 
                     IconButton(
                         onClick = onSkipNext,
-                        modifier = Modifier.testTag("media_next_button"),
+                        modifier = Modifier
+                            .size(TRANSPORT_BUTTON_SIZE)
+                            .testTag("media_next_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.SkipNext,
                             contentDescription = stringResource(R.string.cd_next_track),
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(29.dp),
+                            modifier = Modifier.size(28.dp),
                         )
                     }
 
-                    IconButton(
-                        onClick = onCycleRepeat,
-                        enabled = media.hasActiveSession,
-                        modifier = Modifier.testTag("media_repeat_button"),
-                    ) {
-                        val repeatIcon = if (media.repeatMode == RepeatModeState.ONE) {
-                            Icons.Rounded.RepeatOne
-                        } else {
-                            Icons.Rounded.Repeat
+                    if (showSecondaryControls) {
+                        IconButton(
+                            onClick = onCycleRepeat,
+                            enabled = media.hasActiveSession,
+                            modifier = Modifier
+                                .size(TRANSPORT_BUTTON_SIZE)
+                                .testTag("media_repeat_button"),
+                        ) {
+                            val repeatIcon = if (media.repeatMode == RepeatModeState.ONE) {
+                                Icons.Rounded.RepeatOne
+                            } else {
+                                Icons.Rounded.Repeat
+                            }
+                            Icon(
+                                imageVector = repeatIcon,
+                                contentDescription = stringResource(R.string.cd_repeat),
+                                tint = when {
+                                    !media.hasActiveSession -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                    media.repeatMode != RepeatModeState.NONE -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(22.dp),
+                            )
                         }
-                        Icon(
-                            imageVector = repeatIcon,
-                            contentDescription = stringResource(R.string.cd_repeat),
-                            tint = when {
-                                !media.hasActiveSession -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                                media.repeatMode != RepeatModeState.NONE -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(22.dp),
-                        )
                     }
                 }
             }
@@ -450,10 +548,12 @@ private fun MediaSeekBar(
             )
         }
 
-        if (enabled) {
+        if (enabled && size.height >= stroke) {
+            val clampedRadius = thumbRadius.toPx()
+                .coerceAtMost((size.height / 2f).coerceAtLeast(stroke * 0.75f))
             drawCircle(
                 color = autoColors.seekThumb,
-                radius = thumbRadius.toPx(),
+                radius = clampedRadius,
                 center = Offset(thumbX, centerY),
             )
         }
@@ -463,11 +563,19 @@ private fun MediaSeekBar(
 @Composable
 private fun NotificationAccessPrompt(
     compact: Boolean,
+    ultraCompact: Boolean,
     onGrantClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.padding(horizontal = 24.dp, vertical = if (compact) 12.dp else 20.dp),
+        modifier = modifier.padding(
+            horizontal = if (ultraCompact) 14.dp else 24.dp,
+            vertical = when {
+                ultraCompact -> 8.dp
+                compact -> 12.dp
+                else -> 20.dp
+            },
+        ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -491,26 +599,26 @@ private fun NotificationAccessPrompt(
         Text(
             text = stringResource(R.string.media_permission_title),
             style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = if (compact) 16.sp else 18.sp,
+                fontSize = if (ultraCompact) 14.sp else if (compact) 16.sp else 18.sp,
                 fontWeight = FontWeight.SemiBold,
             ),
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             maxLines = 1,
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(if (ultraCompact) 2.dp else 6.dp))
         Text(
             text = stringResource(R.string.media_permission_body),
             style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = if (compact) 12.sp else 13.sp,
-                lineHeight = if (compact) 16.sp else 18.sp,
+                fontSize = if (ultraCompact) 11.sp else if (compact) 12.sp else 13.sp,
+                lineHeight = if (ultraCompact) 14.sp else if (compact) 16.sp else 18.sp,
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            maxLines = 2,
+            maxLines = if (ultraCompact) 1 else 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(modifier = Modifier.height(if (compact) 12.dp else 16.dp))
+        Spacer(modifier = Modifier.height(if (ultraCompact) 8.dp else if (compact) 12.dp else 16.dp))
         Button(
             onClick = onGrantClick,
             shape = RoundedCornerShape(24.dp),
@@ -518,9 +626,9 @@ private fun NotificationAccessPrompt(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             ),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
             modifier = Modifier
-                .heightIn(min = 48.dp)
+                .height(48.dp)
                 .testTag("media_grant_access_button"),
         ) {
             Text(

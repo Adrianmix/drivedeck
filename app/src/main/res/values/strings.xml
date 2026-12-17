@@ -9,6 +9,9 @@
     <string name="cd_open_phone">Open phone dialer</string>
     <string name="cd_toggle_mute">Toggle audio mute</string>
     <string name="cd_volume_slider">Media volume slider</string>
+    <string name="cd_open_volume">Open volume control</string>
+    <string name="cd_close_volume">Close volume control</string>
+    <string name="cd_dismiss_volume">Dismiss volume control</string>
 
     <!-- Status Bar -->
     <string name="cd_theme_mode_auto">Theme: Auto following system. Tap to switch to Light.</string>
@@ -75,6 +78,7 @@
     <string name="nav_route_continue">Continue on route</string>
     <string name="nav_in_distance">In %1$s</string>
     <string name="nav_eta_summary">%1$s • %2$s • %3$s</string>
+    <string name="nav_via_route">via %1$s</string>
     <string name="nav_distance_m">%1$d m</string>
     <string name="nav_distance_km">%1$.1f km</string>
     <string name="nav_distance_ft">%1$d ft</string>

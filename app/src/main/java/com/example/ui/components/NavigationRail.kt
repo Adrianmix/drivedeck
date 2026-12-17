@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -70,6 +71,7 @@ import kotlin.math.roundToInt
 @Composable
 fun NavigationRailBar(
     isAppDrawerOpen: Boolean,
+    isVolumeOpen: Boolean,
     volume: Int,
     minVolume: Int,
     maxVolume: Int,
@@ -78,8 +80,7 @@ fun NavigationRailBar(
     onOpenSettings: () -> Unit,
     onReturnHome: () -> Unit,
     onOpenPhone: () -> Unit,
-    onVolumeChange: (Int) -> Unit,
-    onToggleMute: () -> Unit,
+    onToggleVolume: () -> Unit,
     modifier: Modifier = Modifier,
     railWidth: Dp = 78.dp,
 ) {
@@ -90,11 +91,30 @@ fun NavigationRailBar(
             .width(railWidth)
             .fillMaxHeight()
             .background(autoColors.railBackground)
-            .padding(vertical = 12.dp, horizontal = 8.dp),
+            .padding(
+                vertical = if (railWidth < 74.dp) 8.dp else 12.dp,
+                horizontal = 8.dp,
+            ),
     ) {
+        val tightHeight = maxHeight < 420.dp
         val compactHeight = maxHeight < 520.dp
-        val itemGap = if (compactHeight) 6.dp else 12.dp
+        val itemGap = when {
+            tightHeight -> 4.dp
+            compactHeight -> 6.dp
+            else -> 12.dp
+        }
+        val dividerGap = when {
+            tightHeight -> 6.dp
+            compactHeight -> 10.dp
+            else -> 16.dp
+        }
         val buttonSize = if (compactHeight) 48.dp else 54.dp
+        val speakerIcon = volumeSpeakerIcon(
+            volume = volume,
+            minVolume = minVolume,
+            maxVolume = maxVolume,
+            isMuted = isMuted,
+        )
 
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -120,7 +140,7 @@ fun NavigationRailBar(
                 testTag = "rail_settings_button",
             )
 
-            Spacer(modifier = Modifier.height(if (compactHeight) 10.dp else 16.dp))
+            Spacer(modifier = Modifier.height(dividerGap))
 
             HorizontalDivider(
                 modifier = Modifier.width(34.dp),
@@ -128,7 +148,7 @@ fun NavigationRailBar(
                 color = autoColors.railDivider,
             )
 
-            Spacer(modifier = Modifier.height(if (compactHeight) 10.dp else 16.dp))
+            Spacer(modifier = Modifier.height(dividerGap))
 
             RailIconButton(
                 icon = Icons.Rounded.Home,
@@ -150,20 +170,36 @@ fun NavigationRailBar(
                 testTag = "rail_phone_button",
             )
 
-            Spacer(modifier = Modifier.height(if (compactHeight) 10.dp else 18.dp))
+            Spacer(modifier = Modifier.weight(1f))
 
-            VerticalVolumeCapsule(
-                volume = volume,
-                minVolume = minVolume,
-                maxVolume = maxVolume,
-                isMuted = isMuted,
-                onVolumeChange = onVolumeChange,
-                onToggleMute = onToggleMute,
-                modifier = Modifier
-                    .weight(1f)
-                    .width(56.dp),
+            RailIconButton(
+                icon = speakerIcon,
+                contentDescription = stringResource(
+                    if (isVolumeOpen) R.string.cd_close_volume else R.string.cd_open_volume,
+                ),
+                selected = isVolumeOpen,
+                size = buttonSize,
+                onClick = onToggleVolume,
+                testTag = "rail_volume_button",
             )
         }
+    }
+}
+
+private fun volumeSpeakerIcon(
+    volume: Int,
+    minVolume: Int,
+    maxVolume: Int,
+    isMuted: Boolean,
+): ImageVector {
+    val range = (maxVolume - minVolume).coerceAtLeast(1)
+    val clamped = if (isMuted) minVolume else volume.coerceIn(minVolume, maxVolume)
+    val fraction = ((clamped - minVolume).toFloat() / range.toFloat()).coerceIn(0f, 1f)
+    return when {
+        isMuted || clamped <= minVolume -> Icons.AutoMirrored.Rounded.VolumeOff
+        fraction < 0.25f -> Icons.AutoMirrored.Rounded.VolumeMute
+        fraction < 0.65f -> Icons.AutoMirrored.Rounded.VolumeDown
+        else -> Icons.AutoMirrored.Rounded.VolumeUp
     }
 }
 
@@ -216,7 +252,7 @@ private fun RailIconButton(
 }
 
 @Composable
-private fun VerticalVolumeCapsule(
+fun VolumeSliderPopover(
     volume: Int,
     minVolume: Int,
     maxVolume: Int,
@@ -226,6 +262,7 @@ private fun VerticalVolumeCapsule(
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
+    val shape = RoundedCornerShape(28.dp)
     val range = (maxVolume - minVolume).coerceAtLeast(1)
     val systemVolume = if (isMuted) minVolume else volume.coerceIn(minVolume, maxVolume)
     val systemFraction = ((systemVolume - minVolume).toFloat() / range.toFloat()).coerceIn(0f, 1f)
@@ -243,7 +280,7 @@ private fun VerticalVolumeCapsule(
     val fraction = dragFraction ?: animatedSystemFraction
 
     val thumbHaloRadius by animateDpAsState(
-        targetValue = if (isDragging) 17.dp else 13.dp,
+        targetValue = if (isDragging) 19.dp else 14.dp,
         animationSpec = spring(),
         label = "volume_thumb_halo",
     )
@@ -251,31 +288,39 @@ private fun VerticalVolumeCapsule(
     val latestOnVolumeChange by rememberUpdatedState(onVolumeChange)
     val latestDisplayedVolume by rememberUpdatedState(displayedVolume)
     val sliderDescription = stringResource(R.string.cd_volume_slider)
+    val consumeInteraction = remember { MutableInteractionSource() }
 
-    val speakerIcon = when {
-        isMuted || displayedVolume <= minVolume -> Icons.AutoMirrored.Rounded.VolumeOff
-        fraction < 0.25f -> Icons.AutoMirrored.Rounded.VolumeMute
-        fraction < 0.65f -> Icons.AutoMirrored.Rounded.VolumeDown
-        else -> Icons.AutoMirrored.Rounded.VolumeUp
-    }
+    val speakerIcon = volumeSpeakerIcon(
+        volume = displayedVolume,
+        minVolume = minVolume,
+        maxVolume = maxVolume,
+        isMuted = isMuted && !isDragging,
+    )
 
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(24.dp))
-            .background(autoColors.railCapsuleBackground)
-            .border(1.dp, autoColors.cardBorder, RoundedCornerShape(24.dp))
-            .padding(top = 12.dp, bottom = 4.dp),
+            .shadow(elevation = 14.dp, shape = shape, clip = false)
+            .clip(shape)
+            .background(autoColors.mapOverlaySurface)
+            .border(1.dp, autoColors.mapOverlayBorder, shape)
+            .clickable(
+                interactionSource = consumeInteraction,
+                indication = null,
+                onClick = {},
+            )
+            .padding(top = 14.dp, bottom = 6.dp)
+            .testTag("volume_slider_popover"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = displayedVolume.toString(),
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
                 fontFeatureSettings = TabularFigures,
             ),
-            color = if (isMuted) {
+            color = if (isMuted && !isDragging) {
                 MaterialTheme.colorScheme.onSurfaceVariant
             } else {
                 MaterialTheme.colorScheme.onSurface
@@ -333,7 +378,7 @@ private fun VerticalVolumeCapsule(
             val topY = padY
             val bottomY = (size.height - padY).coerceAtLeast(topY + 1f)
             val thumbY = bottomY - (bottomY - topY) * fraction
-            val trackStroke = 5.dp.toPx()
+            val trackStroke = 6.dp.toPx()
 
             // Inactive background track
             drawLine(
@@ -365,7 +410,7 @@ private fun VerticalVolumeCapsule(
             // Crisp circular thumb
             drawCircle(
                 color = autoColors.volumeThumb,
-                radius = 9.5.dp.toPx(),
+                radius = 10.5.dp.toPx(),
                 center = Offset(centerX, thumbY),
             )
         }
