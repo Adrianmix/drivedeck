@@ -40,11 +40,11 @@ jobs:
         run: |
           echo "::warning::This repository is public. Anyone signed into GitHub can download uploaded APK artifacts, which contain your bundled Neshan API keys. Switch the repository to Private if you store real keys in Actions secrets."
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4

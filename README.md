@@ -24,7 +24,7 @@ DriveDeck is a lightweight, single-activity native Android Home launcher designe
 | Target SDK | Android 14 (API 34) |
 | Compile SDK | API 36.1 |
 | Language / UI | Kotlin, Jetpack Compose, Material 3 |
-| Build Tools | AGP 9.1.1, Gradle 9.3.1, JDK 17 |
+| Build Tools | AGP 9.1.1, Gradle 9.3.1, JDK 21 |
 | Map SDK | Neshan MapLibre OpenGL SDK `13.4.1` |
 
 ## Neshan API Keys Setup
@@ -96,7 +96,7 @@ To build a `release` APK via **Run workflow**, add these three additional reposi
 
 ## Building Locally
 
-1. Install **JDK 17** and the Android SDK (`platform-tools` and `platforms;android-36.1`).
+1. Install **JDK 21** and the Android SDK (`platform-tools` and `platforms;android-36.1`).
 2. Copy `.env.example` to `.env` (already listed in `.gitignore`) and enter your `NESHAN_API_KEY` and `NESHAN_SERVICE_API_KEY`.
    - In AI Studio, enter these keys in the **Secrets panel** instead.
 3. Restore the debug keystore from the included base64 file:
