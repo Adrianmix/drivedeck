@@ -114,12 +114,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            DriveDeckTheme(darkTheme = isDarkTheme) {
+            DriveDeckTheme(
+                darkTheme = isDarkTheme,
+                dashboardTheme = uiState.settings.dashboardTheme,
+            ) {
                 DriveDeckDashboard(
                     state = uiState,
                     audioSpectrumFlow = launcherViewModel.audioSpectrum,
+                    navigationNotificationFlow = launcherViewModel.navigationNotification,
                     snackbarHostState = snackbarHostState,
                     onSelectThemeMode = launcherViewModel::setThemeMode,
+                    onSelectDashboardTheme = launcherViewModel::setDashboardTheme,
                     onToggleAppDrawer = launcherViewModel::toggleAppDrawer,
                     onCloseAppDrawer = launcherViewModel::closeAppDrawer,
                     onAppSearchQueryChange = launcherViewModel::updateAppSearchQuery,

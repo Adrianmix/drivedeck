@@ -7,7 +7,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -46,18 +48,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.LauncherUiState
 import com.example.R
 import com.example.apps.InstalledApp
+import com.example.data.DashboardTheme
 import com.example.data.RailButtonId
 import com.example.data.SpeedUnit
 import com.example.data.ThemeMode
 import com.example.data.VisualizerStyle
 import com.example.media.AudioSpectrumState
 import com.example.media.MediaPlaybackState
+import com.example.navigation.NavigationNotificationState
 import kotlinx.coroutines.flow.StateFlow
 import com.example.ui.components.AppDrawerOverlay
 import com.example.ui.components.AppSettingsOverlay
 import com.example.ui.components.MediaCard
 import com.example.ui.components.MediaSourcesCard
 import com.example.ui.components.NavigationAppPickerOverlay
+import com.example.ui.components.NavigationDockBar
 import com.example.ui.components.NavigationRailBar
 import com.example.ui.components.PlaylistOverlay
 import com.example.ui.components.QuickAppsPickerOverlay
@@ -72,8 +77,10 @@ import com.example.ui.theme.DriveDeckTheme
 fun DriveDeckDashboard(
     state: LauncherUiState,
     audioSpectrumFlow: StateFlow<AudioSpectrumState>,
+    navigationNotificationFlow: StateFlow<NavigationNotificationState>,
     snackbarHostState: SnackbarHostState,
     onSelectThemeMode: (ThemeMode) -> Unit,
+    onSelectDashboardTheme: (DashboardTheme) -> Unit,
     onToggleAppDrawer: () -> Unit,
     onCloseAppDrawer: () -> Unit,
     onAppSearchQueryChange: (String) -> Unit,
@@ -172,7 +179,125 @@ fun DriveDeckDashboard(
             val volumeIndex = railButtonOrder.indexOf(RailButtonId.VOLUME).coerceAtLeast(0)
             val volumeAnchorTop = volumeIndex < railCount / 2
 
-            Row(modifier = Modifier.fillMaxSize()) {
+            val dashboardTheme = state.settings.dashboardTheme
+            val isRightRail = dashboardTheme == DashboardTheme.EMERALD_EV
+            val isBottomDock = dashboardTheme == DashboardTheme.AMBER_RETRO
+            val dockHeight = if (veryCompactHeight) 56.dp else 62.dp
+
+            val onRailToggleApps: () -> Unit = {
+                isVolumeOpen = false
+                isSettingsMenuOpen = false
+                onToggleAppDrawer()
+            }
+            val onRailToggleSettings: () -> Unit = {
+                isVolumeOpen = false
+                isSettingsMenuOpen = !isSettingsMenuOpen
+            }
+            val onRailReturnHome: () -> Unit = {
+                isVolumeOpen = false
+                isSettingsMenuOpen = false
+                onReturnHome()
+            }
+            val onRailOpenNav: () -> Unit = {
+                isVolumeOpen = false
+                isSettingsMenuOpen = false
+                onOpenNavigation()
+            }
+            val onRailOpenPhone: () -> Unit = {
+                isVolumeOpen = false
+                isSettingsMenuOpen = false
+                onOpenPhone()
+            }
+            val onRailToggleVolume: () -> Unit = {
+                isSettingsMenuOpen = false
+                isVolumeOpen = !isVolumeOpen
+            }
+
+            val volumeAnchorStart = volumeIndex < railCount / 2
+
+            val mediaCardContent: @Composable (Modifier) -> Unit = { cardMod ->
+                ReactiveMediaCard(
+                    media = state.media,
+                    audioSpectrumFlow = audioSpectrumFlow,
+                    volumeFraction = state.systemStatus.volumeFraction,
+                    visualizerStyle = state.settings.visualizerStyle,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onSkipPrevious = onSkipPrevious,
+                    onSkipNext = onSkipNext,
+                    onRewind10s = onRewind10s,
+                    onForward10s = onForward10s,
+                    onSeekTo = onSeekTo,
+                    onToggleShuffle = onToggleShuffle,
+                    onCycleRepeat = onCycleRepeat,
+                    onSelectSession = onSelectMediaSession,
+                    onOpenActivePlayer = onOpenActivePlayer,
+                    isPlaylistOpen = state.isPlaylistOpen,
+                    onTogglePlaylist = {
+                        isVolumeOpen = false
+                        isSettingsMenuOpen = false
+                        if (state.isPlaylistOpen) onClosePlaylist() else onOpenPlaylist()
+                    },
+                    onOpenNotificationAccess = onOpenNotificationAccess,
+                    modifier = cardMod,
+                )
+            }
+
+            val speedometerCardContent: @Composable (Modifier) -> Unit = { cardMod ->
+                SpeedometerCard(
+                    locationSpeed = state.locationSpeed,
+                    speedUnit = state.settings.speedUnit,
+                    speedLimitValue = state.settings.speedLimitValue,
+                    streetName = state.weather.streetName,
+                    onToggleUnit = onToggleSpeedUnit,
+                    onResetTrip = onResetTrip,
+                    modifier = cardMod,
+                )
+            }
+
+            val quickAppsCardContent: @Composable (Modifier) -> Unit = { cardMod ->
+                ReactiveMediaSourcesCard(
+                    quickApps = state.quickApps,
+                    activeSourcePackage = state.media.sourcePackage,
+                    isPlaying = state.media.isPlaying,
+                    navigationNotificationFlow = navigationNotificationFlow,
+                    hasNotificationAccess = state.media.hasNotificationAccess,
+                    onLaunchApp = onLaunchApp,
+                    onAddQuickAppClick = {
+                        isVolumeOpen = false
+                        isSettingsMenuOpen = false
+                        onOpenQuickAppsPicker()
+                    },
+                    onOpenNavigationNotification = onOpenNavigation,
+                    onOpenNotificationAccess = onOpenNotificationAccess,
+                    modifier = cardMod,
+                )
+            }
+
+            val playlistPanel: @Composable (Boolean) -> Unit = { slideFromLeft ->
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = state.isPlaylistOpen,
+                    enter = fadeIn(tween(160)) +
+                        slideInHorizontally(tween(190)) { if (slideFromLeft) -it / 4 else it / 4 },
+                    exit = fadeOut(tween(130)) +
+                        slideOutHorizontally(tween(140)) { if (slideFromLeft) -it / 5 else it / 5 },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    PlaylistOverlay(
+                        queue = state.media.queue,
+                        sourceAppName = state.media.sourceAppName,
+                        hasActiveSession = state.media.hasActiveSession,
+                        isPlaying = state.media.isPlaying,
+                        isShuffleEnabled = state.media.isShuffleEnabled,
+                        onPlayAll = onPlayAllQueue,
+                        onShuffleAll = onShuffleQueue,
+                        onSelectTrack = onSkipQueueItem,
+                        onOpenPlayer = onOpenActivePlayer,
+                        onDismiss = onClosePlaylist,
+                    )
+                }
+            }
+
+            val verticalRailContent: @Composable () -> Unit = {
                 NavigationRailBar(
                     buttonOrder = railButtonOrder,
                     isAppDrawerOpen = state.isAppDrawerOpen,
@@ -182,34 +307,12 @@ fun DriveDeckDashboard(
                     minVolume = state.systemStatus.minVolume,
                     maxVolume = state.systemStatus.maxVolume,
                     isMuted = state.systemStatus.isMuted,
-                    onToggleAppDrawer = {
-                        isVolumeOpen = false
-                        isSettingsMenuOpen = false
-                        onToggleAppDrawer()
-                    },
-                    onToggleSettingsMenu = {
-                        isVolumeOpen = false
-                        isSettingsMenuOpen = !isSettingsMenuOpen
-                    },
-                    onReturnHome = {
-                        isVolumeOpen = false
-                        isSettingsMenuOpen = false
-                        onReturnHome()
-                    },
-                    onOpenNavigation = {
-                        isVolumeOpen = false
-                        isSettingsMenuOpen = false
-                        onOpenNavigation()
-                    },
-                    onOpenPhone = {
-                        isVolumeOpen = false
-                        isSettingsMenuOpen = false
-                        onOpenPhone()
-                    },
-                    onToggleVolume = {
-                        isSettingsMenuOpen = false
-                        isVolumeOpen = !isVolumeOpen
-                    },
+                    onToggleAppDrawer = onRailToggleApps,
+                    onToggleSettingsMenu = onRailToggleSettings,
+                    onReturnHome = onRailReturnHome,
+                    onOpenNavigation = onRailOpenNav,
+                    onOpenPhone = onRailOpenPhone,
+                    onToggleVolume = onRailToggleVolume,
                     onReorderButtons = onReorderRailButtons,
                     onDragReorderStart = {
                         isVolumeOpen = false
@@ -217,17 +320,10 @@ fun DriveDeckDashboard(
                     },
                     railWidth = railWidth,
                 )
+            }
 
-                VerticalDivider(
-                    thickness = 1.dp,
-                    color = autoColors.railDivider.copy(alpha = 0.5f),
-                )
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                ) {
+            val mainWorkspace: @Composable (Modifier) -> Unit = { workspaceMod ->
+                Box(modifier = workspaceMod) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -255,98 +351,192 @@ fun DriveDeckDashboard(
                         Spacer(modifier = Modifier.height(if (veryCompactHeight) 2.dp else if (compactSpacing) 4.dp else 8.dp))
 
                         if (isLandscapeSplit) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(cardGap),
-                            ) {
-                                // Primary Hero: full-height Now Playing multimedia console
-                                ReactiveMediaCard(
-                                    media = state.media,
-                                    audioSpectrumFlow = audioSpectrumFlow,
-                                    volumeFraction = state.systemStatus.volumeFraction,
-                                    visualizerStyle = state.settings.visualizerStyle,
-                                    onTogglePlayPause = onTogglePlayPause,
-                                    onSkipPrevious = onSkipPrevious,
-                                    onSkipNext = onSkipNext,
-                                    onRewind10s = onRewind10s,
-                                    onForward10s = onForward10s,
-                                    onSeekTo = onSeekTo,
-                                    onToggleShuffle = onToggleShuffle,
-                                    onCycleRepeat = onCycleRepeat,
-                                    onSelectSession = onSelectMediaSession,
-                                    onOpenActivePlayer = onOpenActivePlayer,
-                                    isPlaylistOpen = state.isPlaylistOpen,
-                                    onTogglePlaylist = {
-                                        isVolumeOpen = false
-                                        isSettingsMenuOpen = false
-                                        if (state.isPlaylistOpen) onClosePlaylist() else onOpenPlaylist()
-                                    },
-                                    onOpenNotificationAccess = onOpenNotificationAccess,
-                                    modifier = Modifier
-                                        .weight(heroWeight)
-                                        .fillMaxHeight(),
-                                )
+                            when (dashboardTheme) {
+                                DashboardTheme.PERFORMANCE -> {
+                                    // Sport GT: Full-height Speedometer on the left, Media + Quick Apps stacked on the right
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(cardGap),
+                                    ) {
+                                        speedometerCardContent(
+                                            Modifier
+                                                .weight(0.46f)
+                                                .fillMaxHeight(),
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(0.54f)
+                                                .fillMaxHeight(),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.fillMaxSize(),
+                                                verticalArrangement = Arrangement.spacedBy(cardGap),
+                                            ) {
+                                                mediaCardContent(
+                                                    Modifier
+                                                        .weight(0.62f)
+                                                        .fillMaxWidth(),
+                                                )
+                                                quickAppsCardContent(
+                                                    Modifier
+                                                        .weight(0.38f)
+                                                        .fillMaxWidth(),
+                                                )
+                                            }
+                                            playlistPanel(false)
+                                        }
+                                    }
+                                }
 
-                                // Secondary Column: Speedometer + Quick Apps (covered by Playlist panel when open)
-                                Box(
-                                    modifier = Modifier
-                                        .weight(sideWeight)
-                                        .fillMaxHeight(),
-                                ) {
+                                DashboardTheme.EMERALD_EV -> {
+                                    // Riviera EV: Quick Apps top-left + Media bottom-left, tall Speedometer on the right (rail on right)
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(cardGap),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(0.56f)
+                                                .fillMaxHeight(),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.fillMaxSize(),
+                                                verticalArrangement = Arrangement.spacedBy(cardGap),
+                                            ) {
+                                                quickAppsCardContent(
+                                                    Modifier
+                                                        .weight(0.36f)
+                                                        .fillMaxWidth(),
+                                                )
+                                                mediaCardContent(
+                                                    Modifier
+                                                        .weight(0.64f)
+                                                        .fillMaxWidth(),
+                                                )
+                                            }
+                                            playlistPanel(true)
+                                        }
+                                        speedometerCardContent(
+                                            Modifier
+                                                .weight(0.44f)
+                                                .fillMaxHeight(),
+                                        )
+                                    }
+                                }
+
+                                DashboardTheme.POLESTAR -> {
+                                    // Nordic: Media + Speedometer top split, full-width Quick Apps & Nav strip across bottom
                                     Column(
-                                        modifier = Modifier.fillMaxSize(),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
                                         verticalArrangement = Arrangement.spacedBy(cardGap),
                                     ) {
-                                        SpeedometerCard(
-                                            locationSpeed = state.locationSpeed,
-                                            speedUnit = state.settings.speedUnit,
-                                            speedLimitValue = state.settings.speedLimitValue,
-                                            streetName = state.weather.streetName,
-                                            onToggleUnit = onToggleSpeedUnit,
-                                            onResetTrip = onResetTrip,
+                                        Row(
                                             modifier = Modifier
-                                                .weight(0.58f)
+                                                .weight(0.70f)
                                                 .fillMaxWidth(),
-                                        )
-
-                                        MediaSourcesCard(
-                                            quickApps = state.quickApps,
-                                            activeSourcePackage = state.media.sourcePackage,
-                                            isPlaying = state.media.isPlaying,
-                                            onLaunchApp = onLaunchApp,
-                                            onAddQuickAppClick = {
-                                                isVolumeOpen = false
-                                                isSettingsMenuOpen = false
-                                                onOpenQuickAppsPicker()
-                                            },
-                                            modifier = Modifier
-                                                .weight(0.42f)
+                                            horizontalArrangement = Arrangement.spacedBy(cardGap),
+                                        ) {
+                                            mediaCardContent(
+                                                Modifier
+                                                    .weight(0.62f)
+                                                    .fillMaxHeight(),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(0.38f)
+                                                    .fillMaxHeight(),
+                                            ) {
+                                                speedometerCardContent(Modifier.fillMaxSize())
+                                                playlistPanel(false)
+                                            }
+                                        }
+                                        quickAppsCardContent(
+                                            Modifier
+                                                .weight(0.30f)
                                                 .fillMaxWidth(),
                                         )
                                     }
+                                }
 
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = state.isPlaylistOpen,
-                                        enter = fadeIn(tween(160)) +
-                                            slideInHorizontally(tween(190)) { it / 4 },
-                                        exit = fadeOut(tween(130)) +
-                                            slideOutHorizontally(tween(140)) { it / 5 },
-                                        modifier = Modifier.fillMaxSize(),
+                                DashboardTheme.AMBER_RETRO -> {
+                                    // Amber Deck: Wide Media console left + Speed/Quick Apps right above bottom dock
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(cardGap),
                                     ) {
-                                        PlaylistOverlay(
-                                            queue = state.media.queue,
-                                            sourceAppName = state.media.sourceAppName,
-                                            hasActiveSession = state.media.hasActiveSession,
-                                            isPlaying = state.media.isPlaying,
-                                            isShuffleEnabled = state.media.isShuffleEnabled,
-                                            onPlayAll = onPlayAllQueue,
-                                            onShuffleAll = onShuffleQueue,
-                                            onSelectTrack = onSkipQueueItem,
-                                            onOpenPlayer = onOpenActivePlayer,
-                                            onDismiss = onClosePlaylist,
+                                        mediaCardContent(
+                                            Modifier
+                                                .weight(0.58f)
+                                                .fillMaxHeight(),
                                         )
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(0.42f)
+                                                .fillMaxHeight(),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.fillMaxSize(),
+                                                verticalArrangement = Arrangement.spacedBy(cardGap),
+                                            ) {
+                                                speedometerCardContent(
+                                                    Modifier
+                                                        .weight(0.58f)
+                                                        .fillMaxWidth(),
+                                                )
+                                                quickAppsCardContent(
+                                                    Modifier
+                                                        .weight(0.42f)
+                                                        .fillMaxWidth(),
+                                                )
+                                            }
+                                            playlistPanel(false)
+                                        }
+                                    }
+                                }
+
+                                DashboardTheme.CLASSIC -> {
+                                    // Classic: Full-height Media left + Speedometer/Quick Apps right
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(cardGap),
+                                    ) {
+                                        mediaCardContent(
+                                            Modifier
+                                                .weight(heroWeight)
+                                                .fillMaxHeight(),
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(sideWeight)
+                                                .fillMaxHeight(),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.fillMaxSize(),
+                                                verticalArrangement = Arrangement.spacedBy(cardGap),
+                                            ) {
+                                                speedometerCardContent(
+                                                    Modifier
+                                                        .weight(0.58f)
+                                                        .fillMaxWidth(),
+                                                )
+                                                quickAppsCardContent(
+                                                    Modifier
+                                                        .weight(0.42f)
+                                                        .fillMaxWidth(),
+                                                )
+                                            }
+                                            playlistPanel(false)
+                                        }
                                     }
                                 }
                             }
@@ -358,95 +548,68 @@ fun DriveDeckDashboard(
                                     .fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(cardGap),
                             ) {
-                                ReactiveMediaCard(
-                                    media = state.media,
-                                    audioSpectrumFlow = audioSpectrumFlow,
-                                    volumeFraction = state.systemStatus.volumeFraction,
-                                    visualizerStyle = state.settings.visualizerStyle,
-                                    onTogglePlayPause = onTogglePlayPause,
-                                    onSkipPrevious = onSkipPrevious,
-                                    onSkipNext = onSkipNext,
-                                    onRewind10s = onRewind10s,
-                                    onForward10s = onForward10s,
-                                    onSeekTo = onSeekTo,
-                                    onToggleShuffle = onToggleShuffle,
-                                    onCycleRepeat = onCycleRepeat,
-                                    onSelectSession = onSelectMediaSession,
-                                    onOpenActivePlayer = onOpenActivePlayer,
-                                    isPlaylistOpen = state.isPlaylistOpen,
-                                    onTogglePlaylist = {
-                                        isVolumeOpen = false
-                                        isSettingsMenuOpen = false
-                                        if (state.isPlaylistOpen) onClosePlaylist() else onOpenPlaylist()
-                                    },
-                                    onOpenNotificationAccess = onOpenNotificationAccess,
-                                    modifier = Modifier
-                                        .weight(0.50f)
-                                        .fillMaxWidth(),
-                                )
-
-                                Box(
-                                    modifier = Modifier
-                                        .weight(0.50f)
-                                        .fillMaxWidth(),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.fillMaxSize(),
-                                        verticalArrangement = Arrangement.spacedBy(cardGap),
+                                if (dashboardTheme == DashboardTheme.PERFORMANCE) {
+                                    speedometerCardContent(
+                                        Modifier
+                                            .weight(0.32f)
+                                            .fillMaxWidth(),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(0.68f)
+                                            .fillMaxWidth(),
                                     ) {
-                                        SpeedometerCard(
-                                            locationSpeed = state.locationSpeed,
-                                            speedUnit = state.settings.speedUnit,
-                                            speedLimitValue = state.settings.speedLimitValue,
-                                            streetName = state.weather.streetName,
-                                            onToggleUnit = onToggleSpeedUnit,
-                                            onResetTrip = onResetTrip,
-                                            modifier = Modifier
-                                                .weight(0.56f)
-                                                .fillMaxWidth(),
-                                        )
-
-                                        MediaSourcesCard(
-                                            quickApps = state.quickApps,
-                                            activeSourcePackage = state.media.sourcePackage,
-                                            isPlaying = state.media.isPlaying,
-                                            onLaunchApp = onLaunchApp,
-                                            onAddQuickAppClick = {
-                                                isVolumeOpen = false
-                                                isSettingsMenuOpen = false
-                                                onOpenQuickAppsPicker()
-                                            },
-                                            modifier = Modifier
-                                                .weight(0.44f)
-                                                .fillMaxWidth(),
-                                        )
+                                        Column(
+                                            modifier = Modifier.fillMaxSize(),
+                                            verticalArrangement = Arrangement.spacedBy(cardGap),
+                                        ) {
+                                            mediaCardContent(
+                                                Modifier
+                                                    .weight(0.62f)
+                                                    .fillMaxWidth(),
+                                            )
+                                            quickAppsCardContent(
+                                                Modifier
+                                                    .weight(0.38f)
+                                                    .fillMaxWidth(),
+                                            )
+                                        }
+                                        playlistPanel(false)
                                     }
-
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = state.isPlaylistOpen,
-                                        enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.96f, animationSpec = tween(170)),
-                                        exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.97f, animationSpec = tween(120)),
-                                        modifier = Modifier.fillMaxSize(),
+                                } else {
+                                    mediaCardContent(
+                                        Modifier
+                                            .weight(0.50f)
+                                            .fillMaxWidth(),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(0.50f)
+                                            .fillMaxWidth(),
                                     ) {
-                                        PlaylistOverlay(
-                                            queue = state.media.queue,
-                                            sourceAppName = state.media.sourceAppName,
-                                            hasActiveSession = state.media.hasActiveSession,
-                                            isPlaying = state.media.isPlaying,
-                                            isShuffleEnabled = state.media.isShuffleEnabled,
-                                            onPlayAll = onPlayAllQueue,
-                                            onShuffleAll = onShuffleQueue,
-                                            onSelectTrack = onSkipQueueItem,
-                                            onOpenPlayer = onOpenActivePlayer,
-                                            onDismiss = onClosePlaylist,
-                                        )
+                                        Column(
+                                            modifier = Modifier.fillMaxSize(),
+                                            verticalArrangement = Arrangement.spacedBy(cardGap),
+                                        ) {
+                                            speedometerCardContent(
+                                                Modifier
+                                                    .weight(0.56f)
+                                                    .fillMaxWidth(),
+                                            )
+                                            quickAppsCardContent(
+                                                Modifier
+                                                    .weight(0.44f)
+                                                    .fillMaxWidth(),
+                                            )
+                                        }
+                                        playlistPanel(false)
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Overlay keeps the left Navigation Rail persistent (volume, Settings & Home stay reachable)
+                    // Overlay keeps the Navigation Rail/Dock persistent (volume, Settings & Home stay reachable)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = state.isAppDrawerOpen,
                         enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.97f, animationSpec = tween(200)),
@@ -472,6 +635,7 @@ fun DriveDeckDashboard(
                     ) {
                         AppSettingsOverlay(
                             themeMode = state.settings.themeMode,
+                            dashboardTheme = state.settings.dashboardTheme,
                             speedUnit = state.settings.speedUnit,
                             speedLimitValue = state.settings.speedLimitValue,
                             visualizerStyle = state.settings.visualizerStyle,
@@ -480,6 +644,7 @@ fun DriveDeckDashboard(
                             quickAppsCount = state.quickApps.size,
                             hasNotificationAccess = state.media.hasNotificationAccess,
                             onSelectThemeMode = onSelectThemeMode,
+                            onSelectDashboardTheme = onSelectDashboardTheme,
                             onSelectSpeedUnit = onSelectSpeedUnit,
                             onSetSpeedLimit = onSetSpeedLimit,
                             onSelectVisualizerStyle = onSelectVisualizerStyle,
@@ -555,25 +720,73 @@ fun DriveDeckDashboard(
                         )
                     }
 
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = isSettingsMenuOpen,
-                        enter = fadeIn(tween(140)) +
+                    val settingsEnter = when {
+                        isBottomDock -> fadeIn(tween(140)) +
+                            slideInVertically(tween(160)) { it / 3 } +
+                            scaleIn(
+                                initialScale = 0.92f,
+                                transformOrigin = TransformOrigin(0.5f, 1f),
+                                animationSpec = tween(160),
+                            )
+                        isRightRail -> fadeIn(tween(140)) +
+                            slideInHorizontally(tween(160)) { it / 3 } +
+                            scaleIn(
+                                initialScale = 0.92f,
+                                transformOrigin = TransformOrigin(1f, 0f),
+                                animationSpec = tween(160),
+                            )
+                        else -> fadeIn(tween(140)) +
                             slideInHorizontally(tween(160)) { -it / 3 } +
                             scaleIn(
                                 initialScale = 0.92f,
                                 transformOrigin = TransformOrigin(0f, 0f),
                                 animationSpec = tween(160),
-                            ),
-                        exit = fadeOut(tween(110)) +
+                            )
+                    }
+                    val settingsExit = when {
+                        isBottomDock -> fadeOut(tween(110)) +
+                            slideOutVertically(tween(110)) { it / 4 } +
+                            scaleOut(
+                                targetScale = 0.94f,
+                                transformOrigin = TransformOrigin(0.5f, 1f),
+                                animationSpec = tween(110),
+                            )
+                        isRightRail -> fadeOut(tween(110)) +
+                            slideOutHorizontally(tween(110)) { it / 4 } +
+                            scaleOut(
+                                targetScale = 0.94f,
+                                transformOrigin = TransformOrigin(1f, 0f),
+                                animationSpec = tween(110),
+                            )
+                        else -> fadeOut(tween(110)) +
                             slideOutHorizontally(tween(110)) { -it / 4 } +
                             scaleOut(
                                 targetScale = 0.94f,
                                 transformOrigin = TransformOrigin(0f, 0f),
                                 animationSpec = tween(110),
-                            ),
-                        modifier = Modifier
+                            )
+                    }
+                    val settingsMod = when {
+                        isBottomDock -> Modifier
+                            .align(if (settingsIndex < railCount / 2) Alignment.BottomStart else Alignment.BottomEnd)
+                            .padding(
+                                start = if (settingsIndex < railCount / 2) cardGap else 0.dp,
+                                end = if (settingsIndex < railCount / 2) 0.dp else cardGap,
+                                bottom = cardGap,
+                            )
+                        isRightRail -> Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(end = cardGap, top = settingsMenuTopOffset)
+                        else -> Modifier
                             .align(Alignment.TopStart)
-                            .padding(start = cardGap, top = settingsMenuTopOffset),
+                            .padding(start = cardGap, top = settingsMenuTopOffset)
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isSettingsMenuOpen,
+                        enter = settingsEnter,
+                        exit = settingsExit,
+                        modifier = settingsMod,
                     ) {
                         SettingsMenuPopover(
                             onOpenSystemSettings = {
@@ -584,7 +797,7 @@ fun DriveDeckDashboard(
                                 isSettingsMenuOpen = false
                                 onOpenAppSettings()
                             },
-                            modifier = Modifier.width(214.dp),
+                            modifier = Modifier.width(268.dp),
                         )
                     }
 
@@ -605,33 +818,86 @@ fun DriveDeckDashboard(
                         )
                     }
 
-                    val popoverMaxHeight = (availableHeight - cardGap * 2).coerceAtLeast(180.dp)
-                    val popoverHeight = (availableHeight * 0.78f).coerceIn(200.dp, 320.dp)
+                    val popoverMaxHeight = (availableHeight - cardGap * 2 - if (isBottomDock) dockHeight else 0.dp)
+                        .coerceAtLeast(180.dp)
+                    val popoverHeight = (availableHeight * 0.72f).coerceIn(200.dp, 310.dp)
                         .coerceAtMost(popoverMaxHeight)
 
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = isVolumeOpen,
-                        enter = fadeIn(tween(150)) +
+                    val volumeEnter = when {
+                        isBottomDock -> fadeIn(tween(150)) +
+                            slideInVertically(tween(170)) { it / 3 } +
+                            scaleIn(
+                                initialScale = 0.92f,
+                                transformOrigin = TransformOrigin(if (volumeAnchorStart) 0f else 1f, 1f),
+                                animationSpec = tween(170),
+                            )
+                        isRightRail -> fadeIn(tween(150)) +
+                            slideInHorizontally(tween(170)) { it / 3 } +
+                            scaleIn(
+                                initialScale = 0.92f,
+                                transformOrigin = TransformOrigin(1f, if (volumeAnchorTop) 0f else 1f),
+                                animationSpec = tween(170),
+                            )
+                        else -> fadeIn(tween(150)) +
                             slideInHorizontally(tween(170)) { -it / 3 } +
                             scaleIn(
                                 initialScale = 0.92f,
                                 transformOrigin = TransformOrigin(0f, if (volumeAnchorTop) 0f else 1f),
                                 animationSpec = tween(170),
-                            ),
-                        exit = fadeOut(tween(120)) +
+                            )
+                    }
+                    val volumeExit = when {
+                        isBottomDock -> fadeOut(tween(120)) +
+                            slideOutVertically(tween(120)) { it / 4 } +
+                            scaleOut(
+                                targetScale = 0.94f,
+                                transformOrigin = TransformOrigin(if (volumeAnchorStart) 0f else 1f, 1f),
+                                animationSpec = tween(120),
+                            )
+                        isRightRail -> fadeOut(tween(120)) +
+                            slideOutHorizontally(tween(120)) { it / 4 } +
+                            scaleOut(
+                                targetScale = 0.94f,
+                                transformOrigin = TransformOrigin(1f, if (volumeAnchorTop) 0f else 1f),
+                                animationSpec = tween(120),
+                            )
+                        else -> fadeOut(tween(120)) +
                             slideOutHorizontally(tween(120)) { -it / 4 } +
                             scaleOut(
                                 targetScale = 0.94f,
                                 transformOrigin = TransformOrigin(0f, if (volumeAnchorTop) 0f else 1f),
                                 animationSpec = tween(120),
-                            ),
-                        modifier = Modifier
+                            )
+                    }
+                    val volumeMod = when {
+                        isBottomDock -> Modifier
+                            .align(if (volumeAnchorStart) Alignment.BottomStart else Alignment.BottomEnd)
+                            .padding(
+                                start = if (volumeAnchorStart) cardGap else 0.dp,
+                                end = if (volumeAnchorStart) 0.dp else cardGap,
+                                bottom = cardGap,
+                            )
+                        isRightRail -> Modifier
+                            .align(if (volumeAnchorTop) Alignment.TopEnd else Alignment.BottomEnd)
+                            .padding(
+                                end = cardGap,
+                                top = if (volumeAnchorTop) cardGap else 0.dp,
+                                bottom = if (volumeAnchorTop) 0.dp else cardGap,
+                            )
+                        else -> Modifier
                             .align(if (volumeAnchorTop) Alignment.TopStart else Alignment.BottomStart)
                             .padding(
                                 start = cardGap,
                                 top = if (volumeAnchorTop) cardGap else 0.dp,
                                 bottom = if (volumeAnchorTop) 0.dp else cardGap,
-                            ),
+                            )
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isVolumeOpen,
+                        enter = volumeEnter,
+                        exit = volumeExit,
+                        modifier = volumeMod,
                     ) {
                         VolumeSliderPopover(
                             volume = state.systemStatus.volume,
@@ -643,6 +909,65 @@ fun DriveDeckDashboard(
                             modifier = Modifier
                                 .width(68.dp)
                                 .height(popoverHeight),
+                        )
+                    }
+                }
+            }
+
+            when {
+                isBottomDock -> {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        mainWorkspace(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        )
+                        NavigationDockBar(
+                            buttonOrder = railButtonOrder,
+                            isAppDrawerOpen = state.isAppDrawerOpen,
+                            isSettingsActive = isSettingsMenuOpen || state.isAppSettingsOpen,
+                            isVolumeOpen = isVolumeOpen,
+                            volume = state.systemStatus.volume,
+                            minVolume = state.systemStatus.minVolume,
+                            maxVolume = state.systemStatus.maxVolume,
+                            isMuted = state.systemStatus.isMuted,
+                            onToggleAppDrawer = onRailToggleApps,
+                            onToggleSettingsMenu = onRailToggleSettings,
+                            onReturnHome = onRailReturnHome,
+                            onOpenNavigation = onRailOpenNav,
+                            onOpenPhone = onRailOpenPhone,
+                            onToggleVolume = onRailToggleVolume,
+                            dockHeight = dockHeight,
+                        )
+                    }
+                }
+
+                isRightRail -> {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        mainWorkspace(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        )
+                        VerticalDivider(
+                            thickness = 1.dp,
+                            color = autoColors.railDivider.copy(alpha = 0.5f),
+                        )
+                        verticalRailContent()
+                    }
+                }
+
+                else -> {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        verticalRailContent()
+                        VerticalDivider(
+                            thickness = 1.dp,
+                            color = autoColors.railDivider.copy(alpha = 0.5f),
+                        )
+                        mainWorkspace(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
                         )
                     }
                 }
@@ -697,6 +1022,42 @@ private fun ReactiveMediaCard(
         onOpenActivePlayer = onOpenActivePlayer,
         isPlaylistOpen = isPlaylistOpen,
         onTogglePlaylist = onTogglePlaylist,
+        onOpenNotificationAccess = onOpenNotificationAccess,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ReactiveMediaSourcesCard(
+    quickApps: List<InstalledApp>,
+    activeSourcePackage: String,
+    isPlaying: Boolean,
+    navigationNotificationFlow: StateFlow<NavigationNotificationState>,
+    hasNotificationAccess: Boolean,
+    onLaunchApp: (InstalledApp) -> Unit,
+    onAddQuickAppClick: () -> Unit,
+    onOpenNavigationNotification: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val navNotification by navigationNotificationFlow.collectAsStateWithLifecycle()
+    MediaSourcesCard(
+        quickApps = quickApps,
+        activeSourcePackage = activeSourcePackage,
+        isPlaying = isPlaying,
+        navigationNotification = navNotification,
+        hasNotificationAccess = hasNotificationAccess,
+        onLaunchApp = onLaunchApp,
+        onAddQuickAppClick = onAddQuickAppClick,
+        onOpenNavigationNotification = {
+            val pendingIntent = navNotification.contentIntent
+            if (pendingIntent != null) {
+                runCatching { pendingIntent.send() }
+                    .onFailure { onOpenNavigationNotification() }
+            } else {
+                onOpenNavigationNotification()
+            }
+        },
         onOpenNotificationAccess = onOpenNotificationAccess,
         modifier = modifier,
     )

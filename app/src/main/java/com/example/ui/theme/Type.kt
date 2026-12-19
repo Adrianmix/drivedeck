@@ -16,6 +16,29 @@ val BodyFontFamily = FontFamily(
     Font(R.font.inter, FontWeight.Normal),
 )
 
+val PersianFontFamily = FontFamily(
+    Font(R.font.vazirmatn, FontWeight.Normal),
+)
+
+/**
+ * Returns true when [text] contains Persian/Arabic script characters so
+ * labels like street names can automatically render with [PersianFontFamily].
+ */
+fun containsPersianOrArabic(text: String): Boolean {
+    for (ch in text) {
+        val code = ch.code
+        if (code in 0x0600..0x06FF ||
+            code in 0x0750..0x077F ||
+            code in 0x08A0..0x08FF ||
+            code in 0xFB50..0xFDFF ||
+            code in 0xFE70..0xFEFF
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
 val TabularFigures = "tnum"
 
 val DriveDeckTypography = Typography(

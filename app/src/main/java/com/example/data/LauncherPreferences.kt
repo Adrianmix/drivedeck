@@ -27,6 +27,14 @@ enum class ThemeMode {
     }
 }
 
+enum class DashboardTheme {
+    CLASSIC,
+    PERFORMANCE,
+    EMERALD_EV,
+    AMBER_RETRO,
+    POLESTAR,
+}
+
 enum class SpeedUnit {
     KMH,
     MPH,
@@ -65,6 +73,7 @@ enum class RailButtonId {
 
 data class LauncherSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dashboardTheme: DashboardTheme = DashboardTheme.CLASSIC,
     val speedUnit: SpeedUnit = SpeedUnit.KMH,
     val speedLimitValue: Int = 0,
     val quickAppPackages: List<String> = emptyList(),
@@ -79,6 +88,7 @@ class LauncherPreferences(private val context: Context) {
 
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DASHBOARD_THEME = stringPreferencesKey("dashboard_theme")
         val SPEED_UNIT = stringPreferencesKey("speed_unit")
         val SPEED_LIMIT = intPreferencesKey("speed_limit_value")
         val QUICK_APPS = stringPreferencesKey("quick_apps_packages")
@@ -93,6 +103,7 @@ class LauncherPreferences(private val context: Context) {
         val theme = prefs[Keys.THEME_MODE]?.let { raw ->
             ThemeMode.entries.firstOrNull { it.name == raw }
         } ?: ThemeMode.SYSTEM
+        val dashboardTheme = decodeDashboardTheme(prefs[Keys.DASHBOARD_THEME])
         val unit = prefs[Keys.SPEED_UNIT]?.let { raw ->
             SpeedUnit.entries.firstOrNull { it.name == raw }
         } ?: SpeedUnit.KMH
@@ -105,6 +116,7 @@ class LauncherPreferences(private val context: Context) {
         val visualizerStyle = decodeVisualizerStyle(prefs[Keys.VISUALIZER_STYLE])
         LauncherSettings(
             themeMode = theme,
+            dashboardTheme = dashboardTheme,
             speedUnit = unit,
             speedLimitValue = speedLimit,
             quickAppPackages = quickApps,
@@ -119,6 +131,12 @@ class LauncherPreferences(private val context: Context) {
     suspend fun setThemeMode(mode: ThemeMode) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.THEME_MODE] = mode.name
+        }
+    }
+
+    suspend fun setDashboardTheme(theme: DashboardTheme) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.DASHBOARD_THEME] = theme.name
         }
     }
 
@@ -170,6 +188,11 @@ class LauncherPreferences(private val context: Context) {
     }
 
     companion object {
+        fun decodeDashboardTheme(raw: String?): DashboardTheme =
+            raw?.let { token ->
+                DashboardTheme.entries.firstOrNull { it.name == token.trim() }
+            } ?: DashboardTheme.CLASSIC
+
         fun decodeVisualizerStyle(raw: String?): VisualizerStyle =
             raw?.let { token ->
                 VisualizerStyle.entries.firstOrNull { it.name == token.trim() }

@@ -320,18 +320,137 @@ fun NavigationRailBar(
 }
 
 @Composable
+fun NavigationDockBar(
+    buttonOrder: List<RailButtonId>,
+    isAppDrawerOpen: Boolean,
+    isSettingsActive: Boolean,
+    isVolumeOpen: Boolean,
+    volume: Int,
+    minVolume: Int,
+    maxVolume: Int,
+    isMuted: Boolean,
+    onToggleAppDrawer: () -> Unit,
+    onToggleSettingsMenu: () -> Unit,
+    onReturnHome: () -> Unit,
+    onOpenNavigation: () -> Unit,
+    onOpenPhone: () -> Unit,
+    onToggleVolume: () -> Unit,
+    modifier: Modifier = Modifier,
+    dockHeight: Dp = 62.dp,
+) {
+    val autoColors = DriveDeckTheme.colors
+    val speakerIcon = volumeSpeakerIcon(
+        volume = volume,
+        minVolume = minVolume,
+        maxVolume = maxVolume,
+        isMuted = isMuted,
+    )
+    val appsCd = stringResource(R.string.cd_open_app_drawer)
+    val settingsCd = stringResource(R.string.cd_open_settings)
+    val homeCd = stringResource(R.string.cd_return_home)
+    val navCd = stringResource(R.string.cd_open_navigation)
+    val phoneCd = stringResource(R.string.cd_open_phone)
+    val volumeCd = stringResource(
+        if (isVolumeOpen) R.string.cd_close_volume else R.string.cd_open_volume,
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(autoColors.railBackground)
+            .testTag("navigation_dock_bar"),
+    ) {
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = autoColors.railDivider.copy(alpha = 0.7f),
+        )
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(dockHeight)
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val buttonSize = if (maxWidth < 420.dp || dockHeight < 58.dp) 48.dp else 52.dp
+            val horizontalGap = when {
+                maxWidth < 420.dp -> 4.dp
+                maxWidth < 680.dp -> 14.dp
+                else -> 24.dp
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(horizontalGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (id in buttonOrder) {
+                    val icon = when (id) {
+                        RailButtonId.APPS -> Icons.Rounded.Apps
+                        RailButtonId.SETTINGS -> Icons.Rounded.Settings
+                        RailButtonId.HOME -> Icons.Rounded.Home
+                        RailButtonId.NAVIGATION -> Icons.Rounded.Navigation
+                        RailButtonId.PHONE -> Icons.Rounded.Call
+                        RailButtonId.VOLUME -> speakerIcon
+                    }
+                    val cd = when (id) {
+                        RailButtonId.APPS -> appsCd
+                        RailButtonId.SETTINGS -> settingsCd
+                        RailButtonId.HOME -> homeCd
+                        RailButtonId.NAVIGATION -> navCd
+                        RailButtonId.PHONE -> phoneCd
+                        RailButtonId.VOLUME -> volumeCd
+                    }
+                    val selected = when (id) {
+                        RailButtonId.APPS -> isAppDrawerOpen
+                        RailButtonId.SETTINGS -> isSettingsActive
+                        RailButtonId.HOME -> !isAppDrawerOpen && !isSettingsActive
+                        RailButtonId.NAVIGATION -> false
+                        RailButtonId.PHONE -> false
+                        RailButtonId.VOLUME -> isVolumeOpen
+                    }
+                    val testTag = when (id) {
+                        RailButtonId.APPS -> "rail_app_drawer_button"
+                        RailButtonId.SETTINGS -> "rail_settings_button"
+                        RailButtonId.HOME -> "rail_home_button"
+                        RailButtonId.NAVIGATION -> "rail_navigation_button"
+                        RailButtonId.PHONE -> "rail_phone_button"
+                        RailButtonId.VOLUME -> "rail_volume_button"
+                    }
+                    val onClickAction = when (id) {
+                        RailButtonId.APPS -> onToggleAppDrawer
+                        RailButtonId.SETTINGS -> onToggleSettingsMenu
+                        RailButtonId.HOME -> onReturnHome
+                        RailButtonId.NAVIGATION -> onOpenNavigation
+                        RailButtonId.PHONE -> onOpenPhone
+                        RailButtonId.VOLUME -> onToggleVolume
+                    }
+
+                    RailIconButton(
+                        icon = icon,
+                        contentDescription = cd,
+                        selected = selected,
+                        isDragging = false,
+                        size = buttonSize,
+                        onClick = onClickAction,
+                        testTag = testTag,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun SettingsMenuPopover(
     onOpenSystemSettings: () -> Unit,
     onOpenAppSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(22.dp)
     val consumeInteraction = remember { MutableInteractionSource() }
 
     Column(
         modifier = modifier
-            .shadow(elevation = 14.dp, shape = shape, clip = false)
+            .shadow(elevation = 16.dp, shape = shape, clip = false)
             .clip(shape)
             .background(autoColors.overlaySurface)
             .border(1.dp, autoColors.overlayBorder, shape)
@@ -340,26 +459,30 @@ fun SettingsMenuPopover(
                 indication = null,
                 onClick = {},
             )
-            .padding(6.dp)
+            .padding(8.dp)
             .testTag("settings_menu_popover"),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        SettingsMenuItemRow(
-            icon = Icons.Rounded.SettingsApplications,
-            label = stringResource(R.string.settings_menu_system),
-            onClick = onOpenSystemSettings,
-            testTag = "settings_menu_system_button",
-        )
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 10.dp),
-            thickness = 1.dp,
-            color = autoColors.railDivider.copy(alpha = 0.6f),
-        )
         SettingsMenuItemRow(
             icon = Icons.Rounded.Tune,
             label = stringResource(R.string.settings_menu_app),
+            subtitle = stringResource(R.string.settings_menu_app_sub),
             onClick = onOpenAppSettings,
             testTag = "settings_menu_app_button",
+            emphasize = true,
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            thickness = 1.dp,
+            color = autoColors.railDivider.copy(alpha = 0.55f),
+        )
+        SettingsMenuItemRow(
+            icon = Icons.Rounded.SettingsApplications,
+            label = stringResource(R.string.settings_menu_system),
+            subtitle = stringResource(R.string.settings_menu_system_sub),
+            onClick = onOpenSystemSettings,
+            testTag = "settings_menu_system_button",
+            emphasize = false,
         )
     }
 }
@@ -368,39 +491,62 @@ fun SettingsMenuPopover(
 private fun SettingsMenuItemRow(
     icon: ImageVector,
     label: String,
+    subtitle: String,
     onClick: () -> Unit,
     testTag: String,
+    emphasize: Boolean,
 ) {
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(15.dp))
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(bounded = true),
                 onClick = onClick,
             )
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(22.dp),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.Medium,
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-        )
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(
+                    if (emphasize) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (emphasize) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -451,7 +597,7 @@ private fun RailIconButton(
         animationSpec = spring(),
         label = "rail_item_tint",
     )
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(autoColors.cardSmallCornerRadius.coerceIn(6.dp, 18.dp))
     val interactionSource = remember { MutableInteractionSource() }
 
     Box(

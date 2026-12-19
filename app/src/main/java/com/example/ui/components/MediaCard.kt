@@ -1,10 +1,17 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -14,6 +21,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -57,8 +65,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,6 +83,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -125,7 +136,7 @@ fun MediaCard(
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = RoundedCornerShape(autoColors.cardCornerRadius)
     val animatedVolume by animateFloatAsState(
         targetValue = volumeFraction.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = 160),
@@ -180,7 +191,7 @@ fun MediaCard(
                     center = Offset(size.width * 0.24f, size.height * 0.42f),
                 )
             }
-            .border(1.dp, autoColors.cardBorder, cardShape)
+            .border(autoColors.cardBorderWidth, autoColors.cardBorder, cardShape)
             .testTag("media_card"),
     ) {
         if (!media.hasNotificationAccess) {
@@ -498,65 +509,73 @@ fun MediaCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (showSecondaryControls) {
-                        IconButton(
+                        val shuffleTint by animateColorAsState(
+                            targetValue = when {
+                                !media.hasActiveSession -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
+                                media.isShuffleEnabled -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            animationSpec = tween(180),
+                            label = "shuffle_tint",
+                        )
+                        AnimatedMediaIconButton(
                             onClick = onToggleShuffle,
                             enabled = media.hasActiveSession,
-                            modifier = Modifier
-                                .size(secondaryButtonSize)
-                                .testTag("media_shuffle_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shuffle,
-                                contentDescription = stringResource(R.string.cd_shuffle),
-                                tint = when {
-                                    !media.hasActiveSession -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
-                                    media.isShuffleEnabled -> MaterialTheme.colorScheme.primary
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(if (spacious) 24.dp else 22.dp),
-                            )
-                        }
-                    }
-
-                    IconButton(
-                        onClick = onSkipPrevious,
-                        modifier = Modifier
-                            .size(secondaryButtonSize)
-                            .testTag("media_prev_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipPrevious,
-                            contentDescription = stringResource(R.string.cd_previous_track),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(if (spacious) 34.dp else 30.dp),
+                            icon = Icons.Rounded.Shuffle,
+                            contentDescription = stringResource(R.string.cd_shuffle),
+                            tint = shuffleTint,
+                            buttonSize = secondaryButtonSize,
+                            iconSize = if (spacious) 24.dp else 22.dp,
+                            popOnClick = true,
+                            testTag = "media_shuffle_button",
                         )
                     }
 
+                    AnimatedMediaIconButton(
+                        onClick = onSkipPrevious,
+                        enabled = true,
+                        icon = Icons.Rounded.SkipPrevious,
+                        contentDescription = stringResource(R.string.cd_previous_track),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        buttonSize = secondaryButtonSize,
+                        iconSize = if (spacious) 34.dp else 30.dp,
+                        clickNudgeX = -5f,
+                        testTag = "media_prev_button",
+                    )
+
                     if (showSkip10) {
-                        IconButton(
+                        val seekEnabled = media.canSeek && media.durationMs > 0L
+                        AnimatedMediaIconButton(
                             onClick = onRewind10s,
-                            enabled = media.canSeek && media.durationMs > 0L,
-                            modifier = Modifier
-                                .size(secondaryButtonSize)
-                                .testTag("media_rewind_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Replay10,
-                                contentDescription = stringResource(R.string.cd_rewind_10s),
-                                tint = if (media.canSeek && media.durationMs > 0L) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
-                                },
-                                modifier = Modifier.size(if (spacious) 28.dp else 24.dp),
-                            )
-                        }
+                            enabled = seekEnabled,
+                            icon = Icons.Rounded.Replay10,
+                            contentDescription = stringResource(R.string.cd_rewind_10s),
+                            tint = if (seekEnabled) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
+                            },
+                            buttonSize = secondaryButtonSize,
+                            iconSize = if (spacious) 28.dp else 24.dp,
+                            clickRotationDeg = -28f,
+                            testTag = "media_rewind_button",
+                        )
                     }
 
                     val playInteraction = remember { MutableInteractionSource() }
+                    val isPlayPressed by playInteraction.collectIsPressedAsState()
+                    val playScale by animateFloatAsState(
+                        targetValue = if (isPlayPressed) 0.88f else 1f,
+                        animationSpec = spring(dampingRatio = 0.48f, stiffness = 620f),
+                        label = "play_button_scale",
+                    )
                     Box(
                         modifier = Modifier
                             .size(playButtonSize)
+                            .graphicsLayer {
+                                scaleX = playScale
+                                scaleY = playScale
+                            }
                             .shadow(elevation = if (media.isPlaying) 12.dp else 4.dp, shape = CircleShape, clip = false)
                             .clip(CircleShape)
                             .background(autoColors.playButtonContainer)
@@ -568,75 +587,82 @@ fun MediaCard(
                             .testTag("media_play_pause_button"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = if (media.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = stringResource(
-                                if (media.isPlaying) R.string.cd_pause else R.string.cd_play,
-                            ),
-                            tint = autoColors.playButtonContent,
-                            modifier = Modifier.size(if (spacious) 38.dp else 32.dp),
-                        )
+                        AnimatedContent(
+                            targetState = media.isPlaying,
+                            transitionSpec = {
+                                (fadeIn(tween(140)) + scaleIn(initialScale = 0.65f, animationSpec = spring(dampingRatio = 0.6f, stiffness = 550f))) togetherWith
+                                    (fadeOut(tween(100)) + scaleOut(targetScale = 0.65f, animationSpec = tween(100)))
+                            },
+                            label = "play_pause_icon_morph",
+                        ) { playing ->
+                            Icon(
+                                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = stringResource(
+                                    if (playing) R.string.cd_pause else R.string.cd_play,
+                                ),
+                                tint = autoColors.playButtonContent,
+                                modifier = Modifier.size(if (spacious) 38.dp else 32.dp),
+                            )
+                        }
                     }
 
                     if (showSkip10) {
-                        IconButton(
+                        val seekEnabled = media.canSeek && media.durationMs > 0L
+                        AnimatedMediaIconButton(
                             onClick = onForward10s,
-                            enabled = media.canSeek && media.durationMs > 0L,
-                            modifier = Modifier
-                                .size(secondaryButtonSize)
-                                .testTag("media_forward_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Forward10,
-                                contentDescription = stringResource(R.string.cd_forward_10s),
-                                tint = if (media.canSeek && media.durationMs > 0L) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
-                                },
-                                modifier = Modifier.size(if (spacious) 28.dp else 24.dp),
-                            )
-                        }
-                    }
-
-                    IconButton(
-                        onClick = onSkipNext,
-                        modifier = Modifier
-                            .size(secondaryButtonSize)
-                            .testTag("media_next_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = stringResource(R.string.cd_next_track),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(if (spacious) 34.dp else 30.dp),
+                            enabled = seekEnabled,
+                            icon = Icons.Rounded.Forward10,
+                            contentDescription = stringResource(R.string.cd_forward_10s),
+                            tint = if (seekEnabled) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
+                            },
+                            buttonSize = secondaryButtonSize,
+                            iconSize = if (spacious) 28.dp else 24.dp,
+                            clickRotationDeg = 28f,
+                            testTag = "media_forward_button",
                         )
                     }
 
+                    AnimatedMediaIconButton(
+                        onClick = onSkipNext,
+                        enabled = true,
+                        icon = Icons.Rounded.SkipNext,
+                        contentDescription = stringResource(R.string.cd_next_track),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        buttonSize = secondaryButtonSize,
+                        iconSize = if (spacious) 34.dp else 30.dp,
+                        clickNudgeX = 5f,
+                        testTag = "media_next_button",
+                    )
+
                     if (showSecondaryControls) {
-                        IconButton(
+                        val repeatIcon = if (media.repeatMode == RepeatModeState.ONE) {
+                            Icons.Rounded.RepeatOne
+                        } else {
+                            Icons.Rounded.Repeat
+                        }
+                        val repeatTint by animateColorAsState(
+                            targetValue = when {
+                                !media.hasActiveSession -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
+                                media.repeatMode != RepeatModeState.NONE -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            animationSpec = tween(180),
+                            label = "repeat_tint",
+                        )
+                        AnimatedMediaIconButton(
                             onClick = onCycleRepeat,
                             enabled = media.hasActiveSession,
-                            modifier = Modifier
-                                .size(secondaryButtonSize)
-                                .testTag("media_repeat_button"),
-                        ) {
-                            val repeatIcon = if (media.repeatMode == RepeatModeState.ONE) {
-                                Icons.Rounded.RepeatOne
-                            } else {
-                                Icons.Rounded.Repeat
-                            }
-                            Icon(
-                                imageVector = repeatIcon,
-                                contentDescription = stringResource(R.string.cd_repeat),
-                                tint = when {
-                                    !media.hasActiveSession -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
-                                    media.repeatMode != RepeatModeState.NONE -> MaterialTheme.colorScheme.primary
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(if (spacious) 24.dp else 22.dp),
-                            )
-                        }
+                            icon = repeatIcon,
+                            contentDescription = stringResource(R.string.cd_repeat),
+                            tint = repeatTint,
+                            buttonSize = secondaryButtonSize,
+                            iconSize = if (spacious) 24.dp else 22.dp,
+                            popOnClick = true,
+                            testTag = "media_repeat_button",
+                        )
                     }
                 }
             }
@@ -655,6 +681,12 @@ private fun PlaylistButton(
     val shape = RoundedCornerShape(50)
     val cd = stringResource(R.string.cd_open_playlist)
     val interaction = remember { MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.93f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 620f),
+        label = "playlist_button_scale",
+    )
     val bgColor by animateColorAsState(
         targetValue = if (selected) {
             MaterialTheme.colorScheme.primaryContainer
@@ -668,6 +700,10 @@ private fun PlaylistButton(
     Row(
         modifier = Modifier
             .minimumInteractiveComponentSize()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
             .background(bgColor)
             .border(
@@ -1045,3 +1081,78 @@ private fun NotificationAccessPrompt(
         }
     }
 }
+
+@Composable
+private fun AnimatedMediaIconButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    buttonSize: Dp,
+    iconSize: Dp,
+    testTag: String,
+    clickNudgeX: Float = 0f,
+    clickRotationDeg: Float = 0f,
+    popOnClick: Boolean = false,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed && enabled) 0.82f else 1f,
+        animationSpec = spring(dampingRatio = 0.50f, stiffness = 650f),
+        label = "media_btn_press_scale",
+    )
+    val scope = rememberCoroutineScope()
+    val nudgeAnim = remember { Animatable(0f) }
+    val rotateAnim = remember { Animatable(0f) }
+    val popAnim = remember { Animatable(1f) }
+
+    IconButton(
+        onClick = {
+            if (clickNudgeX != 0f) {
+                scope.launch {
+                    nudgeAnim.snapTo(0f)
+                    nudgeAnim.animateTo(clickNudgeX, tween(durationMillis = 75))
+                    nudgeAnim.animateTo(0f, spring(dampingRatio = 0.48f, stiffness = 520f))
+                }
+            }
+            if (clickRotationDeg != 0f) {
+                scope.launch {
+                    rotateAnim.snapTo(0f)
+                    rotateAnim.animateTo(clickRotationDeg, tween(durationMillis = 90))
+                    rotateAnim.animateTo(0f, spring(dampingRatio = 0.50f, stiffness = 460f))
+                }
+            }
+            if (popOnClick) {
+                scope.launch {
+                    popAnim.snapTo(1f)
+                    popAnim.animateTo(1.26f, tween(durationMillis = 90))
+                    popAnim.animateTo(1f, spring(dampingRatio = 0.46f, stiffness = 520f))
+                }
+            }
+            onClick()
+        },
+        enabled = enabled,
+        interactionSource = interaction,
+        modifier = Modifier
+            .size(buttonSize)
+            .testTag(testTag),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier
+                .size(iconSize)
+                .graphicsLayer {
+                    val combinedScale = pressScale * popAnim.value
+                    scaleX = combinedScale
+                    scaleY = combinedScale
+                    translationX = nudgeAnim.value
+                    rotationZ = rotateAnim.value
+                },
+        )
+    }
+}
+

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -65,6 +66,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -78,7 +80,9 @@ import com.example.system.SpeedLimitAlert
 import com.example.system.SpeedometerTracker
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
+import com.example.ui.theme.PersianFontFamily
 import com.example.ui.theme.TabularFigures
+import com.example.ui.theme.containsPersianOrArabic
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -105,7 +109,7 @@ fun SpeedometerCard(
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
-    val cardShape = RoundedCornerShape(20.dp)
+    val cardShape = RoundedCornerShape(autoColors.cardSmallCornerRadius)
     val useImperial = speedUnit == SpeedUnit.MPH
     val displaySpeed = if (useImperial) locationSpeed.speedMph else locationSpeed.speedKmh
     val maxSpeed = if (useImperial) locationSpeed.maxSpeedMph else locationSpeed.maxSpeedKmh
@@ -282,11 +286,20 @@ fun SpeedometerCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Left: Gauge + street/GPS status (speed limit indicated softly via glowing ring)
-                val footerReserve = if (streetName.isNotBlank() || locationSpeed.gpsStatus != GpsStatus.ACTIVE) 32.dp else 18.dp
+                val hasFooter = streetName.isNotBlank() || locationSpeed.gpsStatus != GpsStatus.ACTIVE
+                val isPersianStreet = remember(streetName) { containsPersianOrArabic(streetName) }
+                val rowVerticalPadding = 10.dp
+                val footerReserve = when {
+                    !hasFooter -> 8.dp
+                    isPersianStreet -> 40.dp
+                    else -> 34.dp
+                }
+                val availableDialHeight = (containerHeight - (rowVerticalPadding * 2) - footerReserve)
+                    .coerceAtLeast(64.dp)
                 val gaugeSpace = min(
                     containerWidth * 0.50f,
-                    (containerHeight - footerReserve).coerceAtLeast(80.dp),
-                ).coerceIn(84.dp, 260.dp)
+                    availableDialHeight,
+                ).coerceIn(68.dp, 260.dp)
                 val gaugeInteraction = remember { MutableInteractionSource() }
 
                 Box(
@@ -303,29 +316,39 @@ fun SpeedometerCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
+                        modifier = Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        SpeedGaugeDial(
-                            gaugeSize = gaugeSpace,
-                            animatedFraction = animatedFraction,
-                            displaySpeed = displaySpeed,
-                            unitLabel = unitLabel,
-                            limitAlert = limitAlert,
-                            ringHaloColor = ringHaloColor,
-                            ringHaloAlpha = effectiveHaloAlpha,
-                            arcStart = activeArcStart,
-                            arcEnd = activeArcEnd,
-                            glowColor = activeGlow,
-                            speedTextColor = activeSpeedTextColor,
-                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(top = 2.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SpeedGaugeDial(
+                                gaugeSize = gaugeSpace,
+                                animatedFraction = animatedFraction,
+                                displaySpeed = displaySpeed,
+                                unitLabel = unitLabel,
+                                limitAlert = limitAlert,
+                                ringHaloColor = ringHaloColor,
+                                ringHaloAlpha = effectiveHaloAlpha,
+                                arcStart = activeArcStart,
+                                arcEnd = activeArcEnd,
+                                glowColor = activeGlow,
+                                speedTextColor = activeSpeedTextColor,
+                            )
+                        }
 
-                        Spacer(modifier = Modifier.height(2.dp))
-
-                        GaugeFooterLine(
-                            gpsStatus = locationSpeed.gpsStatus,
-                            streetName = streetName,
-                        )
+                        if (hasFooter) {
+                            Spacer(modifier = Modifier.height(if (compactHeight) 2.dp else 4.dp))
+                            GaugeFooterLine(
+                                gpsStatus = locationSpeed.gpsStatus,
+                                streetName = streetName,
+                                compact = compactHeight,
+                            )
+                        }
                     }
                 }
 
@@ -398,8 +421,19 @@ fun SpeedometerCard(
         } else {
             // Narrow fallback: prominent gauge with compact telemetry pill strip underneath
             val gaugeInteraction = remember { MutableInteractionSource() }
-            val gaugeSpace = min(maxWidth - 20.dp, (maxHeight * 0.68f).coerceAtLeast(80.dp))
-                .coerceAtMost(240.dp)
+            val hasFooter = streetName.isNotBlank() || locationSpeed.gpsStatus != GpsStatus.ACTIVE
+            val isPersianStreet = remember(streetName) { containsPersianOrArabic(streetName) }
+            val footerReserve = when {
+                !hasFooter -> 4.dp
+                isPersianStreet -> 30.dp
+                else -> 24.dp
+            }
+            val chipStripReserve = 20.dp
+            val verticalPadReserve = 16.dp
+            val availableDialHeight = (containerHeight - verticalPadReserve - footerReserve - chipStripReserve)
+                .coerceAtLeast(64.dp)
+            val gaugeSpace = min(containerWidth - 20.dp, availableDialHeight)
+                .coerceIn(64.dp, 240.dp)
 
             Box(
                 modifier = Modifier
@@ -427,6 +461,7 @@ fun SpeedometerCard(
                 ) {
                     Box(
                         modifier = Modifier
+                            .weight(1f, fill = false)
                             .clip(CircleShape)
                             .clickable(
                                 interactionSource = gaugeInteraction,
@@ -451,10 +486,14 @@ fun SpeedometerCard(
                         )
                     }
 
-                    GaugeFooterLine(
-                        gpsStatus = locationSpeed.gpsStatus,
-                        streetName = streetName,
-                    )
+                    if (hasFooter) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        GaugeFooterLine(
+                            gpsStatus = locationSpeed.gpsStatus,
+                            streetName = streetName,
+                            compact = compactHeight,
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(4.dp))
 
@@ -744,6 +783,7 @@ private fun SpeedGaugeDial(
 private fun GaugeFooterLine(
     gpsStatus: GpsStatus,
     streetName: String,
+    compact: Boolean = false,
 ) {
     val autoColors = DriveDeckTheme.colors
     when {
@@ -760,38 +800,65 @@ private fun GaugeFooterLine(
             Text(
                 text = statusText,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
+                    fontSize = if (compact) 10.sp else 11.sp,
+                    lineHeight = if (compact) 14.sp else 15.sp,
                     fontWeight = FontWeight.Medium,
                 ),
                 color = statusColor,
                 maxLines = 1,
-                modifier = Modifier.testTag("speedometer_gps_status"),
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp)
+                    .heightIn(min = 18.dp)
+                    .testTag("speedometer_gps_status"),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }
 
         streetName.isNotBlank() -> {
+            val isPersian = remember(streetName) { containsPersianOrArabic(streetName) }
+            val textStyle = if (isPersian) {
+                MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = PersianFontFamily,
+                    fontSize = if (compact) 11.sp else 12.sp,
+                    lineHeight = if (compact) 17.sp else 19.sp,
+                    letterSpacing = 0.sp,
+                    fontWeight = FontWeight.Medium,
+                    textDirection = TextDirection.Content,
+                )
+            } else {
+                MaterialTheme.typography.labelSmall.copy(
+                    fontSize = if (compact) 10.sp else 11.sp,
+                    lineHeight = if (compact) 14.sp else 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    textDirection = TextDirection.Content,
+                )
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                 modifier = Modifier
-                    .padding(horizontal = 4.dp)
+                    .fillMaxWidth()
+                    .heightIn(min = if (isPersian) 26.dp else 22.dp)
+                    .padding(start = 6.dp, end = 6.dp, top = 1.dp, bottom = 4.dp)
                     .testTag("speedometer_street_name"),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Place,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(13.dp),
+                    modifier = Modifier.size(if (compact) 12.dp else 14.dp),
                 )
                 Text(
                     text = streetName,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
+                    style = textStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
             }
         }

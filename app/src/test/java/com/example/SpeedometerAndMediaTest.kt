@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.apps.InstalledAppsRepository
+import com.example.data.DashboardTheme
 import com.example.data.LauncherPreferences
 import com.example.data.RailButtonId
 import com.example.data.VisualizerStyle
@@ -11,7 +12,11 @@ import com.example.system.SpeedometerTracker
 import com.example.system.SystemStatusMonitor
 import com.example.system.WeatherCondition
 import com.example.system.WeatherState
+import android.app.Notification
+import com.example.navigation.NavigationNotificationCandidate
+import com.example.navigation.NavigationNotificationRepository
 import com.example.system.WeatherTracker
+import com.example.ui.theme.containsPersianOrArabic
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -301,5 +306,91 @@ class SpeedometerAndMediaTest {
         assertTrue(VisualizerStyle.SILK_WAVES.isCircularArtwork)
         assertTrue(VisualizerStyle.PRISM_RGB.isCircularArtwork)
         assertFalse(VisualizerStyle.AMBIENT_GLOW.isCircularArtwork)
+    }
+
+    @Test
+    fun decodesAllFiveDashboardThemesSafely() {
+        assertEquals(5, DashboardTheme.entries.size)
+        assertEquals(DashboardTheme.CLASSIC, LauncherPreferences.decodeDashboardTheme(null))
+        assertEquals(DashboardTheme.CLASSIC, LauncherPreferences.decodeDashboardTheme("UNKNOWN"))
+        assertEquals(DashboardTheme.CLASSIC, LauncherPreferences.decodeDashboardTheme("CLASSIC"))
+        assertEquals(DashboardTheme.PERFORMANCE, LauncherPreferences.decodeDashboardTheme("PERFORMANCE"))
+        assertEquals(DashboardTheme.EMERALD_EV, LauncherPreferences.decodeDashboardTheme("EMERALD_EV"))
+        assertEquals(DashboardTheme.AMBER_RETRO, LauncherPreferences.decodeDashboardTheme("AMBER_RETRO"))
+        assertEquals(DashboardTheme.POLESTAR, LauncherPreferences.decodeDashboardTheme("POLESTAR"))
+    }
+
+    @Test
+    fun detectsPersianAndArabicScriptForFontSelection() {
+        assertTrue(containsPersianOrArabic("خیابان ولیعصر"))
+        assertTrue(containsPersianOrArabic("200 متر - خیابان انقلاب"))
+        assertFalse(containsPersianOrArabic("Valiasr St"))
+        assertFalse(containsPersianOrArabic("120 m"))
+        assertFalse(containsPersianOrArabic(""))
+    }
+
+    @Test
+    fun matchesAndPrioritizesNavigationNotifications() {
+        assertTrue(
+            NavigationNotificationRepository.isNavigationCandidate(
+                packageName = "org.rajman.neshan.traffic.tehran.navigator",
+                category = null,
+                preferredNavPackage = "",
+            ),
+        )
+        assertTrue(
+            NavigationNotificationRepository.isNavigationCandidate(
+                packageName = "com.custom.routeapp",
+                category = Notification.CATEGORY_NAVIGATION,
+                preferredNavPackage = "",
+            ),
+        )
+        assertTrue(
+            NavigationNotificationRepository.isNavigationCandidate(
+                packageName = "com.custom.mygps",
+                category = null,
+                preferredNavPackage = "com.custom.mygps",
+            ),
+        )
+        assertFalse(
+            NavigationNotificationRepository.isNavigationCandidate(
+                packageName = "com.whatsapp",
+                category = Notification.CATEGORY_MESSAGE,
+                preferredNavPackage = "com.google.android.apps.maps",
+            ),
+        )
+
+        val candidates = listOf(
+            NavigationNotificationCandidate(
+                key = "waze",
+                packageName = "com.waze",
+                category = Notification.CATEGORY_NAVIGATION,
+                isOngoing = true,
+                hasContent = true,
+                postedTimeMs = 200L,
+            ),
+            NavigationNotificationCandidate(
+                key = "neshan",
+                packageName = "org.rajman.neshan.traffic.tehran.navigator",
+                category = null,
+                isOngoing = true,
+                hasContent = true,
+                postedTimeMs = 100L,
+            ),
+        )
+        assertEquals(
+            "neshan",
+            NavigationNotificationRepository.selectBestCandidateKey(
+                candidates = candidates,
+                preferredNavPackage = "org.rajman.neshan.traffic.tehran.navigator",
+            ),
+        )
+        assertEquals(
+            "waze",
+            NavigationNotificationRepository.selectBestCandidateKey(
+                candidates = candidates,
+                preferredNavPackage = "",
+            ),
+        )
     }
 }

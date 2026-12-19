@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.apps.InstalledApp
 import com.example.apps.InstalledAppsRepository
+import com.example.data.DashboardTheme
 import com.example.data.LauncherPreferences
 import com.example.data.LauncherSettings
 import com.example.data.RailButtonId
@@ -14,8 +15,11 @@ import com.example.data.ThemeMode
 import com.example.data.VisualizerStyle
 import com.example.media.AudioSpectrumState
 import com.example.media.AudioVisualizerMonitor
+import com.example.media.HeadUnitNotificationListenerService
 import com.example.media.MediaPlaybackState
 import com.example.media.MediaSessionHelper
+import com.example.navigation.NavigationNotificationRepository
+import com.example.navigation.NavigationNotificationState
 import com.example.system.LocationSpeedState
 import com.example.system.NetworkType
 import com.example.system.SpeedometerTracker
@@ -116,6 +120,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     audioVisualizerMonitor.setPlaybackActive(playing)
                 }
         }
+        viewModelScope.launch {
+            preferences.settingsFlow
+                .map { it.navigationAppPackage }
+                .distinctUntilChanged()
+                .collect { pkg ->
+                    NavigationNotificationRepository.setPreferredPackage(pkg)
+                    HeadUnitNotificationListenerService.refreshNavigationNotifications(getApplication())
+                }
+        }
     }
 
     private val appsSnapshot = combine(
@@ -126,6 +139,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     val audioSpectrum: StateFlow<AudioSpectrumState> = audioVisualizerMonitor.state
+    val navigationNotification: StateFlow<NavigationNotificationState> = NavigationNotificationRepository.state
 
     private val hardwareSnapshot = combine(
         systemStatusMonitor.state,
@@ -200,6 +214,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         systemStatusMonitor.start()
         speedometerTracker.start()
         mediaSessionHelper.start()
+        HeadUnitNotificationListenerService.refreshNavigationNotifications(getApplication())
         audioVisualizerMonitor.start()
         installedAppsRepository.start()
     }
@@ -207,6 +222,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun onResume() {
         systemStatusMonitor.refreshAll()
         mediaSessionHelper.refreshPermissionAndSessions()
+        HeadUnitNotificationListenerService.refreshNavigationNotifications(getApplication())
         audioVisualizerMonitor.start()
         speedometerTracker.start()
         val loc = speedometerTracker.state.value
@@ -225,6 +241,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun onPermissionsUpdated() {
         systemStatusMonitor.refreshNetwork()
         systemStatusMonitor.refreshBluetooth()
+        HeadUnitNotificationListenerService.refreshNavigationNotifications(getApplication())
         audioVisualizerMonitor.onPermissionUpdated()
         speedometerTracker.start()
         val loc = speedometerTracker.state.value
@@ -244,6 +261,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
             preferences.setThemeMode(mode)
+        }
+    }
+
+    fun setDashboardTheme(theme: DashboardTheme) {
+        viewModelScope.launch {
+            preferences.setDashboardTheme(theme)
         }
     }
 

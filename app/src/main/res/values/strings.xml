@@ -17,10 +17,12 @@
 
     <!-- Settings Menu & App Settings Panel -->
     <string name="settings_menu_system">System Settings</string>
+    <string name="settings_menu_system_sub">Wi-Fi, Bluetooth, display &amp; sound</string>
     <string name="settings_menu_app">App Settings</string>
+    <string name="settings_menu_app_sub">Display, themes, driving &amp; media</string>
     <string name="app_settings_title">App Settings</string>
     <string name="app_settings_appearance">Appearance</string>
-    <string name="app_settings_theme_label">Theme</string>
+    <string name="app_settings_theme_label">Brightness Mode</string>
     <string name="app_settings_speed_unit">Speed Unit</string>
     <string name="app_settings_speed_limit">Speed Limit Alert</string>
     <string name="app_settings_speed_limit_off">Off</string>
@@ -42,7 +44,7 @@
     <string name="app_settings_quick_apps">Quick Apps</string>
     <string name="app_settings_quick_apps_count">%1$d pinned</string>
     <string name="app_settings_action_manage">Manage</string>
-    <string name="app_settings_media_access">Media Access</string>
+    <string name="app_settings_media_access">Media &amp; Nav Sync</string>
     <string name="app_settings_media_granted">Connected</string>
     <string name="app_settings_media_missing">Permission required</string>
     <string name="app_settings_action_grant">Grant</string>
@@ -52,8 +54,61 @@
     <string name="app_settings_fullscreen">Fullscreen Mode</string>
     <string name="app_settings_fullscreen_body">Hide system status and navigation bars</string>
     <string name="app_settings_rail_order">Sidebar Buttons</string>
-    <string name="app_settings_rail_order_body">Reorder here or hold a button on the left bar</string>
+    <string name="app_settings_rail_order_body">Reorder here or hold a button on the rail</string>
     <string name="app_settings_action_customize">Customize</string>
+    <string name="app_settings_version">v%1$s</string>
+    <string name="app_settings_cat_display">Display</string>
+    <string name="app_settings_cat_display_desc">Brightness mode, fullscreen view, and layout controls</string>
+    <string name="app_settings_cat_themes">Themes</string>
+    <string name="app_settings_cat_themes_desc">Cockpit layouts, color palettes, and card geometry</string>
+    <string name="app_settings_cat_driving">Driving</string>
+    <string name="app_settings_cat_driving_desc">Speedometer units and speed limit ring alerts</string>
+    <string name="app_settings_cat_media">Media</string>
+    <string name="app_settings_cat_media_desc">Audio visualizer style and player/navigation sync</string>
+    <string name="app_settings_cat_system">System</string>
+    <string name="app_settings_cat_system_desc">Default apps, quick shelf, and home launcher</string>
+    <string name="app_settings_section_layout">Screen &amp; Layout</string>
+    <string name="app_settings_section_theme_desc">Follow system schedule or lock day/night</string>
+    <string name="app_settings_theme_auto_sub">System</string>
+    <string name="app_settings_theme_light_sub">Daylight</string>
+    <string name="app_settings_theme_dark_sub">Night</string>
+    <string name="app_settings_cockpit_theme">Cockpit Layout &amp; Theme</string>
+    <string name="app_settings_cockpit_theme_desc">Pick colors, card shape, and dashboard arrangement</string>
+    <string name="app_settings_active_theme_badge">Active</string>
+    <string name="app_settings_browse_themes">Browse 5 Themes</string>
+    <string name="app_settings_live_preview">Live Preview</string>
+    <string name="app_settings_rail_left">Left Rail</string>
+    <string name="app_settings_rail_right">Right Rail</string>
+    <string name="app_settings_rail_bottom">Bottom Dock</string>
+    <string name="app_settings_speed_unit_desc">Applies to dial, trip &amp; weather</string>
+    <string name="app_settings_driving_zone_normal">Normal</string>
+    <string name="app_settings_driving_zone_caution">Caution</string>
+    <string name="app_settings_driving_zone_over">Over limit</string>
+    <string name="app_settings_diag_theme">Cockpit</string>
+    <string name="app_settings_diag_units">Units</string>
+    <string name="app_settings_diag_sync">Sync</string>
+    <string name="app_settings_diag_active">Ready</string>
+    <string name="app_settings_diag_off">Needed</string>
+    <string name="dashboard_theme_classic">Classic</string>
+    <string name="dashboard_theme_classic_sub">Cyan · Left Rail</string>
+    <string name="dashboard_theme_sport">Sport GT</string>
+    <string name="dashboard_theme_sport_sub">Crimson · Dial Left</string>
+    <string name="dashboard_theme_emerald">Riviera EV</string>
+    <string name="dashboard_theme_emerald_sub">Mint · Right Rail</string>
+    <string name="dashboard_theme_amber">Amber Deck</string>
+    <string name="dashboard_theme_amber_sub">Gold · Bottom Dock</string>
+    <string name="dashboard_theme_nordic">Nordic</string>
+    <string name="dashboard_theme_nordic_sub">Indigo · Wide Strip</string>
+    <string name="cd_select_cockpit_theme">Select %1$s cockpit theme</string>
+    <string name="app_settings_speed_limit_hint">Ring turns yellow within 20 km/h and red above your limit</string>
+    <string name="app_settings_speed_limit_hint_mph">Ring turns yellow within 12 mph and red above your limit</string>
+    <string name="app_settings_speed_presets">Quick presets</string>
+    <string name="app_settings_media_status_ok_body">Album art, controls, playlists, and nav cards are synced</string>
+    <string name="app_settings_media_status_missing_body">Grant notification access to sync music &amp; navigation</string>
+    <string name="app_settings_status_ready">Media Ready</string>
+    <string name="app_settings_status_setup">Setup Needed</string>
+    <string name="app_settings_about_label">DriveDeck Launcher</string>
+    <string name="app_settings_about_sub">Automotive multimedia dashboard</string>
     <string name="cd_close_app_settings">Close app settings</string>
 
     <!-- Sidebar Button Order Overlay -->
@@ -190,6 +245,16 @@
     <string name="cd_close_quick_apps_picker">Close quick apps picker</string>
     <string name="cd_toggle_quick_app_add">Add %1$s to quick apps</string>
     <string name="cd_toggle_quick_app_remove">Remove %1$s from quick apps</string>
+
+    <!-- Navigation Notification Panel (Swipeable with Quick Apps) -->
+    <string name="nav_notif_empty_title">No active navigation</string>
+    <string name="nav_notif_empty_body">Start a route in Maps, Waze, or Neshan</string>
+    <string name="nav_notif_permission_title">Notification access needed</string>
+    <string name="nav_notif_permission_body">Allow access to show live turn notifications</string>
+    <string name="nav_notif_open_nav">Open</string>
+    <string name="cd_switch_to_quick_apps">Show quick apps</string>
+    <string name="cd_switch_to_nav_notif">Show navigation notification</string>
+    <string name="cd_open_nav_notif">Open %1$s navigation</string>
 
     <!-- App Drawer -->
     <string name="drawer_title">Apps</string>

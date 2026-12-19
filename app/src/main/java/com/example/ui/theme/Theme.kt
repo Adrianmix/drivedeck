@@ -2,6 +2,7 @@ package com.example.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -10,12 +11,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.data.DashboardTheme
 
 val LocalAutomotiveColors = staticCompositionLocalOf { DarkAutomotiveColors }
+val LocalDashboardTheme = staticCompositionLocalOf { DashboardTheme.CLASSIC }
 
-private val ColorTokenDarkPrimaryContainer = androidx.compose.ui.graphics.Color(0xFF102A3C)
-private val ColorTokenLightPrimaryContainer = androidx.compose.ui.graphics.Color(0xFFE0F2FE)
+private val ColorTokenDarkPrimaryContainer = Color(0xFF102A3C)
+private val ColorTokenLightPrimaryContainer = Color(0xFFE0F2FE)
 
 private val DarkColorScheme = darkColorScheme(
     primary = DarkAccentCyan,
@@ -49,33 +53,223 @@ private val LightColorScheme = lightColorScheme(
     outline = LightDivider,
 )
 
-val DriveDeckShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(24.dp),
-)
+private fun resolveColorScheme(
+    dashboardTheme: DashboardTheme,
+    darkTheme: Boolean,
+): ColorScheme = when (dashboardTheme) {
+    DashboardTheme.CLASSIC -> if (darkTheme) DarkColorScheme else LightColorScheme
+
+    DashboardTheme.PERFORMANCE -> if (darkTheme) {
+        darkColorScheme(
+            primary = SportDarkAccent,
+            onPrimary = PureWhite,
+            primaryContainer = Color(0xFF3E1818),
+            onPrimaryContainer = Color(0xFFFFDAD6),
+            secondary = SportDarkSecondary,
+            onSecondary = PureWhite,
+            background = SportDarkCanvas,
+            onBackground = DarkOnSurface,
+            surface = SportDarkCard,
+            onSurface = DarkOnSurface,
+            surfaceVariant = SportDarkElevated,
+            onSurfaceVariant = Color(0xFFAD9D9D),
+            outline = Color(0xFF33292B),
+        )
+    } else {
+        lightColorScheme(
+            primary = SportLightAccent,
+            onPrimary = PureWhite,
+            primaryContainer = Color(0xFFFEE2E2),
+            onPrimaryContainer = Color(0xFF7F1D1D),
+            secondary = SportLightSecondary,
+            onSecondary = PureWhite,
+            background = SportLightCanvas,
+            onBackground = LightOnSurface,
+            surface = SportLightCard,
+            onSurface = LightOnSurface,
+            surfaceVariant = Color(0xFFEDE4E4),
+            onSurfaceVariant = Color(0xFF6B5A5A),
+            outline = Color(0xFFD6C7C7),
+        )
+    }
+
+    DashboardTheme.EMERALD_EV -> if (darkTheme) {
+        darkColorScheme(
+            primary = EmeraldDarkAccent,
+            onPrimary = Color(0xFF05291E),
+            primaryContainer = Color(0xFF133A2E),
+            onPrimaryContainer = Color(0xFFD1FAE5),
+            secondary = EmeraldDarkSecondary,
+            onSecondary = Color(0xFF05291E),
+            background = EmeraldDarkCanvas,
+            onBackground = Color(0xFFECFDF5),
+            surface = EmeraldDarkCard,
+            onSurface = Color(0xFFECFDF5),
+            surfaceVariant = EmeraldDarkElevated,
+            onSurfaceVariant = Color(0xFF8FB0A5),
+            outline = Color(0xFF213C34),
+        )
+    } else {
+        lightColorScheme(
+            primary = EmeraldLightAccent,
+            onPrimary = PureWhite,
+            primaryContainer = Color(0xFFD1FAE5),
+            onPrimaryContainer = Color(0xFF064E3B),
+            secondary = EmeraldLightSecondary,
+            onSecondary = PureWhite,
+            background = EmeraldLightCanvas,
+            onBackground = Color(0xFF0A241C),
+            surface = EmeraldLightCard,
+            onSurface = Color(0xFF0A241C),
+            surfaceVariant = Color(0xFFDDECE5),
+            onSurfaceVariant = Color(0xFF4B6D62),
+            outline = Color(0xFFBDD4CA),
+        )
+    }
+
+    DashboardTheme.AMBER_RETRO -> if (darkTheme) {
+        darkColorScheme(
+            primary = AmberDarkAccent,
+            onPrimary = Color(0xFF241400),
+            primaryContainer = Color(0xFF3E2B11),
+            onPrimaryContainer = Color(0xFFFEF3C7),
+            secondary = AmberDarkSecondary,
+            onSecondary = Color(0xFF241400),
+            background = AmberDarkCanvas,
+            onBackground = Color(0xFFFCF4E8),
+            surface = AmberDarkCard,
+            onSurface = Color(0xFFFCF4E8),
+            surfaceVariant = AmberDarkElevated,
+            onSurfaceVariant = Color(0xFFB5A188),
+            outline = Color(0xFF3D3124),
+        )
+    } else {
+        lightColorScheme(
+            primary = AmberLightAccent,
+            onPrimary = PureWhite,
+            primaryContainer = Color(0xFFFEF3C7),
+            onPrimaryContainer = Color(0xFF78350F),
+            secondary = AmberLightSecondary,
+            onSecondary = PureWhite,
+            background = AmberLightCanvas,
+            onBackground = Color(0xFF261C12),
+            surface = AmberLightCard,
+            onSurface = Color(0xFF261C12),
+            surfaceVariant = Color(0xFFEBE1D3),
+            onSurfaceVariant = Color(0xFF73624E),
+            outline = Color(0xFFD2C1AA),
+        )
+    }
+
+    DashboardTheme.POLESTAR -> if (darkTheme) {
+        darkColorScheme(
+            primary = NordicDarkAccent,
+            onPrimary = Color(0xFF14162E),
+            primaryContainer = Color(0xFF262A4C),
+            onPrimaryContainer = Color(0xFFE0E7FF),
+            secondary = NordicDarkSecondary,
+            onSecondary = Color(0xFF14162E),
+            background = NordicDarkCanvas,
+            onBackground = Color(0xFFF3F4F8),
+            surface = NordicDarkCard,
+            onSurface = Color(0xFFF3F4F8),
+            surfaceVariant = NordicDarkElevated,
+            onSurfaceVariant = Color(0xFF9399AE),
+            outline = Color(0xFF2B2F3D),
+        )
+    } else {
+        lightColorScheme(
+            primary = NordicLightAccent,
+            onPrimary = PureWhite,
+            primaryContainer = Color(0xFFE0E7FF),
+            onPrimaryContainer = Color(0xFF312E81),
+            secondary = NordicLightSecondary,
+            onSecondary = PureWhite,
+            background = NordicLightCanvas,
+            onBackground = Color(0xFF141621),
+            surface = NordicLightCard,
+            onSurface = Color(0xFF141621),
+            surfaceVariant = Color(0xFFE4E7F0),
+            onSurfaceVariant = Color(0xFF5D6478),
+            outline = Color(0xFFC9CDD9),
+        )
+    }
+}
+
+internal fun resolveAutomotiveColors(
+    dashboardTheme: DashboardTheme,
+    darkTheme: Boolean,
+): AutomotiveColors = when (dashboardTheme) {
+    DashboardTheme.CLASSIC -> if (darkTheme) DarkAutomotiveColors else LightAutomotiveColors
+    DashboardTheme.PERFORMANCE -> if (darkTheme) SportDarkAutomotiveColors else SportLightAutomotiveColors
+    DashboardTheme.EMERALD_EV -> if (darkTheme) EmeraldDarkAutomotiveColors else EmeraldLightAutomotiveColors
+    DashboardTheme.AMBER_RETRO -> if (darkTheme) AmberDarkAutomotiveColors else AmberLightAutomotiveColors
+    DashboardTheme.POLESTAR -> if (darkTheme) NordicDarkAutomotiveColors else NordicLightAutomotiveColors
+}
+
+private fun resolveShapes(dashboardTheme: DashboardTheme): Shapes = when (dashboardTheme) {
+    DashboardTheme.CLASSIC -> Shapes(
+        small = RoundedCornerShape(12.dp),
+        medium = RoundedCornerShape(16.dp),
+        large = RoundedCornerShape(20.dp),
+        extraLarge = RoundedCornerShape(24.dp),
+    )
+    DashboardTheme.PERFORMANCE -> Shapes(
+        small = RoundedCornerShape(6.dp),
+        medium = RoundedCornerShape(8.dp),
+        large = RoundedCornerShape(10.dp),
+        extraLarge = RoundedCornerShape(12.dp),
+    )
+    DashboardTheme.EMERALD_EV -> Shapes(
+        small = RoundedCornerShape(16.dp),
+        medium = RoundedCornerShape(22.dp),
+        large = RoundedCornerShape(26.dp),
+        extraLarge = RoundedCornerShape(28.dp),
+    )
+    DashboardTheme.AMBER_RETRO -> Shapes(
+        small = RoundedCornerShape(8.dp),
+        medium = RoundedCornerShape(12.dp),
+        large = RoundedCornerShape(14.dp),
+        extraLarge = RoundedCornerShape(16.dp),
+    )
+    DashboardTheme.POLESTAR -> Shapes(
+        small = RoundedCornerShape(4.dp),
+        medium = RoundedCornerShape(5.dp),
+        large = RoundedCornerShape(6.dp),
+        extraLarge = RoundedCornerShape(8.dp),
+    )
+}
 
 object DriveDeckTheme {
     val colors: AutomotiveColors
         @Composable
         @ReadOnlyComposable
         get() = LocalAutomotiveColors.current
+
+    val dashboardTheme: DashboardTheme
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalDashboardTheme.current
 }
 
 @Composable
 fun DriveDeckTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    dashboardTheme: DashboardTheme = DashboardTheme.CLASSIC,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
-    val automotiveColors = if (darkTheme) DarkAutomotiveColors else LightAutomotiveColors
+    val colorScheme = resolveColorScheme(dashboardTheme, darkTheme)
+    val automotiveColors = resolveAutomotiveColors(dashboardTheme, darkTheme)
+    val shapes = resolveShapes(dashboardTheme)
 
-    CompositionLocalProvider(LocalAutomotiveColors provides automotiveColors) {
+    CompositionLocalProvider(
+        LocalAutomotiveColors provides automotiveColors,
+        LocalDashboardTheme provides dashboardTheme,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = DriveDeckTypography,
-            shapes = DriveDeckShapes,
+            shapes = shapes,
             content = content,
         )
     }
