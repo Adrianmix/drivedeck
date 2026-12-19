@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
@@ -138,9 +139,19 @@ fun MediaCard(
     onCycleRepeat: () -> Unit,
     onSelectSession: (String) -> Unit,
     onOpenActivePlayer: () -> Unit,
+    onOpenMusicPlayerPicker: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     isPlaylistOpen: Boolean,
     onTogglePlaylist: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
+    showSeekBar: Boolean = true,
+    showShuffle: Boolean = true,
+    showPrevious: Boolean = true,
+    showRewind10: Boolean = true,
+    showForward10: Boolean = true,
+    showNext: Boolean = true,
+    showRepeat: Boolean = true,
+    showEqButton: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
@@ -253,8 +264,12 @@ fun MediaCard(
             val secondaryButtonSize = if (spacious) 52.dp else MIN_TRANSPORT_BUTTON_SIZE
 
             // Reserve exact height for seekbar + tight timestamps so bottom dock hugs the card bottom
-            val seekSectionHeight = if (inlineTimestamps) 48.dp else 52.dp
-            val gapCount = (if (showTopBar) 1 else 0) + 2
+            val seekSectionHeight = when {
+                !showSeekBar -> 0.dp
+                inlineTimestamps -> 48.dp
+                else -> 50.dp
+            }
+            val gapCount = (if (showTopBar) 1 else 0) + (if (showSeekBar) 2 else 1)
             val remainingHeroHeight = (
                 usableHeight -
                     reservedTopBarH -
@@ -263,26 +278,39 @@ fun MediaCard(
                     sectionGap * gapCount
                 ).coerceAtLeast(48.dp)
 
-            val haloFactor = if (visualizerStyle.isCircularArtwork) 1.32f else 1.18f
+            val haloFactor = if (visualizerStyle.isCircularArtwork) 1.50f else 1.28f
             val maxArtByHeight = (remainingHeroHeight / haloFactor).coerceAtLeast(36.dp)
             val maxArtByWidth = (
                 usableWidth * when {
-                    inlinePlaylist -> 0.25f
-                    spacious -> 0.36f
-                    else -> 0.32f
+                    inlinePlaylist -> 0.23f
+                    spacious -> 0.34f
+                    else -> 0.30f
                 }
                 ).coerceAtLeast(40.dp)
             val artSizeAdjusted = minOf(maxArtByHeight, maxArtByWidth).coerceIn(
                 minimumValue = 36.dp,
                 maximumValue = when {
-                    spacious -> 210.dp
-                    inlinePlaylist -> 104.dp
-                    else -> 156.dp
+                    spacious -> 200.dp
+                    inlinePlaylist -> 100.dp
+                    else -> 148.dp
                 },
             )
 
-            val showSkip10 = usableWidth >= SEVEN_BUTTONS_MIN_WIDTH
-            val showSecondaryControls = usableWidth >= FIVE_BUTTONS_MIN_WIDTH
+            val showSkip10ByWidth = usableWidth >= SEVEN_BUTTONS_MIN_WIDTH
+            val showSecondaryByWidth = usableWidth >= FIVE_BUTTONS_MIN_WIDTH
+            val renderShuffle = showSecondaryByWidth && showShuffle
+            val renderPrevious = showPrevious
+            val renderRewind10 = showSkip10ByWidth && showRewind10
+            val renderForward10 = showSkip10ByWidth && showForward10
+            val renderNext = showNext
+            val renderRepeat = showSecondaryByWidth && showRepeat
+            val visibleTransportCount = 1 +
+                (if (renderShuffle) 1 else 0) +
+                (if (renderPrevious) 1 else 0) +
+                (if (renderRewind10) 1 else 0) +
+                (if (renderForward10) 1 else 0) +
+                (if (renderNext) 1 else 0) +
+                (if (renderRepeat) 1 else 0)
             val iconOnlyPlaylist = inlinePlaylist && usableWidth < 340.dp
 
             var isScrubbing by remember { mutableStateOf(false) }
@@ -361,13 +389,25 @@ fun MediaCard(
                         }
 
                         if (!inlinePlaylist) {
-                            PlaylistButton(
-                                queueCount = media.queue.size,
-                                selected = isPlaylistOpen,
-                                compact = false,
-                                iconOnly = false,
-                                onClick = onTogglePlaylist,
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (showEqButton) {
+                                    EqButton(
+                                        compact = false,
+                                        iconOnly = false,
+                                        onClick = onOpenEqualizer,
+                                    )
+                                }
+                                PlaylistButton(
+                                    queueCount = media.queue.size,
+                                    selected = isPlaylistOpen,
+                                    compact = false,
+                                    iconOnly = false,
+                                    onClick = onTogglePlaylist,
+                                )
+                            }
                         }
                     }
                 }
@@ -394,6 +434,7 @@ fun MediaCard(
                         val latestSkipNext by rememberUpdatedState(onSkipNext)
                         val latestSkipPrev by rememberUpdatedState(onSkipPrevious)
                         val latestOpenPlayer by rememberUpdatedState(onOpenActivePlayer)
+                        val latestOpenMusicPicker by rememberUpdatedState(onOpenMusicPlayerPicker)
                         val canOpenPlayer = media.hasActiveSession && media.sourcePackage.isNotBlank()
                         var artDragAccumulator by remember { mutableFloatStateOf(0f) }
                         val artFrameSize = (artSizeAdjusted * haloFactor).coerceAtMost(remainingHeroHeight)
@@ -436,6 +477,8 @@ fun MediaCard(
                                         onTap = {
                                             if (canOpenPlayer) {
                                                 latestOpenPlayer()
+                                            } else {
+                                                latestOpenMusicPicker()
                                             }
                                         },
                                     )
@@ -559,76 +602,43 @@ fun MediaCard(
                         }
 
                         if (inlinePlaylist) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            PlaylistButton(
-                                queueCount = media.queue.size,
-                                selected = isPlaylistOpen,
-                                compact = true,
-                                iconOnly = iconOnlyPlaylist,
-                                onClick = onTogglePlaylist,
-                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (showEqButton) {
+                                    EqButton(
+                                        compact = true,
+                                        iconOnly = true,
+                                        onClick = onOpenEqualizer,
+                                    )
+                                }
+                                PlaylistButton(
+                                    queueCount = media.queue.size,
+                                    selected = isPlaylistOpen,
+                                    compact = true,
+                                    iconOnly = iconOnlyPlaylist,
+                                    onClick = onTogglePlaylist,
+                                )
+                            }
                         }
                     }
                 }
 
                 // Playback progress stays strictly LTR universally across locales
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    if (inlineTimestamps) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(seekSectionHeight),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = MediaSessionHelper.formatDuration(displayedPositionMs),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 11.sp,
-                                    fontFeatureSettings = TabularFigures,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                modifier = Modifier.testTag("media_time_elapsed"),
-                            )
-
-                            MediaSeekBar(
-                                fraction = displayedFraction,
-                                enabled = media.canSeek && media.durationMs > 0L,
-                                isScrubbing = isScrubbing,
-                                accentColor = ambientAccent,
-                                onScrubStart = { frac ->
-                                    isScrubbing = true
-                                    scrubFraction = frac
-                                },
-                                onScrubMove = { frac ->
-                                    scrubFraction = frac
-                                },
-                                onScrubEnd = { frac ->
-                                    isScrubbing = false
-                                    if (media.durationMs > 0L) {
-                                        onSeekTo((frac * media.durationMs).roundToLong())
-                                    }
-                                },
+                    if (showSeekBar) {
+                        if (inlineTimestamps) {
+                            Row(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("media_seek_bar"),
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { showRemaining = !showRemaining }
-                                    .padding(horizontal = 4.dp, vertical = 4.dp)
-                                    .semantics { contentDescription = timeToggleCd }
-                                    .testTag("media_time"),
-                                contentAlignment = Alignment.Center,
+                                    .fillMaxWidth()
+                                    .height(seekSectionHeight),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    text = rightTime,
+                                    text = MediaSessionHelper.formatDuration(displayedPositionMs),
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontSize = 11.sp,
                                         fontFeatureSettings = TabularFigures,
@@ -636,79 +646,132 @@ fun MediaCard(
                                     ),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
+                                    modifier = Modifier.testTag("media_time_elapsed"),
                                 )
-                            }
-                        }
-                    } else {
-                        // Tightly coupled seekbar + timestamps docked cleanly above transport controls
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(seekSectionHeight),
-                        ) {
-                            Text(
-                                text = MediaSessionHelper.formatDuration(displayedPositionMs),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = if (spacious) 13.sp else 11.sp,
-                                    fontFeatureSettings = TabularFigures,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(start = 6.dp, bottom = 2.dp)
-                                    .testTag("media_time_elapsed"),
-                            )
 
+                                MediaSeekBar(
+                                    fraction = displayedFraction,
+                                    enabled = media.canSeek && media.durationMs > 0L,
+                                    isScrubbing = isScrubbing,
+                                    accentColor = ambientAccent,
+                                    onScrubStart = { frac ->
+                                        isScrubbing = true
+                                        scrubFraction = frac
+                                    },
+                                    onScrubMove = { frac ->
+                                        scrubFraction = frac
+                                    },
+                                    onScrubEnd = { frac ->
+                                        isScrubbing = false
+                                        if (media.durationMs > 0L) {
+                                            onSeekTo((frac * media.durationMs).roundToLong())
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("media_seek_bar"),
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { showRemaining = !showRemaining }
+                                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                                        .semantics { contentDescription = timeToggleCd }
+                                        .testTag("media_time"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = rightTime,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = 11.sp,
+                                            fontFeatureSettings = TabularFigures,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        } else {
+                            // Shared baseline Row keeps left & right timestamps perfectly aligned under the seekbar
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { showRemaining = !showRemaining }
-                                    .padding(end = 6.dp, start = 8.dp, bottom = 2.dp)
-                                    .semantics { contentDescription = timeToggleCd }
-                                    .testTag("media_time"),
-                                contentAlignment = Alignment.BottomEnd,
-                            ) {
-                                Text(
-                                    text = rightTime,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = if (spacious) 13.sp else 11.sp,
-                                        fontFeatureSettings = TabularFigures,
-                                        fontWeight = FontWeight.Medium,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-
-                            // Drawn on top so drags along the bar are never intercepted by the time toggle
-                            MediaSeekBar(
-                                fraction = displayedFraction,
-                                enabled = media.canSeek && media.durationMs > 0L,
-                                isScrubbing = isScrubbing,
-                                accentColor = ambientAccent,
-                                onScrubStart = { frac ->
-                                    isScrubbing = true
-                                    scrubFraction = frac
-                                },
-                                onScrubMove = { frac ->
-                                    scrubFraction = frac
-                                },
-                                onScrubEnd = { frac ->
-                                    isScrubbing = false
-                                    if (media.durationMs > 0L) {
-                                        onSeekTo((frac * media.durationMs).roundToLong())
-                                    }
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
                                     .fillMaxWidth()
-                                    .height(30.dp)
-                                    .testTag("media_seek_bar"),
-                            )
+                                    .height(seekSectionHeight),
+                            ) {
+                                // Separate 48dp hit target behind the seekbar so drags on the bar are never intercepted
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(width = 76.dp, height = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { showRemaining = !showRemaining }
+                                        .semantics { contentDescription = timeToggleCd }
+                                        .testTag("media_time"),
+                                )
+
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.Top,
+                                ) {
+                                    MediaSeekBar(
+                                        fraction = displayedFraction,
+                                        enabled = media.canSeek && media.durationMs > 0L,
+                                        isScrubbing = isScrubbing,
+                                        accentColor = ambientAccent,
+                                        onScrubStart = { frac ->
+                                            isScrubbing = true
+                                            scrubFraction = frac
+                                        },
+                                        onScrubMove = { frac ->
+                                            scrubFraction = frac
+                                        },
+                                        onScrubEnd = { frac ->
+                                            isScrubbing = false
+                                            if (media.durationMs > 0L) {
+                                                onSeekTo((frac * media.durationMs).roundToLong())
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(28.dp)
+                                            .testTag("media_seek_bar"),
+                                    )
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = MediaSessionHelper.formatDuration(displayedPositionMs),
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontSize = if (spacious) 13.sp else 11.sp,
+                                                fontFeatureSettings = TabularFigures,
+                                                fontWeight = FontWeight.Medium,
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            modifier = Modifier.testTag("media_time_elapsed"),
+                                        )
+                                        Text(
+                                            text = rightTime,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontSize = if (spacious) 13.sp else 11.sp,
+                                                fontFeatureSettings = TabularFigures,
+                                                fontWeight = FontWeight.Medium,
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -717,14 +780,14 @@ fun MediaCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(transportRowHeight),
-                        horizontalArrangement = if (showSecondaryControls) {
+                        horizontalArrangement = if (visibleTransportCount >= 6) {
                             Arrangement.SpaceBetween
                         } else {
                             Arrangement.SpaceEvenly
                         },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (showSecondaryControls) {
+                        if (renderShuffle) {
                             val shuffleTint by animateColorAsState(
                                 targetValue = when {
                                     !media.hasActiveSession -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
@@ -747,19 +810,21 @@ fun MediaCard(
                             )
                         }
 
-                        AnimatedMediaIconButton(
-                            onClick = onSkipPrevious,
-                            enabled = true,
-                            icon = Icons.Rounded.SkipPrevious,
-                            contentDescription = stringResource(R.string.cd_previous_track),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            buttonSize = secondaryButtonSize,
-                            iconSize = if (spacious) 34.dp else 28.dp,
-                            clickNudgeX = -5f,
-                            testTag = "media_prev_button",
-                        )
+                        if (renderPrevious) {
+                            AnimatedMediaIconButton(
+                                onClick = onSkipPrevious,
+                                enabled = true,
+                                icon = Icons.Rounded.SkipPrevious,
+                                contentDescription = stringResource(R.string.cd_previous_track),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                buttonSize = secondaryButtonSize,
+                                iconSize = if (spacious) 34.dp else 28.dp,
+                                clickNudgeX = -5f,
+                                testTag = "media_prev_button",
+                            )
+                        }
 
-                        if (showSkip10) {
+                        if (renderRewind10) {
                             val seekEnabled = media.canSeek && media.durationMs > 0L
                             AnimatedMediaIconButton(
                                 onClick = onRewind10s,
@@ -828,7 +893,7 @@ fun MediaCard(
                             }
                         }
 
-                        if (showSkip10) {
+                        if (renderForward10) {
                             val seekEnabled = media.canSeek && media.durationMs > 0L
                             AnimatedMediaIconButton(
                                 onClick = onForward10s,
@@ -847,19 +912,21 @@ fun MediaCard(
                             )
                         }
 
-                        AnimatedMediaIconButton(
-                            onClick = onSkipNext,
-                            enabled = true,
-                            icon = Icons.Rounded.SkipNext,
-                            contentDescription = stringResource(R.string.cd_next_track),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            buttonSize = secondaryButtonSize,
-                            iconSize = if (spacious) 34.dp else 28.dp,
-                            clickNudgeX = 5f,
-                            testTag = "media_next_button",
-                        )
+                        if (renderNext) {
+                            AnimatedMediaIconButton(
+                                onClick = onSkipNext,
+                                enabled = true,
+                                icon = Icons.Rounded.SkipNext,
+                                contentDescription = stringResource(R.string.cd_next_track),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                buttonSize = secondaryButtonSize,
+                                iconSize = if (spacious) 34.dp else 28.dp,
+                                clickNudgeX = 5f,
+                                testTag = "media_next_button",
+                            )
+                        }
 
-                        if (showSecondaryControls) {
+                        if (renderRepeat) {
                             val repeatIcon = if (media.repeatMode == RepeatModeState.ONE) {
                                 Icons.Rounded.RepeatOne
                             } else {
@@ -889,6 +956,67 @@ fun MediaCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun EqButton(
+    compact: Boolean,
+    iconOnly: Boolean,
+    onClick: () -> Unit,
+) {
+    val autoColors = DriveDeckTheme.colors
+    val shape = RoundedCornerShape(50)
+    val cd = stringResource(R.string.cd_open_equalizer)
+    val interaction = remember { MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.93f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 620f),
+        label = "eq_button_scale",
+    )
+
+    Row(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+            .border(width = 1.dp, color = autoColors.cardBorder, shape = shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(bounded = true),
+                onClick = onClick,
+            )
+            .padding(
+                horizontal = if (iconOnly) 10.dp else if (compact) 11.dp else 13.dp,
+                vertical = if (compact) 7.dp else 9.dp,
+            )
+            .semantics(mergeDescendants = true) { contentDescription = cd }
+            .testTag("media_eq_button"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (iconOnly) 0.dp else 5.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Equalizer,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(if (compact) 18.dp else 19.dp),
+        )
+        if (!iconOnly) {
+            Text(
+                text = stringResource(R.string.media_eq_button),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = if (compact) 12.sp else 13.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -1074,7 +1202,7 @@ private fun AlbumArtwork(
     val shape = if (visualizerStyle.isCircularArtwork) CircleShape else RoundedCornerShape(cornerDp)
     val clampedVol = volumeFraction.coerceIn(0f, 1f)
     val peakHighlightColor = MaterialTheme.colorScheme.onSurface
-    val haloContainerSize = size * if (visualizerStyle.isCircularArtwork) 1.32f else 1.18f
+    val haloContainerSize = size * if (visualizerStyle.isCircularArtwork) 1.50f else 1.28f
 
     Box(
         modifier = Modifier.size(size),

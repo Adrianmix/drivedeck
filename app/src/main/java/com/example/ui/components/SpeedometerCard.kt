@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material.icons.rounded.Terrain
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -324,7 +325,7 @@ fun SpeedometerCard(
 
                 Box(
                     modifier = Modifier
-                        .weight(0.56f)
+                        .weight(0.53f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(16.dp))
                         .clickable(
@@ -383,9 +384,12 @@ fun SpeedometerCard(
                 // Right: Compact automotive telemetry panel with Trip A/B, Odometer, and Journal
                 Column(
                     modifier = Modifier
-                        .weight(0.44f)
+                        .weight(0.47f)
                         .fillMaxHeight(),
-                    verticalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(
+                        if (compactHeight) 6.dp else 10.dp,
+                        Alignment.CenterVertically,
+                    ),
                 ) {
                     TelemetryStatRow(
                         icon = if (locationSpeed.hasBearing) Icons.Rounded.Navigation else Icons.Rounded.Explore,
@@ -418,43 +422,57 @@ fun SpeedometerCard(
                         testTag = "speedometer_trip_switch",
                     )
                     HorizontalDivider(thickness = 1.dp, color = autoColors.cardBorder)
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
                             MiniStatLine(
                                 icon = Icons.Rounded.Schedule,
-                                text = "$tripTimeText · $odometerText",
+                                text = tripTimeText,
                             )
                             MiniStatLine(
                                 icon = Icons.Rounded.Speed,
                                 text = "${stringResource(R.string.speed_max_label)} $maxSpeedText",
                             )
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = onOpenJournal,
-                                modifier = Modifier.testTag("speedometer_journal_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MenuBook,
-                                    contentDescription = stringResource(R.string.cd_open_journal),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = onResetTrip,
-                                modifier = Modifier.testTag("speedometer_reset_trip_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.RestartAlt,
-                                    contentDescription = stringResource(R.string.cd_reset_trip),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(19.dp),
-                                )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            MiniStatLine(
+                                icon = Icons.Rounded.Straighten,
+                                text = "${stringResource(R.string.speed_odo_label)} $odometerText",
+                                modifier = Modifier.weight(1f),
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = onOpenJournal,
+                                    modifier = Modifier.testTag("speedometer_journal_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MenuBook,
+                                        contentDescription = stringResource(R.string.cd_open_journal),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onResetTrip,
+                                    modifier = Modifier.testTag("speedometer_reset_trip_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.RestartAlt,
+                                        contentDescription = stringResource(R.string.cd_reset_trip),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -990,8 +1008,10 @@ private fun TelemetryStatRow(
 private fun MiniStatLine(
     icon: ImageVector,
     text: String,
+    modifier: Modifier = Modifier,
 ) {
     Row(
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -1005,11 +1025,12 @@ private fun MiniStatLine(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
+                    fontSize = 11.sp,
                     fontFeatureSettings = TabularFigures,
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
         }

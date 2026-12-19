@@ -14,6 +14,7 @@
     <string name="cd_open_volume">Open volume control</string>
     <string name="cd_close_volume">Close volume control</string>
     <string name="cd_dismiss_volume">Dismiss volume control</string>
+    <string name="volume_max_suffix">/ %1$d</string>
 
     <!-- Settings Menu & App Settings Panel -->
     <string name="settings_menu_system">System Settings</string>
@@ -117,6 +118,25 @@
     <string name="app_settings_changelog_section">Changelog</string>
     <string name="app_settings_changelog_latest">Latest</string>
     <string name="app_settings_changelog_release_meta">%1$s · Build %2$d</string>
+    <string name="app_settings_changelog_v2_4_date">2026-12-19</string>
+    <string name="app_settings_changelog_v2_4_item_1">Optimized audio visualizer rendering with reusable band buffers, precomputed radial trig tables, a cached Silk Waves shader, and a conditional Pulse Rings animation clock</string>
+    <string name="app_settings_changelog_v2_4_item_2">Filtered System Settings volume observer to volume URIs, trimmed drag-reorder and FFT allocations, and skipped redundant idle visualizer state updates</string>
+    <string name="app_settings_changelog_v2_4_item_3">Removed leftover navigation debug logging and resolved deprecated AutoMirrored icon warnings</string>
+    <string name="app_settings_changelog_v2_3_date">2026-12-19</string>
+    <string name="app_settings_changelog_v2_3_item_1">Added show/hide controls for individual apps inside the App Drawer (saved across restarts)</string>
+    <string name="app_settings_changelog_v2_3_item_2">Fixed Quick Apps multi-icon app bug by keying pinned shortcuts by exact activity ID so related icons select and launch independently</string>
+    <string name="app_settings_changelog_v2_3_item_3">Added Auto-Play on Car Start toggle under Media → Playback Automation to start music automatically when DriveDeck launches</string>
+    <string name="app_settings_changelog_v2_2_date">2026-12-19</string>
+    <string name="app_settings_changelog_v2_2_item_1">Fixed car head-unit volume controller for 30-step and 40-step devices with live range refresh, MCU broadcast echo filtering, automatic FLAG_SHOW_UI and step-adjust fallbacks, and real max-step readout</string>
+    <string name="app_settings_changelog_v2_2_item_2">Fixed app squeezing when the keyboard or status bar opens by removing IME insets from the root layout and ignoring transient system bar insets in fullscreen mode</string>
+    <string name="app_settings_changelog_v2_1_date">2026-12-19</string>
+    <string name="app_settings_changelog_v2_1_item_1">Always show Wi-Fi and Bluetooth status icons in the top bar, even when disconnected</string>
+    <string name="app_settings_changelog_v2_1_item_2">Moved Night Clock moon button to the sidebar above Apps and added show/hide toggles for sidebar buttons</string>
+    <string name="app_settings_changelog_v2_1_item_3">Added Music Player picker when tapping album art with no active session, including Default Music Player and Settings shortcut</string>
+    <string name="app_settings_changelog_v2_1_item_4">Fixed seekbar timestamp alignment and track-change freeze bug on Bluetooth/AVRCP head units</string>
+    <string name="app_settings_changelog_v2_1_item_5">Fixed album art visualizer cropping on head-unit displays across all 5 styles</string>
+    <string name="app_settings_changelog_v2_1_item_6">Added EQ button on the player and Media settings toggles for the seekbar and individual transport buttons</string>
+    <string name="app_settings_changelog_v2_1_item_7">Tightened speedometer telemetry spacing and widened bottom trip/max/odometer rows to prevent label truncation</string>
     <string name="app_settings_changelog_v2_0_date">2026-12-19</string>
     <string name="app_settings_changelog_v2_0_item_1">Added Iran-friendly keyless weather and geocoding fallbacks (wttr.in, Open-Meteo, MET Norway, Nominatim, Photon, BigDataCloud) plus offline NOAA sunrise/sunset calculation</string>
     <string name="app_settings_changelog_v2_0_item_2">Added Drive Journal to log drives, fuel, service, and notes locally, paired with persistent odometer and Trip A/B meters</string>
@@ -167,21 +187,40 @@
     <string name="app_settings_section_playback">Playback Automation</string>
     <string name="app_settings_bt_auto_play">Auto-Play on Bluetooth</string>
     <string name="app_settings_bt_auto_play_body">Resume music automatically when car audio connects</string>
+    <string name="app_settings_auto_play_start">Auto-Play on Car Start</string>
+    <string name="app_settings_auto_play_start_body">Start music automatically when DriveDeck launches</string>
+    <string name="app_settings_music_app">Default Music Player</string>
+    <string name="app_settings_music_app_none">Not selected yet</string>
+    <string name="app_settings_section_player_controls">Player Controls</string>
+    <string name="app_settings_section_player_controls_body">Choose which controls appear on the media player</string>
+    <string name="app_settings_ctrl_seekbar">Seek Bar</string>
+    <string name="app_settings_ctrl_shuffle">Shuffle Button</string>
+    <string name="app_settings_ctrl_previous">Previous Track</string>
+    <string name="app_settings_ctrl_rewind10">Rewind 10s</string>
+    <string name="app_settings_ctrl_forward10">Forward 10s</string>
+    <string name="app_settings_ctrl_next">Next Track</string>
+    <string name="app_settings_ctrl_repeat">Repeat Mode</string>
+    <string name="app_settings_ctrl_eq">Equalizer Button</string>
 
     <!-- Sidebar Button Order Overlay -->
     <string name="rail_order_title">Sidebar Button Order</string>
     <string name="rail_order_hint">Tip: You can also hold down and drag buttons on the left bar.</string>
     <string name="rail_order_reset">Reset</string>
     <string name="rail_order_done">Done</string>
+    <string name="rail_label_night_clock">Night Clock</string>
     <string name="rail_label_apps">Apps</string>
     <string name="rail_label_settings">Settings</string>
     <string name="rail_label_home">Home</string>
     <string name="rail_label_navigation">Navigation</string>
     <string name="rail_label_phone">Phone</string>
     <string name="rail_label_volume">Volume</string>
+    <string name="rail_order_always_visible">Always visible</string>
     <string name="cd_close_rail_order">Close sidebar button order</string>
     <string name="cd_move_rail_up">Move %1$s up</string>
     <string name="cd_move_rail_down">Move %1$s down</string>
+    <string name="cd_toggle_rail_visibility_show">Show %1$s on sidebar</string>
+    <string name="cd_toggle_rail_visibility_hide">Hide %1$s from sidebar</string>
+    <string name="cd_rail_locked_visible">%1$s is always visible</string>
     <string name="cd_rail_hold_to_reorder">%1$s. Hold and drag to reorder.</string>
 
     <!-- Navigation App Picker -->
@@ -192,6 +231,20 @@
     <string name="nav_picker_section_all">All Apps</string>
     <string name="cd_close_nav_picker">Close navigation app picker</string>
     <string name="cd_select_nav_app">Select %1$s as navigation app</string>
+
+    <!-- Music Player Picker -->
+    <string name="music_picker_title">Choose Music Player</string>
+    <string name="music_picker_subtitle">Tap an app to launch it, or set a default player</string>
+    <string name="music_picker_search_hint">Search installed apps…</string>
+    <string name="music_picker_section_suggested">Music Players</string>
+    <string name="music_picker_section_all">All Apps</string>
+    <string name="music_picker_default_badge">Default</string>
+    <string name="music_picker_set_default">Set Default</string>
+    <string name="music_picker_open_settings">Settings</string>
+    <string name="cd_close_music_picker">Close music player picker</string>
+    <string name="cd_launch_music_app">Launch %1$s</string>
+    <string name="cd_set_default_music_app">Set %1$s as default music player</string>
+    <string name="cd_remove_default_music_app">Remove %1$s as default music player</string>
 
     <!-- Weather -->
     <string name="weather_clear">Clear</string>
@@ -231,6 +284,7 @@
     <string name="error_no_settings_app">Unable to open system settings.</string>
     <string name="error_launch_app_failed">Unable to launch %1$s.</string>
     <string name="error_no_active_player">No active media app to open.</string>
+    <string name="error_no_eq_app">No equalizer or sound settings found.</string>
 
     <!-- Speedometer Card -->
     <string name="unit_kmh">km/h</string>
@@ -253,6 +307,7 @@
     <string name="cd_speedometer_over_limit">Over speed limit of %1$d %2$s.</string>
     <string name="speed_trip_a_label">Trip A</string>
     <string name="speed_trip_b_label">Trip B</string>
+    <string name="speed_odo_label">Odo</string>
     <string name="cd_open_journal">Open Drive Journal</string>
     <string name="unit_km_short">km</string>
     <string name="unit_mi_short">mi</string>
@@ -279,6 +334,8 @@
     <string name="cd_toggle_time_mode">Switch between remaining and total time</string>
     <string name="cd_open_playlist">Show playlist and choose tracks</string>
     <string name="media_playlist_button">Playlist</string>
+    <string name="cd_open_equalizer">Open system equalizer</string>
+    <string name="media_eq_button">EQ</string>
 
     <!-- Playlist Overlay -->
     <string name="playlist_title">Playlist</string>
@@ -323,8 +380,16 @@
     <string name="drawer_search_hint">Filter installed apps…</string>
     <string name="drawer_empty">No matching apps found</string>
     <string name="drawer_loading">Loading installed apps…</string>
+    <string name="drawer_manage_hidden">Hide Apps</string>
+    <string name="drawer_manage_done">Done</string>
+    <string name="drawer_hidden_count">%1$d hidden</string>
+    <string name="drawer_all_hidden">All apps are hidden</string>
+    <string name="drawer_show_hidden_action">Manage Hidden Apps</string>
     <string name="cd_close_drawer">Close app drawer</string>
     <string name="cd_clear_drawer_search">Clear app filter</string>
+    <string name="cd_manage_hidden_apps">Show or hide apps in drawer</string>
+    <string name="cd_hide_app">Hide %1$s from app drawer</string>
+    <string name="cd_show_app">Show %1$s in app drawer</string>
 
     <!-- Top Bar Shortcuts & Night Clock -->
     <string name="cd_toggle_clock_format">Toggle 12-hour or 24-hour clock</string>

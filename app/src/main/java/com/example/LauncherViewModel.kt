@@ -32,6 +32,8 @@ import com.example.system.SystemStatusMonitor
 import com.example.system.SystemStatusState
 import com.example.system.WeatherState
 import com.example.system.WeatherTracker
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -53,6 +55,7 @@ data class OverlayUiState(
     val isRailOrderOpen: Boolean = false,
     val isJournalOpen: Boolean = false,
     val isNightClockOpen: Boolean = false,
+    val isMusicPlayerPickerOpen: Boolean = false,
     val launchNavAfterPick: Boolean = false,
 )
 
@@ -65,8 +68,9 @@ data class LauncherUiState(
     val journalEntries: List<JournalEntry> = emptyList(),
     val installedApps: List<InstalledApp> = emptyList(),
     val quickApps: List<InstalledApp> = emptyList(),
-    val quickAppPackages: Set<String> = emptySet(),
+    val quickAppIds: Set<String> = emptySet(),
     val selectedNavigationApp: InstalledApp? = null,
+    val selectedDefaultMusicApp: InstalledApp? = null,
     val isLoadingApps: Boolean = true,
     val isAppDrawerOpen: Boolean = false,
     val appSearchQuery: String = "",
@@ -77,6 +81,7 @@ data class LauncherUiState(
     val isRailOrderOpen: Boolean = false,
     val isJournalOpen: Boolean = false,
     val isNightClockOpen: Boolean = false,
+    val isMusicPlayerPickerOpen: Boolean = false,
 )
 
 private data class AppsUiSnapshot(
@@ -106,6 +111,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var lastPersistedOdometerMeters: Double = 0.0
     private var lastPersistedAtMs: Long = 0L
     private var previousBluetoothStatus: BluetoothStatus? = null
+    private var hasAttemptedStartupAutoPlay: Boolean = false
+    private var startupAutoPlayJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -228,12 +235,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         overlayState,
         driveJournalRepository.entries,
     ) { hardware, settings, apps, overlay, journalEntries ->
-        val resolvedQuickPackages = resolveQuickAppPackages(settings, apps.apps)
-        val appsByPackage = apps.apps.associateBy { it.packageName }
-        val resolvedQuickApps = resolvedQuickPackages.mapNotNull { pkg -> appsByPackage[pkg] }
+        val resolvedQuickApps = resolveQuickApps(settings, apps.apps)
+        val appsByPackage = apps.apps.groupBy { it.packageName }
         val selectedNavApp = settings.navigationAppPackage
             .takeIf { it.isNotBlank() }
-            ?.let { pkg -> appsByPackage[pkg] }
+            ?.let { pkg -> appsByPackage[pkg]?.firstOrNull() }
+        val selectedDefaultMusicApp = settings.defaultMusicAppPackage
+            .takeIf { it.isNotBlank() }
+            ?.let { pkg -> appsByPackage[pkg]?.firstOrNull() }
 
         LauncherUiState(
             systemStatus = hardware.system,
@@ -244,8 +253,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             journalEntries = journalEntries,
             installedApps = apps.apps,
             quickApps = resolvedQuickApps,
-            quickAppPackages = resolvedQuickPackages.toSet(),
+            quickAppIds = resolvedQuickApps.map { it.id }.toSet(),
             selectedNavigationApp = selectedNavApp,
+            selectedDefaultMusicApp = selectedDefaultMusicApp,
             isLoadingApps = apps.isLoading,
             isAppDrawerOpen = overlay.isAppDrawerOpen,
             appSearchQuery = overlay.appSearchQuery,
@@ -256,6 +266,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             isRailOrderOpen = overlay.isRailOrderOpen,
             isJournalOpen = overlay.isJournalOpen,
             isNightClockOpen = overlay.isNightClockOpen,
+            isMusicPlayerPickerOpen = overlay.isMusicPlayerPickerOpen,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -268,18 +279,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         ),
     )
 
-    private fun resolveQuickAppPackages(
-        settings: LauncherSettings,
-        allApps: List<InstalledApp>,
-    ): List<String> = if (settings.hasCustomizedQuickApps) {
-        settings.quickAppPackages
-    } else {
-        allApps.filter { it.isMediaApp }
-            .distinctBy { it.packageName }
-            .take(DEFAULT_QUICK_APPS_COUNT)
-            .map { it.packageName }
-    }
-
     fun onStart() {
         systemStatusMonitor.start()
         speedometerTracker.start()
@@ -287,6 +286,32 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         HeadUnitNotificationListenerService.refreshNavigationNotifications(getApplication())
         audioVisualizerMonitor.start()
         installedAppsRepository.start()
+        maybeTriggerStartupAutoPlay()
+    }
+
+    private fun maybeTriggerStartupAutoPlay() {
+        if (hasAttemptedStartupAutoPlay) return
+        hasAttemptedStartupAutoPlay = true
+        startupAutoPlayJob = viewModelScope.launch {
+            val initialSettings = preferences.settingsFlow.first()
+            if (!initialSettings.autoPlayOnStart) return@launch
+            if (!mediaSessionHelper.state.value.isPlaying &&
+                initialSettings.defaultMusicAppPackage.isNotBlank()
+            ) {
+                mediaSessionHelper.selectSession(initialSettings.defaultMusicAppPackage)
+            }
+            if (!mediaSessionHelper.state.value.isPlaying) {
+                mediaSessionHelper.play()
+            }
+            repeat(STARTUP_AUTO_PLAY_MAX_ATTEMPTS) {
+                delay(STARTUP_AUTO_PLAY_RETRY_MS)
+                if (mediaSessionHelper.state.value.isPlaying) return@launch
+                if (!preferences.settingsFlow.first().autoPlayOnStart) return@launch
+                if (mediaSessionHelper.state.value.hasActiveSession) {
+                    mediaSessionHelper.play()
+                }
+            }
+        }
     }
 
     fun onResume() {
@@ -446,6 +471,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isQuickAppsPickerOpen = false,
                 isNavAppPickerOpen = false,
                 isRailOrderOpen = false,
+                isMusicPlayerPickerOpen = false,
             )
         }
     }
@@ -465,6 +491,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isQuickAppsPickerOpen = false,
                 isNavAppPickerOpen = false,
                 isRailOrderOpen = false,
+                isMusicPlayerPickerOpen = false,
             )
         }
     }
@@ -491,6 +518,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setAutoPlayOnStart(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setAutoPlayOnStart(enabled)
+        }
+    }
+
+    fun toggleDrawerAppHidden(appId: String) {
+        val cleaned = appId.trim()
+        if (cleaned.isEmpty()) return
+        val current = uiState.value.settings.hiddenDrawerAppIds
+        val updated = if (cleaned in current) current - cleaned else current + cleaned
+        viewModelScope.launch {
+            preferences.setHiddenDrawerAppIds(updated)
+        }
+    }
+
     fun toggleClockFormat() {
         val next = !uiState.value.settings.use24HourClock
         systemStatusMonitor.setUse24HourClock(next)
@@ -509,6 +552,38 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             preferences.setVisualizerStyle(style)
         }
+    }
+
+    fun setShowMediaSeekBar(enabled: Boolean) {
+        viewModelScope.launch { preferences.setShowMediaSeekBar(enabled) }
+    }
+
+    fun setShowMediaShuffle(enabled: Boolean) {
+        viewModelScope.launch { preferences.setShowMediaShuffle(enabled) }
+    }
+
+    fun setShowMediaPrevious(enabled: Boolean) {
+        viewModelScope.launch { preferences.setShowMediaPrevious(enabled) }
+    }
+
+    fun setShowMediaRewind10(enabled: Boolean) {
+        viewModelScope.launch { preferences.setShowMediaRewind10(enabled) }
+    }
+
+    fun setShowMediaForward10(enabled: Boolean) {
+        viewModelScope.launch { preferences.setShowMediaForward10(enabled) }
+    }
+
+    fun setShowMediaNext(enabled: Boolean) {
+        viewModelScope.launch { preferences.setShowMediaNext(enabled) }
+    }
+
+    fun setShowMediaRepeat(enabled: Boolean) {
+        viewModelScope.launch { preferences.setShowMediaRepeat(enabled) }
+    }
+
+    fun setShowMediaEqButton(enabled: Boolean) {
+        viewModelScope.launch { preferences.setShowMediaEqButton(enabled) }
     }
 
     private fun buildCurrentLocationLabel(): String {
@@ -562,6 +637,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         setRailButtonOrder(RailButtonId.DEFAULT_ORDER)
     }
 
+    fun toggleRailButtonVisibility(id: RailButtonId) {
+        if (id == RailButtonId.SETTINGS) return
+        val current = uiState.value.settings.hiddenRailButtons
+        val updated = if (id in current) current - id else current + id
+        viewModelScope.launch {
+            preferences.setHiddenRailButtons(updated)
+        }
+    }
+
     fun openRailOrderOverlay() {
         overlayState.update {
             it.copy(
@@ -570,6 +654,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isQuickAppsPickerOpen = false,
                 isPlaylistOpen = false,
                 isAppDrawerOpen = false,
+                isMusicPlayerPickerOpen = false,
             )
         }
     }
@@ -588,12 +673,41 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isQuickAppsPickerOpen = false,
                 isNavAppPickerOpen = false,
                 isRailOrderOpen = false,
+                isMusicPlayerPickerOpen = false,
             )
         }
     }
 
     fun closeAppSettings() {
         overlayState.update { it.copy(isAppSettingsOpen = false) }
+    }
+
+    // Music player picker & default music player
+    fun openMusicPlayerPicker() {
+        overlayState.update {
+            it.copy(
+                isMusicPlayerPickerOpen = true,
+                isAppDrawerOpen = false,
+                isPlaylistOpen = false,
+                isQuickAppsPickerOpen = false,
+                isNavAppPickerOpen = false,
+                isRailOrderOpen = false,
+                isJournalOpen = false,
+                isNightClockOpen = false,
+            )
+        }
+    }
+
+    fun closeMusicPlayerPicker() {
+        overlayState.update { it.copy(isMusicPlayerPickerOpen = false) }
+    }
+
+    fun toggleDefaultMusicApp(packageName: String) {
+        val current = uiState.value.settings.defaultMusicAppPackage
+        val updated = if (current == packageName) "" else packageName
+        viewModelScope.launch {
+            preferences.setDefaultMusicAppPackage(updated)
+        }
     }
 
     // Navigation app choice & launch
@@ -610,6 +724,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isQuickAppsPickerOpen = false,
                 isAppSettingsOpen = false,
                 isRailOrderOpen = false,
+                isMusicPlayerPickerOpen = false,
             )
         }
         return null
@@ -621,6 +736,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isNavAppPickerOpen = true,
                 launchNavAfterPick = false,
                 isRailOrderOpen = false,
+                isMusicPlayerPickerOpen = false,
             )
         }
     }
@@ -645,14 +761,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return shouldLaunch
     }
 
-    // Quick Apps pinning
-    fun toggleQuickApp(packageName: String) {
+    // Quick Apps pinning (keyed by exact InstalledApp.id so multi-icon apps stay independent)
+    fun toggleQuickApp(appId: String) {
+        val cleaned = appId.trim()
+        if (cleaned.isEmpty()) return
         val currentState = uiState.value
-        val currentPackages = resolveQuickAppPackages(currentState.settings, currentState.installedApps)
-        val updated = if (packageName in currentPackages) {
-            currentPackages.filterNot { it == packageName }
+        val currentIds = resolveQuickApps(currentState.settings, currentState.installedApps)
+            .map { it.id }
+        val updated = if (cleaned in currentIds) {
+            currentIds.filterNot { it == cleaned }
         } else {
-            currentPackages + packageName
+            currentIds + cleaned
         }
         viewModelScope.launch {
             preferences.setQuickAppPackages(updated)
@@ -667,6 +786,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isAppDrawerOpen = false,
                 isNavAppPickerOpen = false,
                 isRailOrderOpen = false,
+                isMusicPlayerPickerOpen = false,
             )
         }
     }
@@ -685,6 +805,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isAppSettingsOpen = false,
                 isNavAppPickerOpen = false,
                 isRailOrderOpen = false,
+                isMusicPlayerPickerOpen = false,
             )
         }
     }
@@ -694,8 +815,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     // Volume controls
-    fun setVolume(level: Int) {
-        systemStatusMonitor.setVolume(level)
+    fun refreshVolume() {
+        systemStatusMonitor.refreshVolume(force = true)
+    }
+
+    fun setVolume(level: Int, isFinal: Boolean = true) {
+        systemStatusMonitor.setVolume(level, isFinal)
     }
 
     fun toggleMute() {
@@ -714,6 +839,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isAppSettingsOpen = false,
                 isNavAppPickerOpen = false,
                 isRailOrderOpen = false,
+                isMusicPlayerPickerOpen = false,
             )
         }
     }
@@ -740,6 +866,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isRailOrderOpen = false,
                 isJournalOpen = false,
                 isNightClockOpen = false,
+                isMusicPlayerPickerOpen = false,
                 launchNavAfterPick = false,
             )
         }
@@ -777,6 +904,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun selectMediaSession(packageName: String) = mediaSessionHelper.selectSession(packageName)
 
     override fun onCleared() {
+        startupAutoPlayJob?.cancel()
+        startupAutoPlayJob = null
         onStop()
         super.onCleared()
     }
@@ -786,5 +915,46 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         private const val AUTO_JOURNAL_MIN_DISTANCE_METERS = 100.0
         private const val TRIP_PERSIST_DISTANCE_METERS = 50.0
         private const val TRIP_PERSIST_INTERVAL_MS = 15_000L
+        private const val STARTUP_AUTO_PLAY_MAX_ATTEMPTS = 8
+        private const val STARTUP_AUTO_PLAY_RETRY_MS = 1_500L
+
+        /**
+         * Resolves pinned Quick Apps from saved keys. Supports exact `"package/activity"` IDs
+         * (keeping multi-icon/multi-activity apps independent) as well as legacy `"package"`-only keys.
+         */
+        fun resolveQuickApps(
+            keys: List<String>,
+            allApps: List<InstalledApp>,
+        ): List<InstalledApp> {
+            if (keys.isEmpty() || allApps.isEmpty()) return emptyList()
+            val appsById = allApps.associateBy { it.id }
+            val appsByPackage = allApps.groupBy { it.packageName }
+            val result = ArrayList<InstalledApp>(keys.size)
+            val seenIds = HashSet<String>(keys.size)
+            for (key in keys) {
+                val cleaned = key.trim()
+                if (cleaned.isEmpty()) continue
+                val match = if ('/' in cleaned) {
+                    appsById[cleaned] ?: appsByPackage[cleaned.substringBefore('/')]?.firstOrNull()
+                } else {
+                    appsByPackage[cleaned]?.firstOrNull()
+                }
+                if (match != null && seenIds.add(match.id)) {
+                    result.add(match)
+                }
+            }
+            return result
+        }
+
+        fun resolveQuickApps(
+            settings: LauncherSettings,
+            allApps: List<InstalledApp>,
+        ): List<InstalledApp> = if (settings.hasCustomizedQuickApps) {
+            resolveQuickApps(settings.quickAppPackages, allApps)
+        } else {
+            allApps.filter { it.isMediaApp }
+                .distinctBy { it.packageName }
+                .take(DEFAULT_QUICK_APPS_COUNT)
+        }
     }
 }

@@ -59,6 +59,7 @@ enum class VisualizerStyle {
 }
 
 enum class RailButtonId {
+    NIGHT_CLOCK,
     APPS,
     SETTINGS,
     HOME,
@@ -68,6 +69,7 @@ enum class RailButtonId {
 
     companion object {
         val DEFAULT_ORDER: List<RailButtonId> = listOf(
+            NIGHT_CLOCK,
             APPS,
             SETTINGS,
             HOME,
@@ -86,13 +88,25 @@ data class LauncherSettings(
     val quickAppPackages: List<String> = emptyList(),
     val hasCustomizedQuickApps: Boolean = false,
     val navigationAppPackage: String = "",
+    val defaultMusicAppPackage: String = "",
     val fullscreenEnabled: Boolean = true,
     val railButtonOrder: List<RailButtonId> = RailButtonId.DEFAULT_ORDER,
+    val hiddenRailButtons: Set<RailButtonId> = emptySet(),
     val visualizerStyle: VisualizerStyle = VisualizerStyle.SILK_WAVES,
     val autoSunsetTheme: Boolean = false,
     val autoShowNavCard: Boolean = true,
     val btAutoPlay: Boolean = false,
+    val autoPlayOnStart: Boolean = false,
     val use24HourClock: Boolean = false,
+    val hiddenDrawerAppIds: Set<String> = emptySet(),
+    val showMediaSeekBar: Boolean = true,
+    val showMediaShuffle: Boolean = true,
+    val showMediaPrevious: Boolean = true,
+    val showMediaRewind10: Boolean = true,
+    val showMediaForward10: Boolean = true,
+    val showMediaNext: Boolean = true,
+    val showMediaRepeat: Boolean = true,
+    val showMediaEqButton: Boolean = true,
     val activeTrip: ActiveTrip = ActiveTrip.TRIP_A,
     val odometerMeters: Double = 0.0,
     val tripAMeters: Double = 0.0,
@@ -113,13 +127,25 @@ class LauncherPreferences(private val context: Context) {
         val QUICK_APPS = stringPreferencesKey("quick_apps_packages")
         val QUICK_APPS_CUSTOMIZED = booleanPreferencesKey("quick_apps_customized")
         val NAVIGATION_APP = stringPreferencesKey("navigation_app_package")
+        val DEFAULT_MUSIC_APP = stringPreferencesKey("default_music_app_package")
         val FULLSCREEN_ENABLED = booleanPreferencesKey("fullscreen_enabled")
         val RAIL_BUTTON_ORDER = stringPreferencesKey("rail_button_order")
+        val HIDDEN_RAIL_BUTTONS = stringPreferencesKey("hidden_rail_buttons")
         val VISUALIZER_STYLE = stringPreferencesKey("visualizer_style")
         val AUTO_SUNSET_THEME = booleanPreferencesKey("auto_sunset_theme")
         val AUTO_SHOW_NAV_CARD = booleanPreferencesKey("auto_show_nav_card")
         val BT_AUTO_PLAY = booleanPreferencesKey("bt_auto_play")
+        val AUTO_PLAY_ON_START = booleanPreferencesKey("auto_play_on_start")
         val USE_24_HOUR_CLOCK = booleanPreferencesKey("use_24_hour_clock")
+        val HIDDEN_DRAWER_APPS = stringPreferencesKey("hidden_drawer_apps")
+        val SHOW_MEDIA_SEEKBAR = booleanPreferencesKey("show_media_seekbar")
+        val SHOW_MEDIA_SHUFFLE = booleanPreferencesKey("show_media_shuffle")
+        val SHOW_MEDIA_PREVIOUS = booleanPreferencesKey("show_media_previous")
+        val SHOW_MEDIA_REWIND10 = booleanPreferencesKey("show_media_rewind10")
+        val SHOW_MEDIA_FORWARD10 = booleanPreferencesKey("show_media_forward10")
+        val SHOW_MEDIA_NEXT = booleanPreferencesKey("show_media_next")
+        val SHOW_MEDIA_REPEAT = booleanPreferencesKey("show_media_repeat")
+        val SHOW_MEDIA_EQ = booleanPreferencesKey("show_media_eq")
         val ACTIVE_TRIP = stringPreferencesKey("active_trip")
         val ODOMETER_METERS = doublePreferencesKey("odometer_meters")
         val TRIP_A_METERS = doublePreferencesKey("trip_a_meters")
@@ -142,13 +168,17 @@ class LauncherPreferences(private val context: Context) {
         val quickApps = decodePackageList(prefs[Keys.QUICK_APPS].orEmpty())
         val customized = prefs[Keys.QUICK_APPS_CUSTOMIZED] ?: false
         val navApp = prefs[Keys.NAVIGATION_APP].orEmpty()
+        val defaultMusicApp = prefs[Keys.DEFAULT_MUSIC_APP].orEmpty()
         val fullscreen = prefs[Keys.FULLSCREEN_ENABLED] ?: true
         val railOrder = decodeRailOrder(prefs[Keys.RAIL_BUTTON_ORDER].orEmpty())
+        val hiddenRailButtons = decodeHiddenRailButtons(prefs[Keys.HIDDEN_RAIL_BUTTONS].orEmpty())
         val visualizerStyle = decodeVisualizerStyle(prefs[Keys.VISUALIZER_STYLE])
         val autoSunset = prefs[Keys.AUTO_SUNSET_THEME] ?: false
         val autoShowNav = prefs[Keys.AUTO_SHOW_NAV_CARD] ?: true
         val btAutoPlay = prefs[Keys.BT_AUTO_PLAY] ?: false
+        val autoPlayOnStart = prefs[Keys.AUTO_PLAY_ON_START] ?: false
         val use24h = prefs[Keys.USE_24_HOUR_CLOCK] ?: false
+        val hiddenDrawerApps = decodePackageList(prefs[Keys.HIDDEN_DRAWER_APPS].orEmpty()).toSet()
         val activeTrip = prefs[Keys.ACTIVE_TRIP]?.let { raw ->
             ActiveTrip.entries.firstOrNull { it.name == raw }
         } ?: ActiveTrip.TRIP_A
@@ -160,13 +190,25 @@ class LauncherPreferences(private val context: Context) {
             quickAppPackages = quickApps,
             hasCustomizedQuickApps = customized,
             navigationAppPackage = navApp,
+            defaultMusicAppPackage = defaultMusicApp,
             fullscreenEnabled = fullscreen,
             railButtonOrder = railOrder,
+            hiddenRailButtons = hiddenRailButtons,
             visualizerStyle = visualizerStyle,
             autoSunsetTheme = autoSunset,
             autoShowNavCard = autoShowNav,
             btAutoPlay = btAutoPlay,
+            autoPlayOnStart = autoPlayOnStart,
             use24HourClock = use24h,
+            hiddenDrawerAppIds = hiddenDrawerApps,
+            showMediaSeekBar = prefs[Keys.SHOW_MEDIA_SEEKBAR] ?: true,
+            showMediaShuffle = prefs[Keys.SHOW_MEDIA_SHUFFLE] ?: true,
+            showMediaPrevious = prefs[Keys.SHOW_MEDIA_PREVIOUS] ?: true,
+            showMediaRewind10 = prefs[Keys.SHOW_MEDIA_REWIND10] ?: true,
+            showMediaForward10 = prefs[Keys.SHOW_MEDIA_FORWARD10] ?: true,
+            showMediaNext = prefs[Keys.SHOW_MEDIA_NEXT] ?: true,
+            showMediaRepeat = prefs[Keys.SHOW_MEDIA_REPEAT] ?: true,
+            showMediaEqButton = prefs[Keys.SHOW_MEDIA_EQ] ?: true,
             activeTrip = activeTrip,
             odometerMeters = (prefs[Keys.ODOMETER_METERS] ?: 0.0).coerceAtLeast(0.0),
             tripAMeters = (prefs[Keys.TRIP_A_METERS] ?: 0.0).coerceAtLeast(0.0),
@@ -219,6 +261,12 @@ class LauncherPreferences(private val context: Context) {
         }
     }
 
+    suspend fun setDefaultMusicAppPackage(packageName: String) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.DEFAULT_MUSIC_APP] = packageName.trim()
+        }
+    }
+
     suspend fun setFullscreenEnabled(enabled: Boolean) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.FULLSCREEN_ENABLED] = enabled
@@ -228,6 +276,12 @@ class LauncherPreferences(private val context: Context) {
     suspend fun setRailButtonOrder(order: List<RailButtonId>) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.RAIL_BUTTON_ORDER] = encodeRailOrder(order)
+        }
+    }
+
+    suspend fun setHiddenRailButtons(hidden: Set<RailButtonId>) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.HIDDEN_RAIL_BUTTONS] = encodeHiddenRailButtons(hidden)
         }
     }
 
@@ -255,10 +309,58 @@ class LauncherPreferences(private val context: Context) {
         }
     }
 
+    suspend fun setAutoPlayOnStart(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.AUTO_PLAY_ON_START] = enabled
+        }
+    }
+
+    suspend fun setHiddenDrawerAppIds(ids: Set<String>) {
+        val cleaned = ids
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .sorted()
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.HIDDEN_DRAWER_APPS] = encodePackageList(cleaned)
+        }
+    }
+
     suspend fun setUse24HourClock(enabled: Boolean) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.USE_24_HOUR_CLOCK] = enabled
         }
+    }
+
+    suspend fun setShowMediaSeekBar(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs -> prefs[Keys.SHOW_MEDIA_SEEKBAR] = enabled }
+    }
+
+    suspend fun setShowMediaShuffle(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs -> prefs[Keys.SHOW_MEDIA_SHUFFLE] = enabled }
+    }
+
+    suspend fun setShowMediaPrevious(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs -> prefs[Keys.SHOW_MEDIA_PREVIOUS] = enabled }
+    }
+
+    suspend fun setShowMediaRewind10(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs -> prefs[Keys.SHOW_MEDIA_REWIND10] = enabled }
+    }
+
+    suspend fun setShowMediaForward10(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs -> prefs[Keys.SHOW_MEDIA_FORWARD10] = enabled }
+    }
+
+    suspend fun setShowMediaNext(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs -> prefs[Keys.SHOW_MEDIA_NEXT] = enabled }
+    }
+
+    suspend fun setShowMediaRepeat(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs -> prefs[Keys.SHOW_MEDIA_REPEAT] = enabled }
+    }
+
+    suspend fun setShowMediaEqButton(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs -> prefs[Keys.SHOW_MEDIA_EQ] = enabled }
     }
 
     suspend fun setActiveTrip(trip: ActiveTrip) {
@@ -337,6 +439,22 @@ class LauncherPreferences(private val context: Context) {
                     RailButtonId.entries.firstOrNull { it.name == cleaned }
                 }
             return normalizeRailOrder(parsed)
+        }
+
+        fun encodeHiddenRailButtons(hidden: Set<RailButtonId>): String =
+            hidden
+                .filterNot { it == RailButtonId.SETTINGS }
+                .sortedBy { it.ordinal }
+                .joinToString(separator = ",") { it.name }
+
+        fun decodeHiddenRailButtons(raw: String): Set<RailButtonId> {
+            if (raw.isBlank()) return emptySet()
+            return raw.split(',')
+                .mapNotNull { token ->
+                    val cleaned = token.trim()
+                    RailButtonId.entries.firstOrNull { it.name == cleaned && it != RailButtonId.SETTINGS }
+                }
+                .toSet()
         }
     }
 }

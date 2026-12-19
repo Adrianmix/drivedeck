@@ -529,7 +529,7 @@ private fun QuickAppTile(
             )
             .padding(horizontal = 4.dp, vertical = 4.dp)
             .semantics(mergeDescendants = true) { contentDescription = cd }
-            .testTag("quick_app_tile_${app.packageName}"),
+            .testTag("quick_app_tile_${app.id}"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

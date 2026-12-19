@@ -20,12 +20,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +67,7 @@ import com.example.ui.components.AppSettingsOverlay
 import com.example.ui.components.DriveJournalOverlay
 import com.example.ui.components.MediaCard
 import com.example.ui.components.MediaSourcesCard
+import com.example.ui.components.MusicPlayerPickerOverlay
 import com.example.ui.components.NavigationAppPickerOverlay
 import com.example.ui.components.NavigationDockBar
 import com.example.ui.components.NavigationRailBar
@@ -89,6 +92,7 @@ fun DriveDeckDashboard(
     onToggleAppDrawer: () -> Unit,
     onCloseAppDrawer: () -> Unit,
     onAppSearchQueryChange: (String) -> Unit,
+    onToggleDrawerAppHidden: (String) -> Unit,
     onLaunchApp: (InstalledApp) -> Unit,
     onOpenSystemSettings: () -> Unit,
     onOpenAppSettings: () -> Unit,
@@ -100,7 +104,8 @@ fun DriveDeckDashboard(
     onSelectNavigationApp: (InstalledApp) -> Unit,
     onCloseNavigationAppPicker: () -> Unit,
     onOpenPhone: () -> Unit,
-    onVolumeChange: (Int) -> Unit,
+    onVolumeChange: (Int, Boolean) -> Unit,
+    onRefreshVolume: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleSpeedUnit: () -> Unit,
     onSelectSpeedUnit: (SpeedUnit) -> Unit,
@@ -118,6 +123,7 @@ fun DriveDeckDashboard(
     onToggleAutoSunsetTheme: (Boolean) -> Unit,
     onToggleAutoShowNavCard: (Boolean) -> Unit,
     onToggleBtAutoPlay: (Boolean) -> Unit,
+    onToggleAutoPlayOnStart: (Boolean) -> Unit,
     onToggleClockFormat: () -> Unit,
     onNetworkClick: () -> Unit,
     onBluetoothClick: () -> Unit,
@@ -134,6 +140,11 @@ fun DriveDeckDashboard(
     onCycleRepeat: () -> Unit,
     onSelectMediaSession: (String) -> Unit,
     onOpenActivePlayer: () -> Unit,
+    onOpenMusicPlayerPicker: () -> Unit,
+    onCloseMusicPlayerPicker: () -> Unit,
+    onLaunchMusicPlayerApp: (InstalledApp) -> Unit,
+    onToggleDefaultMusicApp: (InstalledApp) -> Unit,
+    onOpenEqualizer: () -> Unit,
     onOpenPlaylist: () -> Unit,
     onClosePlaylist: () -> Unit,
     onOpenQuickAppsPicker: () -> Unit,
@@ -143,10 +154,19 @@ fun DriveDeckDashboard(
     onRequestBluetoothPermission: () -> Unit,
     onWeatherClick: () -> Unit,
     onToggleFullscreen: (Boolean) -> Unit,
+    onToggleShowMediaSeekBar: (Boolean) -> Unit,
+    onToggleShowMediaShuffle: (Boolean) -> Unit,
+    onToggleShowMediaPrevious: (Boolean) -> Unit,
+    onToggleShowMediaRewind10: (Boolean) -> Unit,
+    onToggleShowMediaForward10: (Boolean) -> Unit,
+    onToggleShowMediaNext: (Boolean) -> Unit,
+    onToggleShowMediaRepeat: (Boolean) -> Unit,
+    onToggleShowMediaEqButton: (Boolean) -> Unit,
     onReorderRailButtons: (List<RailButtonId>) -> Unit,
     onOpenRailOrder: () -> Unit,
     onCloseRailOrder: () -> Unit,
     onMoveRailButton: (RailButtonId, Int) -> Unit,
+    onToggleRailButtonVisibility: (RailButtonId) -> Unit,
     onResetRailOrder: () -> Unit,
     onContactSupport: () -> Unit,
     onCopySupportEmail: () -> Unit,
@@ -156,11 +176,17 @@ fun DriveDeckDashboard(
     var isSettingsMenuOpen by remember { mutableStateOf(false) }
     val autoColors = DriveDeckTheme.colors
 
+    val rootInsets = if (state.settings.fullscreenEnabled) {
+        WindowInsets.displayCutout
+    } else {
+        WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+            .windowInsetsPadding(rootInsets),
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val availableHeight = maxHeight
@@ -188,16 +214,20 @@ fun DriveDeckDashboard(
                 else -> 12.dp
             }
             val railButtonOrder = state.settings.railButtonOrder
-            val railCount = railButtonOrder.size
+            val hiddenRailButtons = state.settings.hiddenRailButtons
+            val visibleRailOrder = remember(railButtonOrder, hiddenRailButtons) {
+                railButtonOrder.filter { it !in hiddenRailButtons || it == RailButtonId.SETTINGS }
+            }
+            val railCount = visibleRailOrder.size
             val totalRailHeight = buttonSize * railCount + railItemGap * (railCount - 1).coerceAtLeast(0)
             val railStartOffset = ((availableHeight - totalRailHeight) / 2f).coerceAtLeast(6.dp)
-            val settingsIndex = railButtonOrder.indexOf(RailButtonId.SETTINGS).coerceAtLeast(0)
+            val settingsIndex = visibleRailOrder.indexOf(RailButtonId.SETTINGS).coerceAtLeast(0)
             val settingsRawTop = railStartOffset + (buttonSize + railItemGap) * settingsIndex
             val settingsMenuTopOffset = settingsRawTop.coerceIn(
                 minimumValue = cardGap,
                 maximumValue = (availableHeight - 130.dp).coerceAtLeast(cardGap),
             )
-            val volumeIndex = railButtonOrder.indexOf(RailButtonId.VOLUME).coerceAtLeast(0)
+            val volumeIndex = visibleRailOrder.indexOf(RailButtonId.VOLUME).coerceAtLeast(0)
             val volumeAnchorTop = volumeIndex < railCount / 2
 
             val dashboardTheme = state.settings.dashboardTheme
@@ -205,6 +235,11 @@ fun DriveDeckDashboard(
             val isBottomDock = dashboardTheme == DashboardTheme.AMBER_RETRO
             val dockHeight = if (veryCompactHeight) 56.dp else 62.dp
 
+            val onRailOpenNightClock: () -> Unit = {
+                isVolumeOpen = false
+                isSettingsMenuOpen = false
+                onOpenNightClock()
+            }
             val onRailToggleApps: () -> Unit = {
                 isVolumeOpen = false
                 isSettingsMenuOpen = false
@@ -231,7 +266,9 @@ fun DriveDeckDashboard(
             }
             val onRailToggleVolume: () -> Unit = {
                 isSettingsMenuOpen = false
-                isVolumeOpen = !isVolumeOpen
+                val opening = !isVolumeOpen
+                if (opening) onRefreshVolume()
+                isVolumeOpen = opening
             }
 
             val volumeAnchorStart = volumeIndex < railCount / 2
@@ -252,6 +289,12 @@ fun DriveDeckDashboard(
                     onCycleRepeat = onCycleRepeat,
                     onSelectSession = onSelectMediaSession,
                     onOpenActivePlayer = onOpenActivePlayer,
+                    onOpenMusicPlayerPicker = {
+                        isVolumeOpen = false
+                        isSettingsMenuOpen = false
+                        onOpenMusicPlayerPicker()
+                    },
+                    onOpenEqualizer = onOpenEqualizer,
                     isPlaylistOpen = state.isPlaylistOpen,
                     onTogglePlaylist = {
                         isVolumeOpen = false
@@ -259,6 +302,14 @@ fun DriveDeckDashboard(
                         if (state.isPlaylistOpen) onClosePlaylist() else onOpenPlaylist()
                     },
                     onOpenNotificationAccess = onOpenNotificationAccess,
+                    showSeekBar = state.settings.showMediaSeekBar,
+                    showShuffle = state.settings.showMediaShuffle,
+                    showPrevious = state.settings.showMediaPrevious,
+                    showRewind10 = state.settings.showMediaRewind10,
+                    showForward10 = state.settings.showMediaForward10,
+                    showNext = state.settings.showMediaNext,
+                    showRepeat = state.settings.showMediaRepeat,
+                    showEqButton = state.settings.showMediaEqButton,
                     modifier = cardMod,
                 )
             }
@@ -328,13 +379,16 @@ fun DriveDeckDashboard(
             val verticalRailContent: @Composable () -> Unit = {
                 NavigationRailBar(
                     buttonOrder = railButtonOrder,
+                    hiddenButtons = hiddenRailButtons,
                     isAppDrawerOpen = state.isAppDrawerOpen,
                     isSettingsActive = isSettingsMenuOpen || state.isAppSettingsOpen,
+                    isNightClockOpen = state.isNightClockOpen,
                     isVolumeOpen = isVolumeOpen,
                     volume = state.systemStatus.volume,
                     minVolume = state.systemStatus.minVolume,
                     maxVolume = state.systemStatus.maxVolume,
                     isMuted = state.systemStatus.isMuted,
+                    onOpenNightClock = onRailOpenNightClock,
                     onToggleAppDrawer = onRailToggleApps,
                     onToggleSettingsMenu = onRailToggleSettings,
                     onReturnHome = onRailReturnHome,
@@ -377,11 +431,6 @@ fun DriveDeckDashboard(
                             onWeatherClick = onWeatherClick,
                             onNetworkClick = onNetworkClick,
                             onBluetoothClick = onBluetoothClick,
-                            onNightClockClick = {
-                                isVolumeOpen = false
-                                isSettingsMenuOpen = false
-                                onOpenNightClock()
-                            },
                             onRequestBluetoothPermission = onRequestBluetoothPermission,
                         )
 
@@ -655,10 +704,12 @@ fun DriveDeckDashboard(
                     ) {
                         AppDrawerOverlay(
                             apps = state.installedApps,
+                            hiddenAppIds = state.settings.hiddenDrawerAppIds,
                             isLoading = state.isLoadingApps,
                             searchQuery = state.appSearchQuery,
                             onSearchQueryChange = onAppSearchQueryChange,
                             onAppClick = onLaunchApp,
+                            onToggleAppHidden = onToggleDrawerAppHidden,
                             onDismiss = onCloseAppDrawer,
                         )
                     }
@@ -688,10 +739,20 @@ fun DriveDeckDashboard(
                             sunsetTimeText = sunsetText,
                             autoShowNavCard = state.settings.autoShowNavCard,
                             btAutoPlay = state.settings.btAutoPlay,
+                            autoPlayOnStart = state.settings.autoPlayOnStart,
                             journalEntryCount = state.journalEntries.size,
                             selectedNavigationApp = state.selectedNavigationApp,
+                            selectedDefaultMusicApp = state.selectedDefaultMusicApp,
                             quickAppsCount = state.quickApps.size,
                             hasNotificationAccess = state.media.hasNotificationAccess,
+                            showMediaSeekBar = state.settings.showMediaSeekBar,
+                            showMediaShuffle = state.settings.showMediaShuffle,
+                            showMediaPrevious = state.settings.showMediaPrevious,
+                            showMediaRewind10 = state.settings.showMediaRewind10,
+                            showMediaForward10 = state.settings.showMediaForward10,
+                            showMediaNext = state.settings.showMediaNext,
+                            showMediaRepeat = state.settings.showMediaRepeat,
+                            showMediaEqButton = state.settings.showMediaEqButton,
                             onSelectThemeMode = onSelectThemeMode,
                             onSelectDashboardTheme = onSelectDashboardTheme,
                             onSelectSpeedUnit = onSelectSpeedUnit,
@@ -701,6 +762,15 @@ fun DriveDeckDashboard(
                             onToggleAutoSunsetTheme = onToggleAutoSunsetTheme,
                             onToggleAutoShowNavCard = onToggleAutoShowNavCard,
                             onToggleBtAutoPlay = onToggleBtAutoPlay,
+                            onToggleAutoPlayOnStart = onToggleAutoPlayOnStart,
+                            onToggleShowMediaSeekBar = onToggleShowMediaSeekBar,
+                            onToggleShowMediaShuffle = onToggleShowMediaShuffle,
+                            onToggleShowMediaPrevious = onToggleShowMediaPrevious,
+                            onToggleShowMediaRewind10 = onToggleShowMediaRewind10,
+                            onToggleShowMediaForward10 = onToggleShowMediaForward10,
+                            onToggleShowMediaNext = onToggleShowMediaNext,
+                            onToggleShowMediaRepeat = onToggleShowMediaRepeat,
+                            onToggleShowMediaEqButton = onToggleShowMediaEqButton,
                             onOpenJournal = {
                                 onCloseAppSettings()
                                 onOpenJournal()
@@ -711,6 +781,7 @@ fun DriveDeckDashboard(
                             },
                             onCustomizeRailOrder = onOpenRailOrder,
                             onChangeNavigationApp = onChangeNavigationApp,
+                            onChangeDefaultMusicApp = onOpenMusicPlayerPicker,
                             onManageQuickApps = onOpenQuickAppsPicker,
                             onOpenNotificationAccess = onOpenNotificationAccess,
                             onOpenDefaultLauncherSettings = onOpenDefaultLauncherSettings,
@@ -748,7 +819,9 @@ fun DriveDeckDashboard(
                     ) {
                         RailOrderOverlay(
                             buttonOrder = state.settings.railButtonOrder,
+                            hiddenButtons = hiddenRailButtons,
                             onMoveButton = onMoveRailButton,
+                            onToggleVisibility = onToggleRailButtonVisibility,
                             onResetOrder = onResetRailOrder,
                             onDismiss = onCloseRailOrder,
                         )
@@ -763,7 +836,7 @@ fun DriveDeckDashboard(
                     ) {
                         QuickAppsPickerOverlay(
                             allApps = state.installedApps,
-                            selectedPackages = state.quickAppPackages,
+                            selectedPackages = state.quickAppIds,
                             onToggleApp = onToggleQuickApp,
                             onDismiss = onCloseQuickAppsPicker,
                         )
@@ -781,6 +854,26 @@ fun DriveDeckDashboard(
                             selectedPackage = state.settings.navigationAppPackage,
                             onSelectApp = onSelectNavigationApp,
                             onDismiss = onCloseNavigationAppPicker,
+                        )
+                    }
+
+                    // Music Player picker overlay (opened from idle album art or App Settings)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.isMusicPlayerPickerOpen,
+                        enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
+                        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        MusicPlayerPickerOverlay(
+                            allApps = state.installedApps,
+                            defaultPackage = state.settings.defaultMusicAppPackage,
+                            onLaunchApp = onLaunchMusicPlayerApp,
+                            onToggleDefaultApp = onToggleDefaultMusicApp,
+                            onOpenSettings = {
+                                onCloseMusicPlayerPicker()
+                                onOpenAppSettings()
+                            },
+                            onDismiss = onCloseMusicPlayerPicker,
                         )
                     }
 
@@ -988,7 +1081,7 @@ fun DriveDeckDashboard(
                             onVolumeChange = onVolumeChange,
                             onToggleMute = onToggleMute,
                             modifier = Modifier
-                                .width(68.dp)
+                                .width(72.dp)
                                 .height(popoverHeight),
                         )
                     }
@@ -1005,13 +1098,16 @@ fun DriveDeckDashboard(
                         )
                         NavigationDockBar(
                             buttonOrder = railButtonOrder,
+                            hiddenButtons = hiddenRailButtons,
                             isAppDrawerOpen = state.isAppDrawerOpen,
                             isSettingsActive = isSettingsMenuOpen || state.isAppSettingsOpen,
+                            isNightClockOpen = state.isNightClockOpen,
                             isVolumeOpen = isVolumeOpen,
                             volume = state.systemStatus.volume,
                             minVolume = state.systemStatus.minVolume,
                             maxVolume = state.systemStatus.maxVolume,
                             isMuted = state.systemStatus.isMuted,
+                            onOpenNightClock = onRailOpenNightClock,
                             onToggleAppDrawer = onRailToggleApps,
                             onToggleSettingsMenu = onRailToggleSettings,
                             onReturnHome = onRailReturnHome,
@@ -1097,9 +1193,19 @@ private fun ReactiveMediaCard(
     onCycleRepeat: () -> Unit,
     onSelectSession: (String) -> Unit,
     onOpenActivePlayer: () -> Unit,
+    onOpenMusicPlayerPicker: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     isPlaylistOpen: Boolean,
     onTogglePlaylist: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
+    showSeekBar: Boolean,
+    showShuffle: Boolean,
+    showPrevious: Boolean,
+    showRewind10: Boolean,
+    showForward10: Boolean,
+    showNext: Boolean,
+    showRepeat: Boolean,
+    showEqButton: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val audioSpectrum by audioSpectrumFlow.collectAsStateWithLifecycle()
@@ -1118,9 +1224,19 @@ private fun ReactiveMediaCard(
         onCycleRepeat = onCycleRepeat,
         onSelectSession = onSelectSession,
         onOpenActivePlayer = onOpenActivePlayer,
+        onOpenMusicPlayerPicker = onOpenMusicPlayerPicker,
+        onOpenEqualizer = onOpenEqualizer,
         isPlaylistOpen = isPlaylistOpen,
         onTogglePlaylist = onTogglePlaylist,
         onOpenNotificationAccess = onOpenNotificationAccess,
+        showSeekBar = showSeekBar,
+        showShuffle = showShuffle,
+        showPrevious = showPrevious,
+        showRewind10 = showRewind10,
+        showForward10 = showForward10,
+        showNext = showNext,
+        showRepeat = showRepeat,
+        showEqButton = showEqButton,
         modifier = modifier,
     )
 }

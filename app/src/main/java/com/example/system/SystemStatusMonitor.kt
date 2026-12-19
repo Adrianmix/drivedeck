@@ -18,11 +18,13 @@ import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -100,6 +102,10 @@ class SystemStatusMonitor(context: Context) {
 
     private var isStarted = false
     private var lastNonZeroVolume: Int = (_state.value.volume).coerceAtLeast(1)
+    private var preferredVolumeMode: VolumeApplyMode = VolumeApplyMode.DIRECT
+    private var lastUserSetTarget: Int? = null
+    private var lastUserSetAtMs: Long = 0L
+    private var pendingVerifyRunnable: Runnable? = null
 
     private val profileListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile?) {
@@ -127,8 +133,21 @@ class SystemStatusMonitor(context: Context) {
                 Intent.ACTION_TIMEZONE_CHANGED,
                 Intent.ACTION_LOCALE_CHANGED -> refreshTime()
 
-                ACTION_VOLUME_CHANGED,
-                ACTION_STREAM_MUTE_CHANGED -> refreshVolume()
+                ACTION_VOLUME_CHANGED -> {
+                    val streamType = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, AudioManager.STREAM_MUSIC)
+                    if (streamType == AudioManager.STREAM_MUSIC) {
+                        val extraValue = intent.getIntExtra(EXTRA_VOLUME_STREAM_VALUE, -1)
+                            .takeIf { it >= 0 }
+                        refreshVolume(force = false, hintVolume = extraValue)
+                    }
+                }
+
+                ACTION_STREAM_MUTE_CHANGED -> {
+                    val streamType = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, AudioManager.STREAM_MUSIC)
+                    if (streamType == AudioManager.STREAM_MUSIC) {
+                        refreshVolume(force = false)
+                    }
+                }
 
                 @Suppress("DEPRECATION")
                 WifiManager.NETWORK_STATE_CHANGED_ACTION -> refreshNetwork()
@@ -174,8 +193,10 @@ class SystemStatusMonitor(context: Context) {
     }
 
     private val volumeContentObserver = object : ContentObserver(mainHandler) {
-        override fun onChange(selfChange: Boolean) {
-            refreshVolume()
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
+            if (uri == null || uri.lastPathSegment?.contains("volume", ignoreCase = true) == true) {
+                refreshVolume(force = false)
+            }
         }
     }
 
@@ -250,6 +271,8 @@ class SystemStatusMonitor(context: Context) {
         isStarted = false
 
         disconnectBluetoothProxies()
+        pendingVerifyRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingVerifyRunnable = null
         runCatching { appContext.unregisterReceiver(systemReceiver) }
         runCatching { appContext.contentResolver.unregisterContentObserver(volumeContentObserver) }
         runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
@@ -290,46 +313,276 @@ class SystemStatusMonitor(context: Context) {
         }
     }
 
-    fun setVolume(targetVolume: Int) {
-        val current = _state.value
-        val clamped = targetVolume.coerceIn(current.minVolume, current.maxVolume)
-        val muted = clamped <= current.minVolume
-        if (clamped == current.volume && muted == current.isMuted) {
+    fun refreshVolume(force: Boolean = true, hintVolume: Int? = null) {
+        val (minVol, maxVol, systemVol) = readLiveVolumeBounds()
+        val effectiveVol = (hintVolume ?: systemVol).coerceIn(minVol, maxVol)
+        val muted = isStreamMutedSafe() || effectiveVol <= minVol
+        val nowMs = SystemClock.elapsedRealtime()
+        if (!force && shouldSuppressBroadcast(nowMs, lastUserSetAtMs, effectiveVol, lastUserSetTarget)) {
+            if (minVol != _state.value.minVolume || maxVol != _state.value.maxVolume) {
+                _state.update { it.copy(minVolume = minVol, maxVolume = maxVol) }
+            }
             return
         }
-        if (clamped > current.minVolume) {
+        if (effectiveVol == lastUserSetTarget) {
+            lastUserSetTarget = null
+        }
+        if (!muted && effectiveVol > minVol) {
+            lastNonZeroVolume = effectiveVol
+        }
+        _state.update {
+            it.copy(
+                volume = if (muted) minVol else effectiveVol,
+                minVolume = minVol,
+                maxVolume = maxVol,
+                isMuted = muted,
+            )
+        }
+    }
+
+    fun setVolume(targetVolume: Int, isFinal: Boolean = true) {
+        val (minVol, maxVol, actualBefore) = readLiveVolumeBounds()
+        val clamped = targetVolume.coerceIn(minVol, maxVol)
+        val muted = clamped <= minVol
+        val current = _state.value
+        val actualMuted = isStreamMutedSafe()
+        if (clamped == current.volume &&
+            muted == current.isMuted &&
+            actualBefore == clamped &&
+            actualMuted == muted &&
+            minVol == current.minVolume &&
+            maxVol == current.maxVolume
+        ) {
+            return
+        }
+        if (clamped > minVol) {
             lastNonZeroVolume = clamped
         }
-        _state.update { it.copy(volume = clamped, isMuted = muted) }
-        runCatching {
-            if (!muted && audioManager.isStreamMute(AudioManager.STREAM_MUSIC)) {
-                audioManager.adjustStreamVolume(
-                    AudioManager.STREAM_MUSIC,
-                    AudioManager.ADJUST_UNMUTE,
-                    0,
-                )
+        lastUserSetTarget = clamped
+        lastUserSetAtMs = SystemClock.elapsedRealtime()
+        _state.update {
+            it.copy(
+                volume = clamped,
+                minVolume = minVol,
+                maxVolume = maxVol,
+                isMuted = muted,
+            )
+        }
+
+        if (audioManager.isVolumeFixed) {
+            if (isFinal) {
+                runCatching {
+                    audioManager.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+                }
             }
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, clamped, 0)
+            return
+        }
+
+        val appliedOk = applyStreamVolumeWithMode(
+            target = clamped,
+            minVol = minVol,
+            maxVol = maxVol,
+            muted = muted,
+            mode = preferredVolumeMode,
+        )
+        if (!appliedOk) {
+            // Immediate exception fallback to next compatible mode
+            val nextMode = preferredVolumeMode.nextFallback()
+            if (nextMode != null) {
+                preferredVolumeMode = nextMode
+                applyStreamVolumeWithMode(clamped, minVol, maxVol, muted, nextMode)
+            }
+        }
+
+        pendingVerifyRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingVerifyRunnable = null
+        if (isFinal && (actualBefore != clamped || actualMuted != muted)) {
+            scheduleVolumeVerification(
+                target = clamped,
+                minVol = minVol,
+                maxVol = maxVol,
+                muted = muted,
+                actualBefore = actualBefore,
+                attempt = 0,
+            )
         }
     }
 
     fun toggleMute() {
+        val (minVol, maxVol, actualVol) = readLiveVolumeBounds()
         val current = _state.value
-        val shouldUnmute = current.isMuted || current.volume <= current.minVolume
-        if (shouldUnmute) {
+        val currentlyMuted = current.isMuted || isStreamMutedSafe() || actualVol <= minVol
+        if (currentlyMuted) {
             val restoreLevel = lastNonZeroVolume.coerceIn(
-                (current.minVolume + 1).coerceAtMost(current.maxVolume),
-                current.maxVolume,
+                (minVol + 1).coerceAtMost(maxVol),
+                maxVol,
             )
-            setVolume(restoreLevel)
+            setVolume(restoreLevel, isFinal = true)
         } else {
-            lastNonZeroVolume = current.volume
-            _state.update { it.copy(volume = current.minVolume, isMuted = true) }
-            runCatching {
-                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, current.minVolume, 0)
+            lastNonZeroVolume = actualVol.coerceAtLeast(current.volume).coerceIn(minVol, maxVol)
+            lastUserSetTarget = minVol
+            lastUserSetAtMs = SystemClock.elapsedRealtime()
+            _state.update {
+                it.copy(
+                    volume = minVol,
+                    minVolume = minVol,
+                    maxVolume = maxVol,
+                    isMuted = true,
+                )
+            }
+            val flags = if (preferredVolumeMode == VolumeApplyMode.DIRECT) 0 else AudioManager.FLAG_SHOW_UI
+            val directOk = runCatching {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, minVol, flags)
+            }.isSuccess
+            val afterVol = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(actualVol)
+            if (!directOk || (afterVol > minVol && !isStreamMutedSafe())) {
+                runCatching {
+                    audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, flags)
+                }
+            }
+            pendingVerifyRunnable?.let { mainHandler.removeCallbacks(it) }
+            pendingVerifyRunnable = null
+            scheduleVolumeVerification(
+                target = minVol,
+                minVol = minVol,
+                maxVol = maxVol,
+                muted = true,
+                actualBefore = actualVol,
+                attempt = 0,
+            )
+        }
+    }
+
+    private fun applyStreamVolumeWithMode(
+        target: Int,
+        minVol: Int,
+        maxVol: Int,
+        muted: Boolean,
+        mode: VolumeApplyMode,
+    ): Boolean = runCatching {
+        val flags = if (mode == VolumeApplyMode.DIRECT) 0 else AudioManager.FLAG_SHOW_UI
+        if (!muted && isStreamMutedSafe()) {
+            audioManager.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                AudioManager.ADJUST_UNMUTE,
+                flags,
+            )
+        }
+        when (mode) {
+            VolumeApplyMode.DIRECT,
+            VolumeApplyMode.WITH_UI_FLAG -> {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, flags)
+                if (muted) {
+                    val after = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    if (after > minVol && !isStreamMutedSafe()) {
+                        audioManager.adjustStreamVolume(
+                            AudioManager.STREAM_MUSIC,
+                            AudioManager.ADJUST_MUTE,
+                            flags,
+                        )
+                    }
+                }
+            }
+
+            VolumeApplyMode.ADJUST_STEP -> {
+                if (muted) {
+                    audioManager.adjustStreamVolume(
+                        AudioManager.STREAM_MUSIC,
+                        AudioManager.ADJUST_MUTE,
+                        AudioManager.FLAG_SHOW_UI,
+                    )
+                } else {
+                    applyVolumeByStepping(target, minVol, maxVol, AudioManager.FLAG_SHOW_UI)
+                }
+            }
+        }
+        true
+    }.getOrDefault(false)
+
+    private fun applyVolumeByStepping(target: Int, minVol: Int, maxVol: Int, flags: Int) {
+        val maxIterations = (maxVol - minVol).coerceIn(1, 50)
+        repeat(maxIterations) {
+            val current = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) }
+                .getOrDefault(target)
+                .coerceIn(minVol, maxVol)
+            val direction = computeStepDirection(current, target)
+            if (direction == 0) return
+            val ok = runCatching {
+                audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, flags)
+            }.isSuccess
+            if (!ok) return
+            val after = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) }
+                .getOrDefault(current)
+            if (after == current) {
+                // Hardware ignored step or updates asynchronously; avoid spamming blind steps.
+                return
             }
         }
     }
+
+    private fun scheduleVolumeVerification(
+        target: Int,
+        minVol: Int,
+        maxVol: Int,
+        muted: Boolean,
+        actualBefore: Int,
+        attempt: Int,
+    ) {
+        val runnable = Runnable {
+            pendingVerifyRunnable = null
+            if (!isStarted) return@Runnable
+            if (lastUserSetTarget != target) return@Runnable
+            val (_, _, actualNow) = readLiveVolumeBounds()
+            val moved = kotlin.math.abs(actualNow - target) < kotlin.math.abs(actualBefore - target)
+            val reached = actualNow == target || (muted && isStreamMutedSafe())
+            if (reached || moved) {
+                // Working mode verified; sync state once settled.
+                if (actualNow == target || attempt >= 1) {
+                    lastUserSetTarget = null
+                    refreshVolume(force = true)
+                }
+                return@Runnable
+            }
+            val nextMode = preferredVolumeMode.nextFallback()
+            if (nextMode != null && attempt < 2) {
+                preferredVolumeMode = nextMode
+                applyStreamVolumeWithMode(target, minVol, maxVol, muted, nextMode)
+                scheduleVolumeVerification(
+                    target = target,
+                    minVol = minVol,
+                    maxVol = maxVol,
+                    muted = muted,
+                    actualBefore = actualBefore,
+                    attempt = attempt + 1,
+                )
+            } else {
+                // Unit ignores third-party volume writes; surface native OSD bar as last resort.
+                runCatching {
+                    audioManager.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+                }
+                lastUserSetTarget = null
+                refreshVolume(force = true)
+            }
+        }
+        pendingVerifyRunnable = runnable
+        val delayMs = if (attempt == 0) 140L else 190L
+        mainHandler.postDelayed(runnable, delayMs)
+    }
+
+    private fun readLiveVolumeBounds(): Triple<Int, Int, Int> {
+        val minVol = readMinVolume()
+        val maxVol = runCatching { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }
+            .getOrDefault(15)
+            .coerceAtLeast(minVol + 1)
+        val vol = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) }
+            .getOrDefault(minVol)
+            .coerceIn(minVol, maxVol)
+        return Triple(minVol, maxVol, vol)
+    }
+
+    private fun isStreamMutedSafe(): Boolean = runCatching {
+        audioManager.isStreamMute(AudioManager.STREAM_MUSIC)
+    }.getOrDefault(false)
 
     private fun connectBluetoothProxies() {
         val adapter = bluetoothManager?.adapter ?: return
@@ -357,10 +610,8 @@ class SystemStatusMonitor(context: Context) {
     }
 
     private fun readInitialState(): SystemStatusState {
-        val minVol = readMinVolume()
-        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        val vol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(minVol, maxVol)
-        val muted = audioManager.isStreamMute(AudioManager.STREAM_MUSIC) || vol <= minVol
+        val (minVol, maxVol, vol) = readLiveVolumeBounds()
+        val muted = isStreamMutedSafe() || vol <= minVol
         val (netType, bars, wifiName) = readNetworkSnapshot()
         val (btStatus, btName) = readBluetoothInfo()
         return SystemStatusState(
@@ -380,7 +631,7 @@ class SystemStatusMonitor(context: Context) {
 
     private fun readMinVolume(): Int =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            audioManager.getStreamMinVolume(AudioManager.STREAM_MUSIC)
+            runCatching { audioManager.getStreamMinVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
         } else {
             0
         }
@@ -398,24 +649,6 @@ class SystemStatusMonitor(context: Context) {
             it.copy(
                 formattedTime = formatNow(),
                 formattedDate = formatDateNow(),
-            )
-        }
-    }
-
-    private fun refreshVolume() {
-        val minVol = readMinVolume()
-        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        val vol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(minVol, maxVol)
-        val muted = audioManager.isStreamMute(AudioManager.STREAM_MUSIC) || vol <= minVol
-        if (!muted && vol > minVol) {
-            lastNonZeroVolume = vol
-        }
-        _state.update {
-            it.copy(
-                volume = if (muted) minVol else vol,
-                minVolume = minVol,
-                maxVolume = maxVol,
-                isMuted = muted,
             )
         }
     }
@@ -551,9 +784,24 @@ class SystemStatusMonitor(context: Context) {
         }
     }
 
+    private enum class VolumeApplyMode {
+        DIRECT,
+        WITH_UI_FLAG,
+        ADJUST_STEP;
+
+        fun nextFallback(): VolumeApplyMode? = when (this) {
+            DIRECT -> WITH_UI_FLAG
+            WITH_UI_FLAG -> ADJUST_STEP
+            ADJUST_STEP -> null
+        }
+    }
+
     companion object {
         private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
         private const val ACTION_STREAM_MUTE_CHANGED = "android.media.STREAM_MUTE_CHANGED_ACTION"
+        private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
+        private const val EXTRA_VOLUME_STREAM_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE"
+        const val USER_SET_SUPPRESS_MS = 500L
 
         fun cleanWifiSsid(rawSsid: String?): String {
             if (rawSsid.isNullOrBlank()) return ""
@@ -575,6 +823,23 @@ class SystemStatusMonitor(context: Context) {
             if (isMuted) return 0f
             val span = (maxVolume - minVolume).coerceAtLeast(1)
             return ((volume - minVolume).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+        }
+
+        fun computeStepDirection(currentVolume: Int, targetVolume: Int): Int = when {
+            targetVolume > currentVolume -> AudioManager.ADJUST_RAISE
+            targetVolume < currentVolume -> AudioManager.ADJUST_LOWER
+            else -> 0
+        }
+
+        fun shouldSuppressBroadcast(
+            nowMs: Long,
+            lastUserSetAtMs: Long,
+            receivedVolume: Int,
+            lastUserSetTarget: Int?,
+        ): Boolean {
+            if (lastUserSetTarget == null) return false
+            if (receivedVolume == lastUserSetTarget) return false
+            return (nowMs - lastUserSetAtMs) in 0L..USER_SET_SUPPRESS_MS
         }
     }
 }

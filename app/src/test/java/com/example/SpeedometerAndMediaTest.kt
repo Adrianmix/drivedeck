@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.apps.InstalledApp
 import com.example.apps.InstalledAppsRepository
 import com.example.data.DashboardTheme
 import com.example.data.LauncherPreferences
@@ -433,5 +434,87 @@ class SpeedometerAndMediaTest {
         assertEquals(60, SpeedometerTracker.computeAverageSpeedKmh(10_000.0, 600_000L))
         assertEquals(62, SpeedometerTracker.kmhToMph(100))
         assertEquals(0, SpeedometerTracker.kmhToMph(-10))
+    }
+
+    @Test
+    fun hiddenRailButtonsAndNightClockOrderWorkProperly() {
+        val nightClockIndex = RailButtonId.DEFAULT_ORDER.indexOf(RailButtonId.NIGHT_CLOCK)
+        val appsIndex = RailButtonId.DEFAULT_ORDER.indexOf(RailButtonId.APPS)
+        assertTrue(nightClockIndex >= 0 && appsIndex > nightClockIndex)
+
+        val encoded = LauncherPreferences.encodeHiddenRailButtons(
+            setOf(RailButtonId.PHONE, RailButtonId.SETTINGS, RailButtonId.VOLUME),
+        )
+        assertFalse(encoded.contains("SETTINGS"))
+
+        val decoded = LauncherPreferences.decodeHiddenRailButtons("PHONE,SETTINGS,UNKNOWN,NIGHT_CLOCK")
+        assertEquals(setOf(RailButtonId.PHONE, RailButtonId.NIGHT_CLOCK), decoded)
+        assertFalse(RailButtonId.SETTINGS in decoded)
+        assertEquals(emptySet<RailButtonId>(), LauncherPreferences.decodeHiddenRailButtons("  "))
+    }
+
+    @Test
+    fun supportsCarVolumeScalesAndEchoSuppression() {
+        // 30-step and 40-step head-unit scales
+        assertEquals(0.5f, SystemStatusMonitor.computeVolumeFraction(15, 0, 30, isMuted = false), 0.001f)
+        assertEquals(0.5f, SystemStatusMonitor.computeVolumeFraction(20, 0, 40, isMuted = false), 0.001f)
+        assertEquals(0.75f, SystemStatusMonitor.computeVolumeFraction(30, 0, 40, isMuted = false), 0.001f)
+        assertEquals(1f, SystemStatusMonitor.computeVolumeFraction(40, 0, 40, isMuted = false), 0.001f)
+
+        assertEquals(android.media.AudioManager.ADJUST_RAISE, SystemStatusMonitor.computeStepDirection(10, 28))
+        assertEquals(android.media.AudioManager.ADJUST_LOWER, SystemStatusMonitor.computeStepDirection(30, 12))
+        assertEquals(0, SystemStatusMonitor.computeStepDirection(20, 20))
+
+        // Suppress stale echo within window when received value differs from target
+        assertTrue(SystemStatusMonitor.shouldSuppressBroadcast(1_200L, 1_000L, receivedVolume = 10, lastUserSetTarget = 25))
+        // Do not suppress once target is reached
+        assertFalse(SystemStatusMonitor.shouldSuppressBroadcast(1_200L, 1_000L, receivedVolume = 25, lastUserSetTarget = 25))
+        // Do not suppress after window expires
+        assertFalse(SystemStatusMonitor.shouldSuppressBroadcast(1_600L, 1_000L, receivedVolume = 10, lastUserSetTarget = 25))
+    }
+
+    @Test
+    fun resolvesMultiIconQuickAppsIndependentlyAndSupportsLegacyKeys() {
+        val radioIcon = InstalledApp(
+            label = "Car Radio",
+            packageName = "com.car.media",
+            activityName = "com.car.media.RadioActivity",
+            icon = null,
+            isMediaApp = true,
+        )
+        val musicIcon = InstalledApp(
+            label = "Car Music",
+            packageName = "com.car.media",
+            activityName = "com.car.media.MusicActivity",
+            icon = null,
+            isMediaApp = true,
+        )
+        val mapsIcon = InstalledApp(
+            label = "Maps",
+            packageName = "com.google.android.apps.maps",
+            activityName = "com.google.android.maps.MapsActivity",
+            icon = null,
+            isNavigationApp = true,
+        )
+        val allApps = listOf(radioIcon, musicIcon, mapsIcon)
+
+        // Selecting only one activity icon returns ONLY that icon
+        val single = LauncherViewModel.resolveQuickApps(listOf(musicIcon.id), allApps)
+        assertEquals(listOf(musicIcon), single)
+
+        // Selecting both activity icons keeps both independently
+        val both = LauncherViewModel.resolveQuickApps(listOf(radioIcon.id, musicIcon.id), allApps)
+        assertEquals(listOf(radioIcon, musicIcon), both)
+
+        // Legacy packageName-only key resolves cleanly to the first activity
+        val legacy = LauncherViewModel.resolveQuickApps(listOf("com.car.media"), allApps)
+        assertEquals(listOf(radioIcon), legacy)
+
+        // Hidden drawer app IDs (containing '/') round-trip cleanly through comma encoder
+        val encodedHidden = LauncherPreferences.encodePackageList(listOf(radioIcon.id, mapsIcon.id))
+        assertEquals(
+            setOf(radioIcon.id, mapsIcon.id),
+            LauncherPreferences.decodePackageList(encodedHidden).toSet(),
+        )
     }
 }

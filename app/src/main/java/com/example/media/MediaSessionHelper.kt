@@ -107,6 +107,7 @@ class MediaSessionHelper(
     private var lastBasePositionMs: Long = 0L
     private var lastUpdateRealtimeMs: Long = 0L
     private var lastPlaybackSpeed: Float = 1f
+    private var currentTrackKey: String = ""
     private var tickerJob: Job? = null
 
     private val appLabelCache = HashMap<String, String>()
@@ -490,6 +491,10 @@ class MediaSessionHelper(
         }
         activeCompatController = null
         activeSessionToken = null
+        currentTrackKey = ""
+        lastBasePositionMs = 0L
+        lastUpdateRealtimeMs = 0L
+        lastPlaybackSpeed = 1f
     }
 
     private fun applyMetadata(metadata: MediaMetadataCompat?) {
@@ -517,6 +522,49 @@ class MediaSessionHelper(
         val scaledArt = rawBitmap?.let { scaleDownArtwork(it) }
         val artAccent = scaledArt?.let { extractAccentColorArgb(it) }
 
+        val newTrackKey = "$title|$artist|$album|$duration"
+        val previousDuration = _state.value.durationMs
+        val hadTrackBefore = currentTrackKey.isNotEmpty()
+        val hasTrackInfo = title.isNotBlank() || duration > 0L
+        val trackChanged = hadTrackBefore && hasTrackInfo && newTrackKey != currentTrackKey
+        if (hasTrackInfo) {
+            currentTrackKey = newTrackKey
+        }
+
+        val controllerState = activeCompatController?.playbackState
+        var overridePositionMs: Long? = null
+        var shouldStartTicker = _state.value.isPlaying
+
+        if (trackChanged) {
+            val now = SystemClock.elapsedRealtime()
+            val pbState = controllerState?.state ?: PlaybackStateCompat.STATE_NONE
+            val pbIsPlaying = pbState == PlaybackStateCompat.STATE_PLAYING
+            val pbPos = controllerState?.position?.coerceAtLeast(0L) ?: 0L
+            val pbUpdate = controllerState?.lastPositionUpdateTime?.takeIf { it > 0L } ?: 0L
+            val pbSpeed = controllerState?.playbackSpeed?.takeIf { it > 0f } ?: 1f
+            val pbAgeMs = if (pbUpdate > 0L) (now - pbUpdate).coerceAtLeast(0L) else Long.MAX_VALUE
+            val posNearOldEnd = previousDuration > 0L && pbPos >= (previousDuration - 2_000L).coerceAtLeast(0L)
+            val posExceedsNewDuration = duration > 0L && pbPos >= duration
+            val isStale = pbUpdate == 0L || posNearOldEnd || posExceedsNewDuration || (pbPos > 10_000L && pbAgeMs > 15_000L)
+
+            if (isStale) {
+                lastBasePositionMs = 0L
+                lastUpdateRealtimeMs = now
+                lastPlaybackSpeed = pbSpeed
+                overridePositionMs = 0L
+            } else {
+                lastBasePositionMs = pbPos
+                lastUpdateRealtimeMs = pbUpdate
+                lastPlaybackSpeed = pbSpeed
+                val computed = computeCurrentPositionMs(pbIsPlaying)
+                overridePositionMs = if (duration > 0L) computed.coerceIn(0L, duration) else computed
+            }
+            shouldStartTicker = pbIsPlaying || _state.value.isPlaying
+        }
+
+        val supportsSeek = controllerState != null &&
+            (controllerState.actions and PlaybackStateCompat.ACTION_SEEK_TO) != 0L
+
         _state.update { current ->
             current.copy(
                 hasActiveSession = activeCompatController != null,
@@ -524,21 +572,35 @@ class MediaSessionHelper(
                 artist = artist,
                 album = album,
                 durationMs = duration,
+                positionMs = overridePositionMs ?: if (duration > 0L) current.positionMs.coerceIn(0L, duration) else current.positionMs,
                 albumArt = scaledArt?.asImageBitmap(),
                 artAccentColorArgb = artAccent,
-                canSeek = duration > 0L && (current.canSeek || activeSupportsSeek()),
+                canSeek = duration > 0L && (supportsSeek || current.canSeek),
             )
+        }
+
+        if (shouldStartTicker && activeCompatController != null) {
+            startTicker()
         }
     }
 
     private fun applyPlaybackState(playbackState: PlaybackStateCompat?) {
         val stateCode = playbackState?.state ?: PlaybackStateCompat.STATE_NONE
         val isPlaying = stateCode == PlaybackStateCompat.STATE_PLAYING
+        val isSkipping = stateCode == PlaybackStateCompat.STATE_SKIPPING_TO_NEXT ||
+            stateCode == PlaybackStateCompat.STATE_SKIPPING_TO_PREVIOUS ||
+            stateCode == PlaybackStateCompat.STATE_SKIPPING_TO_QUEUE_ITEM
         val isBuffering = stateCode == PlaybackStateCompat.STATE_BUFFERING ||
-            stateCode == PlaybackStateCompat.STATE_CONNECTING
-        val basePos = playbackState?.position?.coerceAtLeast(0L) ?: 0L
-        val updateTime = playbackState?.lastPositionUpdateTime?.takeIf { it > 0L }
-            ?: SystemClock.elapsedRealtime()
+            stateCode == PlaybackStateCompat.STATE_CONNECTING ||
+            isSkipping
+        val now = SystemClock.elapsedRealtime()
+        val reportedPos = playbackState?.position?.coerceAtLeast(0L) ?: 0L
+        val basePos = if (isSkipping) 0L else reportedPos
+        val updateTime = if (isSkipping) {
+            now
+        } else {
+            playbackState?.lastPositionUpdateTime?.takeIf { it > 0L } ?: now
+        }
         val speed = playbackState?.playbackSpeed?.takeIf { it > 0f } ?: 1f
 
         lastBasePositionMs = basePos
@@ -624,6 +686,7 @@ class MediaSessionHelper(
     private fun startTicker() {
         if (tickerJob?.isActive == true) return
         tickerJob = scope.launch {
+            var lastPollRealtimeMs = 0L
             while (isActive) {
                 delay(1_000L)
                 val current = _state.value
@@ -635,6 +698,17 @@ class MediaSessionHelper(
                     nextPos
                 }
                 _state.update { it.copy(positionMs = clamped) }
+
+                // Some Bluetooth/AVRCP head units finish a track without firing a timely callback.
+                // Poll controller metadata and playback state once we hit the track end.
+                val now = SystemClock.elapsedRealtime()
+                if (current.durationMs > 0L && nextPos >= current.durationMs && (now - lastPollRealtimeMs) >= 2_000L) {
+                    lastPollRealtimeMs = now
+                    activeCompatController?.let { controller ->
+                        applyMetadata(controller.metadata)
+                        applyPlaybackState(controller.playbackState)
+                    }
+                }
             }
         }
     }

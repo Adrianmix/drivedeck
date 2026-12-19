@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.audiofx.AudioEffect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -132,6 +133,7 @@ class MainActivity : ComponentActivity() {
                     onToggleAppDrawer = launcherViewModel::toggleAppDrawer,
                     onCloseAppDrawer = launcherViewModel::closeAppDrawer,
                     onAppSearchQueryChange = launcherViewModel::updateAppSearchQuery,
+                    onToggleDrawerAppHidden = launcherViewModel::toggleDrawerAppHidden,
                     onLaunchApp = { app ->
                         if (launchInstalledApp(app)) {
                             launcherViewModel.closeAppDrawer()
@@ -175,6 +177,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onVolumeChange = launcherViewModel::setVolume,
+                    onRefreshVolume = launcherViewModel::refreshVolume,
                     onToggleMute = launcherViewModel::toggleMute,
                     onToggleSpeedUnit = launcherViewModel::toggleSpeedUnit,
                     onSelectSpeedUnit = launcherViewModel::setSpeedUnit,
@@ -202,6 +205,7 @@ class MainActivity : ComponentActivity() {
                     onToggleAutoSunsetTheme = launcherViewModel::setAutoSunsetTheme,
                     onToggleAutoShowNavCard = launcherViewModel::setAutoShowNavCard,
                     onToggleBtAutoPlay = launcherViewModel::setBtAutoPlay,
+                    onToggleAutoPlayOnStart = launcherViewModel::setAutoPlayOnStart,
                     onToggleClockFormat = launcherViewModel::toggleClockFormat,
                     onNetworkClick = {
                         val panelIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -241,6 +245,29 @@ class MainActivity : ComponentActivity() {
                             showMessage(getString(R.string.error_no_active_player))
                         }
                     },
+                    onOpenMusicPlayerPicker = launcherViewModel::openMusicPlayerPicker,
+                    onCloseMusicPlayerPicker = launcherViewModel::closeMusicPlayerPicker,
+                    onLaunchMusicPlayerApp = { app ->
+                        if (launchInstalledApp(app)) {
+                            launcherViewModel.closeMusicPlayerPicker()
+                        } else {
+                            showMessage(getString(R.string.error_launch_app_failed, app.label))
+                        }
+                    },
+                    onToggleDefaultMusicApp = { app ->
+                        launcherViewModel.toggleDefaultMusicApp(app.packageName)
+                    },
+                    onOpenEqualizer = {
+                        val eqIntent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
+                            putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+                            putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+                        }
+                        if (!launchExternalIntent(eqIntent) &&
+                            !launchExternalIntent(Intent(Settings.ACTION_SOUND_SETTINGS))
+                        ) {
+                            showMessage(getString(R.string.error_no_eq_app))
+                        }
+                    },
                     onOpenPlaylist = launcherViewModel::openPlaylist,
                     onClosePlaylist = launcherViewModel::closePlaylist,
                     onOpenQuickAppsPicker = launcherViewModel::openQuickAppsPicker,
@@ -272,10 +299,19 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onToggleFullscreen = launcherViewModel::setFullscreenEnabled,
+                    onToggleShowMediaSeekBar = launcherViewModel::setShowMediaSeekBar,
+                    onToggleShowMediaShuffle = launcherViewModel::setShowMediaShuffle,
+                    onToggleShowMediaPrevious = launcherViewModel::setShowMediaPrevious,
+                    onToggleShowMediaRewind10 = launcherViewModel::setShowMediaRewind10,
+                    onToggleShowMediaForward10 = launcherViewModel::setShowMediaForward10,
+                    onToggleShowMediaNext = launcherViewModel::setShowMediaNext,
+                    onToggleShowMediaRepeat = launcherViewModel::setShowMediaRepeat,
+                    onToggleShowMediaEqButton = launcherViewModel::setShowMediaEqButton,
                     onReorderRailButtons = launcherViewModel::setRailButtonOrder,
                     onOpenRailOrder = launcherViewModel::openRailOrderOverlay,
                     onCloseRailOrder = launcherViewModel::closeRailOrderOverlay,
                     onMoveRailButton = launcherViewModel::moveRailButton,
+                    onToggleRailButtonVisibility = launcherViewModel::toggleRailButtonVisibility,
                     onResetRailOrder = launcherViewModel::resetRailButtonOrder,
                     onContactSupport = {
                         val email = getString(R.string.support_email)

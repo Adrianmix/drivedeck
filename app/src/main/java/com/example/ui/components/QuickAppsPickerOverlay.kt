@@ -82,6 +82,10 @@ fun QuickAppsPickerOverlay(
     val cardInteraction = remember { MutableInteractionSource() }
     var searchQuery by remember { mutableStateOf("") }
 
+    val selectedCount = remember(allApps, selectedPackages) {
+        allApps.count { it.id in selectedPackages }
+    }
+
     val filteredApps = remember(allApps, searchQuery, selectedPackages) {
         val trimmed = searchQuery.trim()
         val matches = if (trimmed.isEmpty()) {
@@ -89,13 +93,15 @@ fun QuickAppsPickerOverlay(
         } else {
             allApps.filter { app ->
                 app.label.contains(trimmed, ignoreCase = true) ||
-                    app.packageName.contains(trimmed, ignoreCase = true)
+                    app.packageName.contains(trimmed, ignoreCase = true) ||
+                    app.activityName.contains(trimmed, ignoreCase = true)
             }
         }
         // Keep already-pinned apps easy to see at the top
         matches.sortedWith(
-            compareByDescending<InstalledApp> { it.packageName in selectedPackages }
-                .thenBy { it.label.lowercase() },
+            compareByDescending<InstalledApp> { it.id in selectedPackages }
+                .thenBy { it.label.lowercase() }
+                .thenBy { it.activityName.lowercase() },
         )
     }
 
@@ -148,7 +154,7 @@ fun QuickAppsPickerOverlay(
                         maxLines = 1,
                     )
                     Text(
-                        text = stringResource(R.string.quick_apps_picker_count, selectedPackages.size),
+                        text = stringResource(R.string.quick_apps_picker_count, selectedCount),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -261,11 +267,11 @@ fun QuickAppsPickerOverlay(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(items = filteredApps, key = { it.id }) { app ->
-                        val isSelected = app.packageName in selectedPackages
+                        val isSelected = app.id in selectedPackages
                         QuickAppsPickerTile(
                             app = app,
                             isSelected = isSelected,
-                            onClick = { onToggleApp(app.packageName) },
+                            onClick = { onToggleApp(app.id) },
                         )
                     }
                 }
@@ -310,7 +316,7 @@ private fun QuickAppsPickerTile(
             )
             .padding(horizontal = 8.dp, vertical = 10.dp)
             .semantics(mergeDescendants = true) { contentDescription = cd }
-            .testTag("quick_apps_picker_tile_${app.packageName}"),
+            .testTag("quick_apps_picker_tile_${app.id}"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

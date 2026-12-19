@@ -43,6 +43,7 @@ class AudioVisualizerMonitor(context: Context) {
     private var visualizerUnavailable = false
     private var lastPermissionGranted = hasAudioPermission()
     private val smoothedBands = FloatArray(DEFAULT_BAND_COUNT)
+    private val rawBandBuffer = FloatArray(DEFAULT_BAND_COUNT)
     @Volatile
     private var lastWaveformEnergy = 0f
 
@@ -67,29 +68,33 @@ class AudioVisualizerMonitor(context: Context) {
             samplingRate: Int,
         ) {
             if (fft == null || fft.isEmpty()) return
-            val rawBands = extractFftBands(fft, DEFAULT_BAND_COUNT)
+            extractFftBandsInto(fft, rawBandBuffer)
             val waveEnergy = lastWaveformEnergy
-            val hasEnergy = rawBands.any { it > 0.02f } || waveEnergy > 0.03f
+            var hasEnergy = waveEnergy > 0.03f
 
             for (i in smoothedBands.indices) {
+                val raw = rawBandBuffer[i]
+                if (!hasEnergy && raw > 0.02f) {
+                    hasEnergy = true
+                }
                 // Blend waveform amplitude into bass/lower-mids when FFT bins are sparse
                 val waveLift = when {
                     i < 3 -> waveEnergy * 0.85f
                     i < 6 -> waveEnergy * 0.55f
                     else -> waveEnergy * 0.25f
                 }
-                val target = maxOf(rawBands[i], waveLift).coerceIn(0f, 1f)
+                val target = maxOf(raw, waveLift).coerceIn(0f, 1f)
                 val prev = smoothedBands[i]
                 // Fast attack for crisp beat response, smooth decay for soft glowing shadow
                 val blend = if (target > prev) ATTACK_FACTOR else DECAY_FACTOR
                 smoothedBands[i] = (prev + (target - prev) * blend).coerceIn(0f, 1f)
             }
 
-            val listCopy = smoothedBands.toList()
-            val bass = averageRange(listCopy, 0, 4)
-            val mid = averageRange(listCopy, 4, 8)
-            val treble = averageRange(listCopy, 8, DEFAULT_BAND_COUNT)
+            val bass = averageRange(smoothedBands, 0, 4)
+            val mid = averageRange(smoothedBands, 4, 8)
+            val treble = averageRange(smoothedBands, 8, DEFAULT_BAND_COUNT)
             val overall = (bass * 0.48f + mid * 0.34f + treble * 0.18f).coerceIn(0f, 1f)
+            val listCopy = smoothedBands.toList()
 
             _state.update {
                 it.copy(
@@ -208,9 +213,18 @@ class AudioVisualizerMonitor(context: Context) {
     private fun resetLevels() {
         smoothedBands.fill(0f)
         lastWaveformEnergy = 0f
+        val current = _state.value
+        if (!current.isLiveActive &&
+            current.overallEnergy == 0f &&
+            current.bassEnergy == 0f &&
+            current.midEnergy == 0f &&
+            current.trebleEnergy == 0f
+        ) {
+            return
+        }
         _state.update {
             it.copy(
-                bands = List(DEFAULT_BAND_COUNT) { 0f },
+                bands = ZERO_BANDS,
                 bassEnergy = 0f,
                 midEnergy = 0f,
                 trebleEnergy = 0f,
@@ -222,6 +236,7 @@ class AudioVisualizerMonitor(context: Context) {
 
     companion object {
         const val DEFAULT_BAND_COUNT = 12
+        private val ZERO_BANDS: List<Float> = List(DEFAULT_BAND_COUNT) { 0f }
         private val EFFECT_TYPE_VISUALIZER_UUID: UUID =
             UUID.fromString("e46b26a0-dddd-11db-8afd-0002a5d5c51b")
         private const val ATTACK_FACTOR = 0.78f
@@ -252,10 +267,23 @@ class AudioVisualizerMonitor(context: Context) {
          */
         fun extractFftBands(fftBytes: ByteArray, bandCount: Int = DEFAULT_BAND_COUNT): List<Float> {
             val safeCount = bandCount.coerceAtLeast(1)
-            val binCount = (fftBytes.size / 2) - 1
-            if (binCount <= 0) return List(safeCount) { 0f }
+            val buffer = FloatArray(safeCount)
+            extractFftBandsInto(fftBytes, buffer)
+            return buffer.toList()
+        }
 
-            val result = MutableList(safeCount) { 0f }
+        /**
+         * Zero-allocation variant of [extractFftBands] writing directly into [out].
+         */
+        fun extractFftBandsInto(fftBytes: ByteArray, out: FloatArray) {
+            val safeCount = out.size
+            if (safeCount == 0) return
+            val binCount = (fftBytes.size / 2) - 1
+            if (binCount <= 0) {
+                out.fill(0f)
+                return
+            }
+
             val minBin = 1
             val maxBin = binCount.coerceAtLeast(minBin + 1)
             val logSpan = maxBin.toDouble() / minBin.toDouble()
@@ -279,17 +307,16 @@ class AudioVisualizerMonitor(context: Context) {
 
                 // Noise gate keeps true silence at 0 while lifting real music peaks cleanly
                 if (peak < 1.2) {
-                    result[band] = 0f
+                    out[band] = 0f
                 } else {
                     val bandBoost = 1.0 + (band.toDouble() / safeCount.toDouble()) * 0.65
                     val normalized = (ln(1.0 + peak * 0.72) / ln(1.0 + 128.0 * 0.72)) * bandBoost
-                    result[band] = normalized.toFloat().coerceIn(0f, 1f)
+                    out[band] = normalized.toFloat().coerceIn(0f, 1f)
                 }
             }
-            return result
         }
 
-        private fun averageRange(values: List<Float>, startInclusive: Int, endExclusive: Int): Float {
+        private fun averageRange(values: FloatArray, startInclusive: Int, endExclusive: Int): Float {
             if (values.isEmpty() || startInclusive >= endExclusive) return 0f
             val safeStart = startInclusive.coerceIn(0, values.size)
             val safeEnd = endExclusive.coerceIn(safeStart, values.size)

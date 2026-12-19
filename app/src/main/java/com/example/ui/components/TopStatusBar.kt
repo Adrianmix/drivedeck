@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
-import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.BluetoothDisabled
@@ -28,12 +27,12 @@ import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.LocationOff
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.SettingsEthernet
-import androidx.compose.material.icons.rounded.SignalCellularOff
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbCloudy
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -86,7 +85,6 @@ fun TopStatusBar(
     onWeatherClick: () -> Unit,
     onNetworkClick: () -> Unit,
     onBluetoothClick: () -> Unit,
-    onNightClockClick: () -> Unit,
     onRequestBluetoothPermission: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -160,18 +158,6 @@ fun TopStatusBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            IconButton(
-                onClick = onNightClockClick,
-                modifier = Modifier.testTag("status_bar_night_clock_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Bedtime,
-                    contentDescription = stringResource(R.string.cd_open_night_clock),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
-
             NetworkStatusCluster(
                 networkType = networkType,
                 wifiName = wifiName,
@@ -351,7 +337,7 @@ private fun NetworkStatusCluster(
     onClick: () -> Unit,
 ) {
     val activeColor = MaterialTheme.colorScheme.onBackground
-    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)
     val networkCd = if (networkType == NetworkType.WIFI && wifiName.isNotBlank()) {
         stringResource(R.string.cd_network_wifi_name, wifiName)
     } else {
@@ -403,13 +389,19 @@ private fun NetworkStatusCluster(
                 SignalBarsGlyph(
                     bars = signalBars,
                     activeColor = activeColor,
-                    inactiveColor = mutedColor,
+                    inactiveColor = mutedColor.copy(alpha = 0.35f),
                 )
                 Text(
                     text = stringResource(R.string.network_cell),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                )
+                Icon(
+                    imageVector = Icons.Rounded.WifiOff,
+                    contentDescription = null,
+                    tint = mutedColor,
+                    modifier = Modifier.size(17.dp),
                 )
             }
 
@@ -426,14 +418,20 @@ private fun NetworkStatusCluster(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
+                Icon(
+                    imageVector = Icons.Rounded.WifiOff,
+                    contentDescription = null,
+                    tint = mutedColor,
+                    modifier = Modifier.size(17.dp),
+                )
             }
 
             NetworkType.OFFLINE -> {
                 Icon(
-                    imageVector = Icons.Rounded.SignalCellularOff,
+                    imageVector = Icons.Rounded.WifiOff,
                     contentDescription = null,
                     tint = mutedColor,
-                    modifier = Modifier.size(17.dp),
+                    modifier = Modifier.size(19.dp),
                 )
             }
         }
@@ -568,7 +566,7 @@ private fun BluetoothStatusIndicator(
                 Icon(
                     imageVector = Icons.Rounded.BluetoothDisabled,
                     contentDescription = stringResource(R.string.cd_bluetooth_off),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
                     modifier = Modifier.size(19.dp),
                 )
             }

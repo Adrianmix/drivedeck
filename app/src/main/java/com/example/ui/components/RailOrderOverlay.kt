@@ -23,15 +23,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ViewSidebar
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,7 +63,9 @@ import com.example.ui.theme.TabularFigures
 @Composable
 fun RailOrderOverlay(
     buttonOrder: List<RailButtonId>,
+    hiddenButtons: Set<RailButtonId>,
     onMoveButton: (RailButtonId, Int) -> Unit,
+    onToggleVisibility: (RailButtonId) -> Unit,
     onResetOrder: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -160,19 +166,26 @@ fun RailOrderOverlay(
                     val icon = railButtonIcon(id)
                     val isFirst = index == 0
                     val isLast = index == buttonOrder.lastIndex
+                    val isLockedVisible = id == RailButtonId.SETTINGS
+                    val isHidden = !isLockedVisible && id in hiddenButtons
                     val rowShape = RoundedCornerShape(16.dp)
+                    val contentAlpha = if (isHidden) 0.5f else 1f
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 58.dp)
                             .clip(rowShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                            .background(
+                                MaterialTheme.colorScheme.surfaceVariant.copy(
+                                    alpha = if (isHidden) 0.16f else 0.35f,
+                                ),
+                            )
                             .border(1.dp, autoColors.cardBorder, rowShape)
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                             .testTag("rail_order_item_${id.name.lowercase()}"),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
                             text = "${index + 1}",
@@ -180,7 +193,7 @@ fun RailOrderOverlay(
                                 fontWeight = FontWeight.SemiBold,
                                 fontFeatureSettings = TabularFigures,
                             ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
                             modifier = Modifier.padding(horizontal = 4.dp),
                         )
 
@@ -188,28 +201,83 @@ fun RailOrderOverlay(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+                                .background(
+                                    if (isHidden) {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                    } else {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                    },
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = if (isHidden) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
                                 modifier = Modifier.size(20.dp),
                             )
                         }
 
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (isLockedVisible) {
+                                Text(
+                                    text = stringResource(R.string.rail_order_always_visible),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        if (isLockedVisible) {
+                            IconButton(
+                                onClick = {},
+                                enabled = false,
+                                modifier = Modifier.testTag("rail_order_visibility_${id.name.lowercase()}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = stringResource(R.string.cd_rail_locked_visible, label),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                        } else {
+                            IconButton(
+                                onClick = { onToggleVisibility(id) },
+                                modifier = Modifier.testTag("rail_order_visibility_${id.name.lowercase()}"),
+                            ) {
+                                Icon(
+                                    imageVector = if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = stringResource(
+                                        if (isHidden) R.string.cd_toggle_rail_visibility_show
+                                        else R.string.cd_toggle_rail_visibility_hide,
+                                        label,
+                                    ),
+                                    tint = if (isHidden) {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                    modifier = Modifier.size(21.dp),
+                                )
+                            }
+                        }
 
                         IconButton(
                             onClick = { onMoveButton(id, -1) },
@@ -290,6 +358,7 @@ fun RailOrderOverlay(
 }
 
 private fun railButtonIcon(id: RailButtonId): ImageVector = when (id) {
+    RailButtonId.NIGHT_CLOCK -> Icons.Rounded.Bedtime
     RailButtonId.APPS -> Icons.Rounded.Apps
     RailButtonId.SETTINGS -> Icons.Rounded.Settings
     RailButtonId.HOME -> Icons.Rounded.Home
@@ -301,6 +370,7 @@ private fun railButtonIcon(id: RailButtonId): ImageVector = when (id) {
 @Composable
 private fun railButtonLabel(id: RailButtonId): String = stringResource(
     when (id) {
+        RailButtonId.NIGHT_CLOCK -> R.string.rail_label_night_clock
         RailButtonId.APPS -> R.string.rail_label_apps
         RailButtonId.SETTINGS -> R.string.rail_label_settings
         RailButtonId.HOME -> R.string.rail_label_home

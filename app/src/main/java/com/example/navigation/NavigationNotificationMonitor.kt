@@ -10,7 +10,6 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.service.notification.StatusBarNotification
-import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -52,8 +51,6 @@ internal data class NavigationNotificationCandidate(
  * as a safe RemoteViews text fallback for custom layouts (such as Neshan, Balad, or head-unit navigators).
  */
 object NavigationNotificationRepository {
-
-    private const val TAG = "DriveDeckNav"
 
     private val KNOWN_NAV_KEYWORDS = listOf(
         "neshan",
@@ -206,12 +203,6 @@ object NavigationNotificationRepository {
         val appName = resolveAppName(context, pkg)
         val icon = extractIcon(context, pkg, notification)
         val accentColor = notification.color.takeIf { it != Notification.COLOR_DEFAULT }
-
-        Log.d(
-            TAG,
-            "Nav notif pkg=$pkg cat=${notification.category} ongoing=${sbn.isOngoing} " +
-                "title='${extracted.title}' text='${extracted.text}' sub='${extracted.subText}'",
-        )
 
         activeNotifications[key] = NavigationNotificationState(
             isActive = true,

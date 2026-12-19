@@ -4,6 +4,55 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [2.4] (versionCode 9) — 2026-12-19
+
+Head-unit performance optimizations and codebase cleanup.
+
+### Changed
+- **Visualizer Rendering Optimizations:** Reused a single `FloatArray` band buffer per frame, added precomputed radial trig lookup tables for the 44-bar visualizer, cached the **Silk Waves** `SweepGradient` shader until bounds or colors change, merged visualizer transitions into one clock, and restricted the secondary pulse animation to **Pulse Rings**.
+- **Lower Runtime Overhead:** Filtered the `Settings.System` volume observer to volume-related URIs to avoid unnecessary `AudioManager` IPC, eliminated per-frame FFT intermediate allocations and redundant idle visualizer emissions, and avoided list copies during rail drag-reorder until indices actually change.
+
+### Fixed
+- **Cleanup & Compiler Warnings:** Removed leftover debug logging from navigation notification parsing and migrated deprecated `ViewSidebar` / `MenuBook` icons to `Icons.AutoMirrored.Rounded`.
+
+## [2.3] (versionCode 8) — 2026-12-19
+
+App Drawer visibility controls, multi-icon Quick Apps fix, and Auto-Play on Car Start.
+
+### Added
+- **Show/Hide Apps in App Drawer:** Added an inline **Hide Apps** mode (eye icon in the App Drawer header) allowing you to hide or restore individual app icons in the drawer, persisted across restarts with a hidden-count subtitle and quick recovery when all apps are hidden.
+- **Auto-Play on Car Start:** Added an **Auto-Play on Car Start** toggle in **App Settings → Media → Playback Automation** (alongside **Auto-Play on Bluetooth**) that automatically starts playback once when DriveDeck launches, retrying briefly while slower car head-unit media sessions initialize.
+
+### Fixed
+- **Multi-Icon / Multi-Activity Apps in Quick Apps:** Keyed Quick Apps pinning and lookup by exact `InstalledApp.id` (`packageName/activityName`) instead of `packageName` alone (with backwards compatibility for legacy package-only entries). Apps that expose multiple launcher icons can now be selected, displayed, and launched independently in Quick Apps without selecting all related icons.
+
+## [2.2] (versionCode 7) — 2026-12-19
+
+Car head-unit volume compatibility (30/40-step MCUs) and overlay keyboard/status bar fix.
+
+### Fixed
+- **Car Head-Unit Volume Controller (30/40-Step Support):** Rebuilt `SystemStatusMonitor` volume handling to always read live `min`/`max` bounds from `AudioManager.STREAM_MUSIC` (including when opening the Volume popover), suppress stale MCU echo broadcasts for 500 ms during drags, filter `VOLUME_CHANGED_ACTION` to `STREAM_MUSIC`, automatically escalate from silent `setStreamVolume` → `FLAG_SHOW_UI` → bounded `adjustStreamVolume` stepping (plus `ADJUST_MUTE`/`ADJUST_UNMUTE` fallback and native OSD fallback if volume is hardware-fixed), and display the real max step scale (`/ 30`, `/ 40`, etc.) in the popover.
+- **No App Squeezing on Keyboard or Status Bar:** Replaced `WindowInsets.safeDrawing` on the root layout with `WindowInsets.displayCutout` in fullscreen mode (and `WindowInsets.systemBars.union(WindowInsets.displayCutout)` when fullscreen is disabled) so the keyboard opens as a normal overlay and transient status bars never squeeze or shift the dashboard.
+
+## [2.1] (versionCode 6) — 2026-12-19
+
+Head-unit polish, music player picker, EQ shortcut, customizable sidebar visibility, and playback sync fixes.
+
+### Added
+- **Music Player Picker & Default Music App:** Tapping the album art when no media session is active opens a searchable Music Player picker to launch any player, star/unstar a **Default Music Player**, or jump to **App Settings**. Also configurable from **App Settings → System**.
+- **System Equalizer (EQ) Button:** Added a quick **EQ** button on the media player header (beside Playlist) that opens the system equalizer (`ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL`) with fallback to Sound Settings.
+- **Customizable Player Controls:** Added individual show/hide toggles in **App Settings → Media** for the **Seek Bar**, **Shuffle**, **Previous**, **Rewind 10s**, **Forward 10s**, **Next**, **Repeat**, and **EQ** button.
+- **Sidebar Show/Hide Controls:** In **App Settings → Sidebar Buttons**, every item except **Settings** can now be hidden or shown while preserving order during drag-reordering.
+
+### Changed
+- **Night Clock Moved to Sidebar:** Moved the **Night Clock** (moon) button from the top status bar to the navigation rail/dock above **Apps** (`RailButtonId.NIGHT_CLOCK`).
+- **Always-Visible Status Icons:** Wi-Fi and Bluetooth icons now always remain visible in the top status bar even when disconnected (muted styling for disconnected states).
+
+### Fixed
+- **Seekbar Spacing & Track-Change Sync:** Fixed misaligned elapsed/total timestamps beneath the seekbar on head-unit displays and resolved the Bluetooth/AVRCP seekbar freeze when advancing to the next track by resetting stale positions and polling when tracks reach their end.
+- **Visualizer Halo Cropping:** Clamped all 5 album-art visualizer styles strictly inside their canvas bounds and fixed dark-mode `Prism RGB` `saveLayer` bounds so halos no longer clip on head-unit screens.
+- **Speedometer Telemetry Truncation:** Rebalanced the speedometer dial/telemetry column weights and split the cramped bottom row into two full-width rows so trip duration, max speed, and odometer labels never truncate.
+
 ## [2.0] (versionCode 5) — 2026-12-19
 
 Major driving utility, Drive Journal, and Iran-friendly weather/geocoding fallback update.

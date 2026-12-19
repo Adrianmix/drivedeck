@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeMute
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Navigation
@@ -88,13 +89,16 @@ import kotlin.math.roundToInt
 @Composable
 fun NavigationRailBar(
     buttonOrder: List<RailButtonId>,
+    hiddenButtons: Set<RailButtonId>,
     isAppDrawerOpen: Boolean,
     isSettingsActive: Boolean,
+    isNightClockOpen: Boolean,
     isVolumeOpen: Boolean,
     volume: Int,
     minVolume: Int,
     maxVolume: Int,
     isMuted: Boolean,
+    onOpenNightClock: () -> Unit,
     onToggleAppDrawer: () -> Unit,
     onToggleSettingsMenu: () -> Unit,
     onReturnHome: () -> Unit,
@@ -110,19 +114,24 @@ fun NavigationRailBar(
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
 
-    var displayedOrder by remember { mutableStateOf(buttonOrder) }
+    val visibleOrder = remember(buttonOrder, hiddenButtons) {
+        buttonOrder.filter { it !in hiddenButtons || it == RailButtonId.SETTINGS }
+    }
+
+    var displayedOrder by remember { mutableStateOf(visibleOrder) }
     var draggingId by remember { mutableStateOf<RailButtonId?>(null) }
     var dragFingerY by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(buttonOrder) {
+    LaunchedEffect(visibleOrder) {
         if (draggingId == null) {
-            displayedOrder = buttonOrder
+            displayedOrder = visibleOrder
         }
     }
 
     val latestOnReorder by rememberUpdatedState(onReorderButtons)
     val latestOnDragStart by rememberUpdatedState(onDragReorderStart)
     val latestButtonOrder by rememberUpdatedState(buttonOrder)
+    val latestVisibleOrder by rememberUpdatedState(visibleOrder)
 
     BoxWithConstraints(
         modifier = modifier
@@ -159,6 +168,7 @@ fun NavigationRailBar(
             isMuted = isMuted,
         )
 
+        val nightClockCd = stringResource(R.string.cd_open_night_clock)
         val appsCd = stringResource(R.string.cd_open_app_drawer)
         val settingsCd = stringResource(R.string.cd_open_settings)
         val homeCd = stringResource(R.string.cd_return_home)
@@ -203,38 +213,39 @@ fun NavigationRailBar(
                                 val maxTop = (totalItemsHeightPx - buttonSizePx).coerceAtLeast(0f)
                                 dragFingerY = (change.position.y - buttonSizePx / 2f).coerceIn(0f, maxTop)
 
-                                val currentOrder = displayedOrder.toMutableList()
-                                val fromIndex = currentOrder.indexOf(activeId)
+                                val orderSnapshot = displayedOrder
+                                val fromIndex = orderSnapshot.indexOf(activeId)
                                 if (fromIndex == -1) return@detectDragGesturesAfterLongPress
 
                                 val targetIndex = (change.position.y / slotStepPx).toInt()
-                                    .coerceIn(0, currentOrder.lastIndex)
+                                    .coerceIn(0, orderSnapshot.lastIndex)
                                 if (targetIndex != fromIndex) {
-                                    currentOrder.removeAt(fromIndex)
-                                    currentOrder.add(targetIndex, activeId)
-                                    displayedOrder = currentOrder
+                                    val updated = orderSnapshot.toMutableList()
+                                    updated.removeAt(fromIndex)
+                                    updated.add(targetIndex, activeId)
+                                    displayedOrder = updated
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                             },
                             onDragEnd = {
-                                val finalOrder = displayedOrder
+                                val finalVisible = displayedOrder
                                 draggingId = null
-                                if (finalOrder != latestButtonOrder) {
-                                    latestOnReorder(finalOrder)
+                                if (finalVisible != latestVisibleOrder) {
+                                    latestOnReorder(mergeVisibleOrder(latestButtonOrder, finalVisible))
                                 }
                             },
                             onDragCancel = {
-                                val finalOrder = displayedOrder
+                                val finalVisible = displayedOrder
                                 draggingId = null
-                                if (finalOrder != latestButtonOrder) {
-                                    latestOnReorder(finalOrder)
+                                if (finalVisible != latestVisibleOrder) {
+                                    latestOnReorder(mergeVisibleOrder(latestButtonOrder, finalVisible))
                                 }
                             },
                         )
                     },
                 contentAlignment = Alignment.TopCenter,
             ) {
-                for (id in RailButtonId.DEFAULT_ORDER) {
+                for (id in visibleOrder) {
                     key(id) {
                         val index = displayedOrder.indexOf(id).takeIf { it >= 0 } ?: 0
                         val isDragging = draggingId == id
@@ -251,6 +262,7 @@ fun NavigationRailBar(
                         )
 
                         val icon = when (id) {
+                            RailButtonId.NIGHT_CLOCK -> Icons.Rounded.Bedtime
                             RailButtonId.APPS -> Icons.Rounded.Apps
                             RailButtonId.SETTINGS -> Icons.Rounded.Settings
                             RailButtonId.HOME -> Icons.Rounded.Home
@@ -259,6 +271,7 @@ fun NavigationRailBar(
                             RailButtonId.VOLUME -> speakerIcon
                         }
                         val cd = when (id) {
+                            RailButtonId.NIGHT_CLOCK -> nightClockCd
                             RailButtonId.APPS -> appsCd
                             RailButtonId.SETTINGS -> settingsCd
                             RailButtonId.HOME -> homeCd
@@ -267,14 +280,16 @@ fun NavigationRailBar(
                             RailButtonId.VOLUME -> volumeCd
                         }
                         val selected = when (id) {
+                            RailButtonId.NIGHT_CLOCK -> isNightClockOpen
                             RailButtonId.APPS -> isAppDrawerOpen
                             RailButtonId.SETTINGS -> isSettingsActive
-                            RailButtonId.HOME -> !isAppDrawerOpen && !isSettingsActive
+                            RailButtonId.HOME -> !isAppDrawerOpen && !isSettingsActive && !isNightClockOpen
                             RailButtonId.NAVIGATION -> false
                             RailButtonId.PHONE -> false
                             RailButtonId.VOLUME -> isVolumeOpen
                         }
                         val testTag = when (id) {
+                            RailButtonId.NIGHT_CLOCK -> "rail_night_clock_button"
                             RailButtonId.APPS -> "rail_app_drawer_button"
                             RailButtonId.SETTINGS -> "rail_settings_button"
                             RailButtonId.HOME -> "rail_home_button"
@@ -283,6 +298,7 @@ fun NavigationRailBar(
                             RailButtonId.VOLUME -> "rail_volume_button"
                         }
                         val onClickAction = when (id) {
+                            RailButtonId.NIGHT_CLOCK -> onOpenNightClock
                             RailButtonId.APPS -> onToggleAppDrawer
                             RailButtonId.SETTINGS -> onToggleSettingsMenu
                             RailButtonId.HOME -> onReturnHome
@@ -322,13 +338,16 @@ fun NavigationRailBar(
 @Composable
 fun NavigationDockBar(
     buttonOrder: List<RailButtonId>,
+    hiddenButtons: Set<RailButtonId>,
     isAppDrawerOpen: Boolean,
     isSettingsActive: Boolean,
+    isNightClockOpen: Boolean,
     isVolumeOpen: Boolean,
     volume: Int,
     minVolume: Int,
     maxVolume: Int,
     isMuted: Boolean,
+    onOpenNightClock: () -> Unit,
     onToggleAppDrawer: () -> Unit,
     onToggleSettingsMenu: () -> Unit,
     onReturnHome: () -> Unit,
@@ -339,12 +358,16 @@ fun NavigationDockBar(
     dockHeight: Dp = 62.dp,
 ) {
     val autoColors = DriveDeckTheme.colors
+    val visibleOrder = remember(buttonOrder, hiddenButtons) {
+        buttonOrder.filter { it !in hiddenButtons || it == RailButtonId.SETTINGS }
+    }
     val speakerIcon = volumeSpeakerIcon(
         volume = volume,
         minVolume = minVolume,
         maxVolume = maxVolume,
         isMuted = isMuted,
     )
+    val nightClockCd = stringResource(R.string.cd_open_night_clock)
     val appsCd = stringResource(R.string.cd_open_app_drawer)
     val settingsCd = stringResource(R.string.cd_open_settings)
     val homeCd = stringResource(R.string.cd_return_home)
@@ -381,8 +404,9 @@ fun NavigationDockBar(
                 horizontalArrangement = Arrangement.spacedBy(horizontalGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                for (id in buttonOrder) {
+                for (id in visibleOrder) {
                     val icon = when (id) {
+                        RailButtonId.NIGHT_CLOCK -> Icons.Rounded.Bedtime
                         RailButtonId.APPS -> Icons.Rounded.Apps
                         RailButtonId.SETTINGS -> Icons.Rounded.Settings
                         RailButtonId.HOME -> Icons.Rounded.Home
@@ -391,6 +415,7 @@ fun NavigationDockBar(
                         RailButtonId.VOLUME -> speakerIcon
                     }
                     val cd = when (id) {
+                        RailButtonId.NIGHT_CLOCK -> nightClockCd
                         RailButtonId.APPS -> appsCd
                         RailButtonId.SETTINGS -> settingsCd
                         RailButtonId.HOME -> homeCd
@@ -399,14 +424,16 @@ fun NavigationDockBar(
                         RailButtonId.VOLUME -> volumeCd
                     }
                     val selected = when (id) {
+                        RailButtonId.NIGHT_CLOCK -> isNightClockOpen
                         RailButtonId.APPS -> isAppDrawerOpen
                         RailButtonId.SETTINGS -> isSettingsActive
-                        RailButtonId.HOME -> !isAppDrawerOpen && !isSettingsActive
+                        RailButtonId.HOME -> !isAppDrawerOpen && !isSettingsActive && !isNightClockOpen
                         RailButtonId.NAVIGATION -> false
                         RailButtonId.PHONE -> false
                         RailButtonId.VOLUME -> isVolumeOpen
                     }
                     val testTag = when (id) {
+                        RailButtonId.NIGHT_CLOCK -> "rail_night_clock_button"
                         RailButtonId.APPS -> "rail_app_drawer_button"
                         RailButtonId.SETTINGS -> "rail_settings_button"
                         RailButtonId.HOME -> "rail_home_button"
@@ -415,6 +442,7 @@ fun NavigationDockBar(
                         RailButtonId.VOLUME -> "rail_volume_button"
                     }
                     val onClickAction = when (id) {
+                        RailButtonId.NIGHT_CLOCK -> onOpenNightClock
                         RailButtonId.APPS -> onToggleAppDrawer
                         RailButtonId.SETTINGS -> onToggleSettingsMenu
                         RailButtonId.HOME -> onReturnHome
@@ -597,7 +625,9 @@ private fun RailIconButton(
         animationSpec = spring(),
         label = "rail_item_tint",
     )
-    val shape = RoundedCornerShape(autoColors.cardSmallCornerRadius.coerceIn(6.dp, 18.dp))
+    val shape = remember(autoColors.cardSmallCornerRadius) {
+        RoundedCornerShape(autoColors.cardSmallCornerRadius.coerceIn(6.dp, 18.dp))
+    }
     val interactionSource = remember { MutableInteractionSource() }
 
     Box(
@@ -642,7 +672,7 @@ fun VolumeSliderPopover(
     minVolume: Int,
     maxVolume: Int,
     isMuted: Boolean,
-    onVolumeChange: (Int) -> Unit,
+    onVolumeChange: (Int, Boolean) -> Unit,
     onToggleMute: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -693,25 +723,36 @@ fun VolumeSliderPopover(
                 indication = null,
                 onClick = {},
             )
-            .padding(top = 14.dp, bottom = 6.dp)
+            .padding(top = 12.dp, bottom = 6.dp)
             .testTag("volume_slider_popover"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(
-            text = displayedVolume.toString(),
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = TabularFigures,
-            ),
-            color = if (isMuted && !isDragging) {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
-            modifier = Modifier.testTag("rail_volume_value"),
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = displayedVolume.toString(),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = TabularFigures,
+                ),
+                color = if (isMuted && !isDragging) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                modifier = Modifier.testTag("rail_volume_value"),
+            )
+            Text(
+                text = stringResource(R.string.volume_max_suffix, maxVolume),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontFeatureSettings = TabularFigures,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                maxLines = 1,
+            )
+        }
 
         Canvas(
             modifier = Modifier
@@ -723,7 +764,7 @@ fun VolumeSliderPopover(
                     stateDescription = displayedVolume.toString()
                 }
                 .pointerInput(minVolume, maxVolume) {
-                    fun updateFromY(y: Float, lastEmitted: Int): Int {
+                    fun updateFromY(y: Float, lastEmitted: Int, forceEmit: Boolean = false): Int {
                         val thumbPadPx = 12.dp.toPx().coerceAtMost(size.height / 4f)
                         val usableHeight = (size.height - thumbPadPx * 2f).coerceAtLeast(1f)
                         val clampedY = (y - thumbPadPx).coerceIn(0f, usableHeight)
@@ -732,8 +773,8 @@ fun VolumeSliderPopover(
                             .coerceIn(minVolume, maxVolume)
                         dragFraction = normalized
                         dragVolume = target
-                        if (target != lastEmitted) {
-                            latestOnVolumeChange(target)
+                        if (forceEmit || target != lastEmitted) {
+                            latestOnVolumeChange(target, false)
                             return target
                         }
                         return lastEmitted
@@ -741,7 +782,7 @@ fun VolumeSliderPopover(
 
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        var lastEmitted = updateFromY(down.position.y, latestDisplayedVolume)
+                        var lastEmitted = updateFromY(down.position.y, latestDisplayedVolume, forceEmit = true)
                         down.consume()
                         try {
                             while (true) {
@@ -751,6 +792,7 @@ fun VolumeSliderPopover(
                                 pressed.consume()
                             }
                         } finally {
+                            latestOnVolumeChange(lastEmitted, true)
                             dragFraction = null
                             dragVolume = null
                         }
@@ -813,3 +855,19 @@ fun VolumeSliderPopover(
         }
     }
 }
+
+/**
+ * Merges a reordered slice of visible rail buttons back into the full order while keeping hidden
+ * buttons anchored in their existing slots.
+ */
+private fun mergeVisibleOrder(
+    fullOrder: List<RailButtonId>,
+    newVisibleOrder: List<RailButtonId>,
+): List<RailButtonId> {
+    val visibleSet = newVisibleOrder.toSet()
+    val iterator = newVisibleOrder.iterator()
+    return fullOrder.map { id ->
+        if (id in visibleSet && iterator.hasNext()) iterator.next() else id
+    }
+}
+

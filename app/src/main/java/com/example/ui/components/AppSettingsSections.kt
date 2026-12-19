@@ -28,20 +28,29 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.LinearScale
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -238,7 +247,7 @@ internal fun DisplaySettingsSection(
             SettingsHairlineDivider()
 
             SettingsRowItem(
-                icon = Icons.Rounded.ViewSidebar,
+                icon = Icons.AutoMirrored.Rounded.ViewSidebar,
                 title = stringResource(R.string.app_settings_rail_order),
                 subtitle = stringResource(R.string.app_settings_rail_order_body),
                 onClick = onCustomizeRailOrder,
@@ -572,7 +581,7 @@ internal fun DrivingSettingsSection(
             SettingsHairlineDivider()
 
             SettingsRowItem(
-                icon = Icons.Rounded.MenuBook,
+                icon = Icons.AutoMirrored.Rounded.MenuBook,
                 title = stringResource(R.string.app_settings_drive_journal),
                 subtitle = if (journalEntryCount == 1) {
                     stringResource(R.string.app_settings_drive_journal_count_single)
@@ -592,9 +601,27 @@ internal fun DrivingSettingsSection(
 internal fun MediaSettingsSection(
     visualizerStyle: VisualizerStyle,
     btAutoPlay: Boolean,
+    autoPlayOnStart: Boolean,
     hasNotificationAccess: Boolean,
+    showMediaSeekBar: Boolean,
+    showMediaShuffle: Boolean,
+    showMediaPrevious: Boolean,
+    showMediaRewind10: Boolean,
+    showMediaForward10: Boolean,
+    showMediaNext: Boolean,
+    showMediaRepeat: Boolean,
+    showMediaEqButton: Boolean,
     onSelectVisualizerStyle: (VisualizerStyle) -> Unit,
     onToggleBtAutoPlay: (Boolean) -> Unit,
+    onToggleAutoPlayOnStart: (Boolean) -> Unit,
+    onToggleShowMediaSeekBar: (Boolean) -> Unit,
+    onToggleShowMediaShuffle: (Boolean) -> Unit,
+    onToggleShowMediaPrevious: (Boolean) -> Unit,
+    onToggleShowMediaRewind10: (Boolean) -> Unit,
+    onToggleShowMediaForward10: (Boolean) -> Unit,
+    onToggleShowMediaNext: (Boolean) -> Unit,
+    onToggleShowMediaRepeat: (Boolean) -> Unit,
+    onToggleShowMediaEqButton: (Boolean) -> Unit,
     onOpenNotificationAccess: () -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
@@ -751,6 +778,22 @@ internal fun MediaSettingsSection(
 
         SettingsGroupCard(title = stringResource(R.string.app_settings_section_playback)) {
             SettingsRowItem(
+                icon = Icons.Rounded.PlayArrow,
+                title = stringResource(R.string.app_settings_auto_play_start),
+                subtitle = stringResource(R.string.app_settings_auto_play_start_body),
+            ) {
+                Switch(
+                    checked = autoPlayOnStart,
+                    onCheckedChange = onToggleAutoPlayOnStart,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.testTag("settings_auto_play_start_switch"),
+                )
+            }
+            SettingsHairlineDivider()
+            SettingsRowItem(
                 icon = Icons.Rounded.BluetoothAudio,
                 title = stringResource(R.string.app_settings_bt_auto_play),
                 subtitle = stringResource(R.string.app_settings_bt_auto_play_body),
@@ -766,14 +809,110 @@ internal fun MediaSettingsSection(
                 )
             }
         }
+
+        SettingsGroupCard(
+            title = stringResource(R.string.app_settings_section_player_controls),
+            description = stringResource(R.string.app_settings_section_player_controls_body),
+        ) {
+            PlayerControlToggleRow(
+                icon = Icons.Rounded.LinearScale,
+                title = stringResource(R.string.app_settings_ctrl_seekbar),
+                checked = showMediaSeekBar,
+                onCheckedChange = onToggleShowMediaSeekBar,
+                testTag = "settings_ctrl_seekbar_switch",
+            )
+            SettingsHairlineDivider()
+            PlayerControlToggleRow(
+                icon = Icons.Rounded.Shuffle,
+                title = stringResource(R.string.app_settings_ctrl_shuffle),
+                checked = showMediaShuffle,
+                onCheckedChange = onToggleShowMediaShuffle,
+                testTag = "settings_ctrl_shuffle_switch",
+            )
+            SettingsHairlineDivider()
+            PlayerControlToggleRow(
+                icon = Icons.Rounded.SkipPrevious,
+                title = stringResource(R.string.app_settings_ctrl_previous),
+                checked = showMediaPrevious,
+                onCheckedChange = onToggleShowMediaPrevious,
+                testTag = "settings_ctrl_previous_switch",
+            )
+            SettingsHairlineDivider()
+            PlayerControlToggleRow(
+                icon = Icons.Rounded.Replay10,
+                title = stringResource(R.string.app_settings_ctrl_rewind10),
+                checked = showMediaRewind10,
+                onCheckedChange = onToggleShowMediaRewind10,
+                testTag = "settings_ctrl_rewind10_switch",
+            )
+            SettingsHairlineDivider()
+            PlayerControlToggleRow(
+                icon = Icons.Rounded.Forward10,
+                title = stringResource(R.string.app_settings_ctrl_forward10),
+                checked = showMediaForward10,
+                onCheckedChange = onToggleShowMediaForward10,
+                testTag = "settings_ctrl_forward10_switch",
+            )
+            SettingsHairlineDivider()
+            PlayerControlToggleRow(
+                icon = Icons.Rounded.SkipNext,
+                title = stringResource(R.string.app_settings_ctrl_next),
+                checked = showMediaNext,
+                onCheckedChange = onToggleShowMediaNext,
+                testTag = "settings_ctrl_next_switch",
+            )
+            SettingsHairlineDivider()
+            PlayerControlToggleRow(
+                icon = Icons.Rounded.Repeat,
+                title = stringResource(R.string.app_settings_ctrl_repeat),
+                checked = showMediaRepeat,
+                onCheckedChange = onToggleShowMediaRepeat,
+                testTag = "settings_ctrl_repeat_switch",
+            )
+            SettingsHairlineDivider()
+            PlayerControlToggleRow(
+                icon = Icons.Rounded.Equalizer,
+                title = stringResource(R.string.app_settings_ctrl_eq),
+                checked = showMediaEqButton,
+                onCheckedChange = onToggleShowMediaEqButton,
+                testTag = "settings_ctrl_eq_switch",
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerControlToggleRow(
+    icon: ImageVector,
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String,
+) {
+    SettingsRowItem(
+        icon = icon,
+        title = title,
+        subtitle = null,
+    ) {
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+            ),
+            modifier = Modifier.testTag(testTag),
+        )
     }
 }
 
 @Composable
 internal fun SystemSettingsSection(
     selectedNavigationApp: InstalledApp?,
+    selectedDefaultMusicApp: InstalledApp?,
     quickAppsCount: Int,
     onChangeNavigationApp: () -> Unit,
+    onChangeDefaultMusicApp: () -> Unit,
     onManageQuickApps: () -> Unit,
     onOpenDefaultLauncherSettings: () -> Unit,
 ) {
@@ -786,6 +925,20 @@ internal fun SystemSettingsSection(
                 ?: stringResource(R.string.app_settings_navigation_none),
             onClick = onChangeNavigationApp,
             testTag = "settings_change_nav_app_button",
+        ) {
+            ActionPillLabel(label = stringResource(R.string.app_settings_action_change))
+        }
+
+        SettingsHairlineDivider()
+
+        SettingsRowItem(
+            icon = Icons.Rounded.LibraryMusic,
+            leadingAppIcon = selectedDefaultMusicApp,
+            title = stringResource(R.string.app_settings_music_app),
+            subtitle = selectedDefaultMusicApp?.label
+                ?: stringResource(R.string.app_settings_music_app_none),
+            onClick = onChangeDefaultMusicApp,
+            testTag = "settings_change_music_app_button",
         ) {
             ActionPillLabel(label = stringResource(R.string.app_settings_action_change))
         }
