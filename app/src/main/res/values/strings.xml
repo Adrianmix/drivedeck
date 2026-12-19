@@ -117,6 +117,9 @@
     <string name="app_settings_changelog_section">Changelog</string>
     <string name="app_settings_changelog_latest">Latest</string>
     <string name="app_settings_changelog_release_meta">%1$s · Build %2$d</string>
+    <string name="app_settings_changelog_v1_2_date">2026-12-19</string>
+    <string name="app_settings_changelog_v1_2_item_1">Fixed overlapping album art, seekbar, timestamps, and buttons inside the music player on smaller phones across all 5 themes</string>
+    <string name="app_settings_changelog_v1_2_item_2">Kept playback seekbar and transport controls standard left-to-right on RTL languages while preserving RTL track titles</string>
     <string name="app_settings_changelog_v1_1_date">2026-12-19</string>
     <string name="app_settings_changelog_v1_1_tag_added">Added</string>
     <string name="app_settings_changelog_v1_1_tag_changed">Changed</string>

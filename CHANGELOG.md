@@ -4,6 +4,14 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [1.2] (versionCode 3) — 2026-12-19
+
+Responsive music player fix across all phone sizes and cockpit themes.
+
+### Fixed
+- **Music Player Overlap on Compact Screens & Split Themes:** Rebuilt `MediaCard` height budgeting to reserve exact space for the seekbar, timestamps, and bottom transport bar, size the album artwork dynamically around its visualizer halo so it never overlaps adjacent controls, merge the **Playlist** button into the hero row on compact heights, and place elapsed/remaining timestamps inline beside the seekbar when vertical headroom is tight.
+- **LTR Playback Controls on RTL Locales:** Forced standard left-to-right ordering on the seekbar and transport buttons (`Shuffle`, `Previous`, `Play/Pause`, `Next`, `Repeat`) while keeping track title, artist, and album text direction automatic (`TextDirection.Content`) for Persian/Arabic tracks.
+
 ## [1.1] (versionCode 2) — 2026-12-19
 
 Major cockpit theme, App Settings, and navigation update.

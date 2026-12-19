@@ -61,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,14 +87,17 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -202,31 +206,80 @@ fun MediaCard(
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            val ultraCompact = maxHeight < 290.dp
+            val inlinePlaylist = maxHeight < 270.dp
+            val inlineTimestamps = maxHeight < 340.dp
             val spacious = maxHeight >= 400.dp && maxWidth >= 500.dp
+            val ultraCompact = maxHeight < 230.dp
+
             val padH = when {
-                ultraCompact -> 16.dp
+                inlinePlaylist -> 14.dp
                 spacious -> 28.dp
-                else -> 22.dp
+                else -> 20.dp
             }
             val padV = when {
-                ultraCompact -> 10.dp
-                spacious -> 22.dp
-                else -> 16.dp
+                ultraCompact -> 8.dp
+                inlinePlaylist -> 10.dp
+                spacious -> 20.dp
+                else -> 12.dp
             }
-            val usableWidth = maxWidth - padH * 2
-            val artSize = when {
-                ultraCompact -> (maxHeight * 0.42f).coerceIn(76.dp, 126.dp)
-                spacious -> minOf(maxHeight * 0.48f, usableWidth * 0.40f).coerceIn(140.dp, 240.dp)
-                else -> minOf(maxHeight * 0.42f, usableWidth * 0.36f).coerceIn(100.dp, 176.dp)
+            val usableWidth = (maxWidth - padH * 2).coerceAtLeast(180.dp)
+            val usableHeight = (maxHeight - padV * 2).coerceAtLeast(120.dp)
+
+            val hasMultipleSessions = media.activeSessions.size > 1
+            val showTopBar = !inlinePlaylist || (hasMultipleSessions && usableHeight >= 198.dp)
+            val reservedTopBarH = if (showTopBar) 48.dp else 0.dp
+            val sectionGap = when {
+                ultraCompact -> 2.dp
+                inlinePlaylist -> 4.dp
+                spacious -> 10.dp
+                else -> 6.dp
             }
 
-            val transportRowHeight = if (spacious) LARGE_TRANSPORT_ROW_HEIGHT else COMPACT_TRANSPORT_ROW_HEIGHT
-            val playButtonSize = if (spacious) 66.dp else 56.dp
+            val transportRowHeight = when {
+                spacious -> LARGE_TRANSPORT_ROW_HEIGHT
+                ultraCompact -> 50.dp
+                else -> COMPACT_TRANSPORT_ROW_HEIGHT
+            }
+            val playButtonSize = when {
+                spacious -> 66.dp
+                ultraCompact -> 48.dp
+                inlinePlaylist -> 52.dp
+                else -> 56.dp
+            }
             val secondaryButtonSize = if (spacious) 52.dp else MIN_TRANSPORT_BUTTON_SIZE
+
+            // Reserve exact height for seekbar + timestamps so center artwork never collides
+            val seekSectionHeight = if (inlineTimestamps) 48.dp else 88.dp
+            val gapCount = (if (showTopBar) 1 else 0) + 2
+            val remainingHeroHeight = (
+                usableHeight -
+                    reservedTopBarH -
+                    seekSectionHeight -
+                    transportRowHeight -
+                    sectionGap * gapCount
+                ).coerceAtLeast(48.dp)
+
+            val haloFactor = if (visualizerStyle.isCircularArtwork) 1.32f else 1.18f
+            val maxArtByHeight = (remainingHeroHeight / haloFactor).coerceAtLeast(36.dp)
+            val maxArtByWidth = (
+                usableWidth * when {
+                    inlinePlaylist -> 0.25f
+                    spacious -> 0.36f
+                    else -> 0.32f
+                }
+                ).coerceAtLeast(40.dp)
+            val artSizeAdjusted = minOf(maxArtByHeight, maxArtByWidth).coerceIn(
+                minimumValue = 36.dp,
+                maximumValue = when {
+                    spacious -> 210.dp
+                    inlinePlaylist -> 104.dp
+                    else -> 156.dp
+                },
+            )
+
             val showSkip10 = usableWidth >= SEVEN_BUTTONS_MIN_WIDTH
             val showSecondaryControls = usableWidth >= FIVE_BUTTONS_MIN_WIDTH
-            val hasMultipleSessions = media.activeSessions.size > 1
+            val iconOnlyPlaylist = inlinePlaylist && usableWidth < 340.dp
 
             var isScrubbing by remember { mutableStateOf(false) }
             var scrubFraction by remember { mutableFloatStateOf(0f) }
@@ -251,77 +304,88 @@ fun MediaCard(
                 stringResource(R.string.media_idle_subtitle)
             }
             val albumText = media.album.takeIf { media.hasActiveSession && it.isNotBlank() && it != artistText }
+            val timeToggleCd = stringResource(R.string.cd_toggle_time_mode)
+            val rightTime = if (showRemaining && media.durationMs > 0L) {
+                MediaSessionHelper.formatRemaining(displayedPositionMs, media.durationMs)
+            } else {
+                MediaSessionHelper.formatDuration(media.durationMs)
+            }
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = padH, vertical = padV),
+                verticalArrangement = Arrangement.spacedBy(sectionGap),
             ) {
-                // Top actions: only multi-session chips (when >1 player is active) + Playlist button
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = if (hasMultipleSessions) {
-                        Arrangement.SpaceBetween
-                    } else {
-                        Arrangement.End
-                    },
-                ) {
-                    if (hasMultipleSessions) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            media.activeSessions.forEach { session ->
-                                SessionChip(
-                                    session = session,
-                                    onClick = {
-                                        if (session.isSelected) {
-                                            onOpenActivePlayer()
-                                        } else {
-                                            onSelectSession(session.packageName)
-                                        }
-                                    },
-                                )
+                // Dedicated top actions bar when there is vertical headroom (or multiple sessions)
+                if (showTopBar) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = if (hasMultipleSessions) {
+                            Arrangement.SpaceBetween
+                        } else {
+                            Arrangement.End
+                        },
+                    ) {
+                        if (hasMultipleSessions) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                media.activeSessions.forEach { session ->
+                                    SessionChip(
+                                        session = session,
+                                        onClick = {
+                                            if (session.isSelected) {
+                                                onOpenActivePlayer()
+                                            } else {
+                                                onSelectSession(session.packageName)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                            if (!inlinePlaylist) {
+                                Spacer(modifier = Modifier.width(8.dp))
                             }
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                    }
 
-                    PlaylistButton(
-                        queueCount = media.queue.size,
-                        selected = isPlaylistOpen,
-                        compact = ultraCompact,
-                        onClick = onTogglePlaylist,
-                    )
+                        if (!inlinePlaylist) {
+                            PlaylistButton(
+                                queueCount = media.queue.size,
+                                selected = isPlaylistOpen,
+                                compact = false,
+                                iconOnly = false,
+                                onClick = onTogglePlaylist,
+                            )
+                        }
+                    }
                 }
 
-                // Adaptive hero center so the bottom transport bar is ALWAYS measured at fixed height
-                Column(
+                // Halo-safe hero center: artwork + metadata (+ inline Playlist pill on compact cards)
+                Row(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    verticalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Artwork + Track Metadata
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                    val artClickInteraction = remember { MutableInteractionSource() }
+                    val artCd = if (media.hasActiveSession && media.sourceAppName.isNotBlank()) {
+                        stringResource(R.string.cd_open_player, media.sourceAppName)
+                    } else {
+                        stringResource(R.string.cd_album_art)
+                    }
+                    val artFrameSize = (artSizeAdjusted * haloFactor).coerceAtMost(remainingHeroHeight)
+                    Box(
+                        modifier = Modifier.size(width = artFrameSize, height = artFrameSize),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        val artClickInteraction = remember { MutableInteractionSource() }
-                        val artCd = if (media.hasActiveSession && media.sourceAppName.isNotBlank()) {
-                            stringResource(R.string.cd_open_player, media.sourceAppName)
-                        } else {
-                            stringResource(R.string.cd_album_art)
-                        }
-                        val artSizeAdjusted = if (visualizerStyle.isCircularArtwork) {
-                            (artSize * 0.88f).coerceAtLeast(68.dp)
-                        } else {
-                            artSize
-                        }
                         AlbumArtwork(
                             bitmap = media.albumArt,
                             size = artSizeAdjusted,
@@ -341,126 +405,116 @@ fun MediaCard(
                                 Modifier
                             },
                         )
+                    }
 
-                        Spacer(
-                            modifier = Modifier.width(
-                                when {
-                                    visualizerStyle.isCircularArtwork && spacious -> 34.dp
-                                    visualizerStyle.isCircularArtwork && ultraCompact -> 20.dp
-                                    visualizerStyle.isCircularArtwork -> 26.dp
-                                    spacious -> 26.dp
-                                    ultraCompact -> 14.dp
-                                    else -> 18.dp
+                    Spacer(
+                        modifier = Modifier.width(
+                            when {
+                                spacious -> 22.dp
+                                inlinePlaylist -> 10.dp
+                                else -> 16.dp
+                            },
+                        ),
+                    )
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = titleText,
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontFamily = DisplayFontFamily,
+                                fontSize = when {
+                                    ultraCompact -> 16.sp
+                                    inlinePlaylist -> 18.sp
+                                    spacious -> 32.sp
+                                    else -> 23.sp
                                 },
+                                lineHeight = when {
+                                    ultraCompact -> 20.sp
+                                    inlinePlaylist -> 22.sp
+                                    spacious -> 38.sp
+                                    else -> 28.sp
+                                },
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = (-0.4).sp,
+                                textDirection = TextDirection.Content,
                             ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = if (inlinePlaylist) 1 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("media_title"),
                         )
 
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Text(
-                                text = titleText,
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontFamily = DisplayFontFamily,
-                                    fontSize = when {
-                                        ultraCompact -> 19.sp
-                                        spacious -> 32.sp
-                                        else -> 24.sp
-                                    },
-                                    lineHeight = when {
-                                        ultraCompact -> 23.sp
-                                        spacious -> 38.sp
-                                        else -> 29.sp
-                                    },
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = (-0.5).sp,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = if (ultraCompact) 1 else 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("media_title"),
-                            )
+                        Spacer(modifier = Modifier.height(if (ultraCompact) 2.dp else if (spacious) 8.dp else 4.dp))
 
-                            Spacer(modifier = Modifier.height(if (ultraCompact) 3.dp else if (spacious) 8.dp else 5.dp))
+                        Text(
+                            text = artistText,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = when {
+                                    ultraCompact -> 12.sp
+                                    inlinePlaylist -> 13.sp
+                                    spacious -> 19.sp
+                                    else -> 15.sp
+                                },
+                                lineHeight = when {
+                                    ultraCompact -> 15.sp
+                                    inlinePlaylist -> 17.sp
+                                    spacious -> 24.sp
+                                    else -> 19.sp
+                                },
+                                fontWeight = FontWeight.Normal,
+                                textDirection = TextDirection.Content,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("media_artist"),
+                        )
 
+                        if (albumText != null && !inlinePlaylist && remainingHeroHeight >= 112.dp) {
+                            Spacer(modifier = Modifier.height(if (spacious) 5.dp else 3.dp))
                             Text(
-                                text = artistText,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = when {
-                                        ultraCompact -> 13.sp
-                                        spacious -> 19.sp
-                                        else -> 16.sp
-                                    },
-                                    lineHeight = when {
-                                        ultraCompact -> 17.sp
-                                        spacious -> 24.sp
-                                        else -> 20.sp
-                                    },
-                                    fontWeight = FontWeight.Normal,
+                                text = albumText,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = if (spacious) 14.sp else 12.sp,
+                                    textDirection = TextDirection.Content,
                                 ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("media_artist"),
+                                modifier = Modifier.testTag("media_album"),
                             )
-
-                            if (albumText != null && !ultraCompact) {
-                                Spacer(modifier = Modifier.height(if (spacious) 5.dp else 3.dp))
-                                Text(
-                                    text = albumText,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = if (spacious) 14.sp else 12.sp,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("media_album"),
-                                )
-                            }
                         }
                     }
 
-                    // Full-width seek bar + elapsed / remaining timestamps
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        MediaSeekBar(
-                            fraction = displayedFraction,
-                            enabled = media.canSeek && media.durationMs > 0L,
-                            isScrubbing = isScrubbing,
-                            accentColor = ambientAccent,
-                            onScrubStart = { frac ->
-                                isScrubbing = true
-                                scrubFraction = frac
-                            },
-                            onScrubMove = { frac ->
-                                scrubFraction = frac
-                            },
-                            onScrubEnd = { frac ->
-                                isScrubbing = false
-                                if (media.durationMs > 0L) {
-                                    onSeekTo((frac * media.durationMs).roundToLong())
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = if (ultraCompact) 36.dp else 48.dp)
-                                .height(if (ultraCompact) 32.dp else 42.dp)
-                                .testTag("media_seek_bar"),
+                    if (inlinePlaylist) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        PlaylistButton(
+                            queueCount = media.queue.size,
+                            selected = isPlaylistOpen,
+                            compact = true,
+                            iconOnly = iconOnlyPlaylist,
+                            onClick = onTogglePlaylist,
                         )
+                    }
+                }
 
+                // Playback progress stays strictly LTR universally across locales
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    if (inlineTimestamps) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                                .height(seekSectionHeight),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
                                 text = MediaSessionHelper.formatDuration(displayedPositionMs),
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = if (spacious) 13.sp else 11.sp,
+                                    fontSize = 11.sp,
                                     fontFeatureSettings = TabularFigures,
                                     fontWeight = FontWeight.Medium,
                                 ),
@@ -469,200 +523,298 @@ fun MediaCard(
                                 modifier = Modifier.testTag("media_time_elapsed"),
                             )
 
-                            val timeToggleCd = stringResource(R.string.cd_toggle_time_mode)
-                            val rightTime = if (showRemaining && media.durationMs > 0L) {
-                                MediaSessionHelper.formatRemaining(displayedPositionMs, media.durationMs)
-                            } else {
-                                MediaSessionHelper.formatDuration(media.durationMs)
-                            }
-                            Text(
-                                text = rightTime,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = if (spacious) 13.sp else 11.sp,
-                                    fontFeatureSettings = TabularFigures,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                            MediaSeekBar(
+                                fraction = displayedFraction,
+                                enabled = media.canSeek && media.durationMs > 0L,
+                                isScrubbing = isScrubbing,
+                                accentColor = ambientAccent,
+                                onScrubStart = { frac ->
+                                    isScrubbing = true
+                                    scrubFraction = frac
+                                },
+                                onScrubMove = { frac ->
+                                    scrubFraction = frac
+                                },
+                                onScrubEnd = { frac ->
+                                    isScrubbing = false
+                                    if (media.durationMs > 0L) {
+                                        onSeekTo((frac * media.durationMs).roundToLong())
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("media_seek_bar"),
+                            )
+
+                            Box(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable { showRemaining = !showRemaining }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    .padding(horizontal = 4.dp, vertical = 4.dp)
                                     .semantics { contentDescription = timeToggleCd }
                                     .testTag("media_time"),
-                            )
-                        }
-                    }
-                }
-
-                // Bottom playback transport bar (fixed height, never squished on small screens)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(transportRowHeight),
-                    horizontalArrangement = if (showSecondaryControls) {
-                        Arrangement.SpaceBetween
-                    } else {
-                        Arrangement.SpaceEvenly
-                    },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (showSecondaryControls) {
-                        val shuffleTint by animateColorAsState(
-                            targetValue = when {
-                                !media.hasActiveSession -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
-                                media.isShuffleEnabled -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            animationSpec = tween(180),
-                            label = "shuffle_tint",
-                        )
-                        AnimatedMediaIconButton(
-                            onClick = onToggleShuffle,
-                            enabled = media.hasActiveSession,
-                            icon = Icons.Rounded.Shuffle,
-                            contentDescription = stringResource(R.string.cd_shuffle),
-                            tint = shuffleTint,
-                            buttonSize = secondaryButtonSize,
-                            iconSize = if (spacious) 24.dp else 22.dp,
-                            popOnClick = true,
-                            testTag = "media_shuffle_button",
-                        )
-                    }
-
-                    AnimatedMediaIconButton(
-                        onClick = onSkipPrevious,
-                        enabled = true,
-                        icon = Icons.Rounded.SkipPrevious,
-                        contentDescription = stringResource(R.string.cd_previous_track),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        buttonSize = secondaryButtonSize,
-                        iconSize = if (spacious) 34.dp else 30.dp,
-                        clickNudgeX = -5f,
-                        testTag = "media_prev_button",
-                    )
-
-                    if (showSkip10) {
-                        val seekEnabled = media.canSeek && media.durationMs > 0L
-                        AnimatedMediaIconButton(
-                            onClick = onRewind10s,
-                            enabled = seekEnabled,
-                            icon = Icons.Rounded.Replay10,
-                            contentDescription = stringResource(R.string.cd_rewind_10s),
-                            tint = if (seekEnabled) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
-                            },
-                            buttonSize = secondaryButtonSize,
-                            iconSize = if (spacious) 28.dp else 24.dp,
-                            clickRotationDeg = -28f,
-                            testTag = "media_rewind_button",
-                        )
-                    }
-
-                    val playInteraction = remember { MutableInteractionSource() }
-                    val isPlayPressed by playInteraction.collectIsPressedAsState()
-                    val playScale by animateFloatAsState(
-                        targetValue = if (isPlayPressed) 0.88f else 1f,
-                        animationSpec = spring(dampingRatio = 0.48f, stiffness = 620f),
-                        label = "play_button_scale",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(playButtonSize)
-                            .graphicsLayer {
-                                scaleX = playScale
-                                scaleY = playScale
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = rightTime,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 11.sp,
+                                        fontFeatureSettings = TabularFigures,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
                             }
-                            .shadow(elevation = if (media.isPlaying) 12.dp else 4.dp, shape = CircleShape, clip = false)
-                            .clip(CircleShape)
-                            .background(autoColors.playButtonContainer)
-                            .clickable(
-                                interactionSource = playInteraction,
-                                indication = ripple(bounded = true),
-                                onClick = onTogglePlayPause,
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(seekSectionHeight),
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            MediaSeekBar(
+                                fraction = displayedFraction,
+                                enabled = media.canSeek && media.durationMs > 0L,
+                                isScrubbing = isScrubbing,
+                                accentColor = ambientAccent,
+                                onScrubStart = { frac ->
+                                    isScrubbing = true
+                                    scrubFraction = frac
+                                },
+                                onScrubMove = { frac ->
+                                    scrubFraction = frac
+                                },
+                                onScrubEnd = { frac ->
+                                    isScrubbing = false
+                                    if (media.durationMs > 0L) {
+                                        onSeekTo((frac * media.durationMs).roundToLong())
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(40.dp)
+                                    .testTag("media_seek_bar"),
                             )
-                            .testTag("media_play_pause_button"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        AnimatedContent(
-                            targetState = media.isPlaying,
-                            transitionSpec = {
-                                (fadeIn(tween(140)) + scaleIn(initialScale = 0.65f, animationSpec = spring(dampingRatio = 0.6f, stiffness = 550f))) togetherWith
-                                    (fadeOut(tween(100)) + scaleOut(targetScale = 0.65f, animationSpec = tween(100)))
-                            },
-                            label = "play_pause_icon_morph",
-                        ) { playing ->
-                            Icon(
-                                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(
-                                    if (playing) R.string.cd_pause else R.string.cd_play,
-                                ),
-                                tint = autoColors.playButtonContent,
-                                modifier = Modifier.size(if (spacious) 38.dp else 32.dp),
-                            )
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .padding(horizontal = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = MediaSessionHelper.formatDuration(displayedPositionMs),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = if (spacious) 13.sp else 11.sp,
+                                        fontFeatureSettings = TabularFigures,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    modifier = Modifier.testTag("media_time_elapsed"),
+                                )
+
+                                Text(
+                                    text = rightTime,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = if (spacious) 13.sp else 11.sp,
+                                        fontFeatureSettings = TabularFigures,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { showRemaining = !showRemaining }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                        .semantics { contentDescription = timeToggleCd }
+                                        .testTag("media_time"),
+                                )
+                            }
                         }
                     }
 
-                    if (showSkip10) {
-                        val seekEnabled = media.canSeek && media.durationMs > 0L
-                        AnimatedMediaIconButton(
-                            onClick = onForward10s,
-                            enabled = seekEnabled,
-                            icon = Icons.Rounded.Forward10,
-                            contentDescription = stringResource(R.string.cd_forward_10s),
-                            tint = if (seekEnabled) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
-                            },
-                            buttonSize = secondaryButtonSize,
-                            iconSize = if (spacious) 28.dp else 24.dp,
-                            clickRotationDeg = 28f,
-                            testTag = "media_forward_button",
-                        )
-                    }
-
-                    AnimatedMediaIconButton(
-                        onClick = onSkipNext,
-                        enabled = true,
-                        icon = Icons.Rounded.SkipNext,
-                        contentDescription = stringResource(R.string.cd_next_track),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        buttonSize = secondaryButtonSize,
-                        iconSize = if (spacious) 34.dp else 30.dp,
-                        clickNudgeX = 5f,
-                        testTag = "media_next_button",
-                    )
-
-                    if (showSecondaryControls) {
-                        val repeatIcon = if (media.repeatMode == RepeatModeState.ONE) {
-                            Icons.Rounded.RepeatOne
+                    // Bottom playback transport bar (fixed height, LTR universally across locales)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(transportRowHeight),
+                        horizontalArrangement = if (showSecondaryControls) {
+                            Arrangement.SpaceBetween
                         } else {
-                            Icons.Rounded.Repeat
+                            Arrangement.SpaceEvenly
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (showSecondaryControls) {
+                            val shuffleTint by animateColorAsState(
+                                targetValue = when {
+                                    !media.hasActiveSession -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
+                                    media.isShuffleEnabled -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                animationSpec = tween(180),
+                                label = "shuffle_tint",
+                            )
+                            AnimatedMediaIconButton(
+                                onClick = onToggleShuffle,
+                                enabled = media.hasActiveSession,
+                                icon = Icons.Rounded.Shuffle,
+                                contentDescription = stringResource(R.string.cd_shuffle),
+                                tint = shuffleTint,
+                                buttonSize = secondaryButtonSize,
+                                iconSize = if (spacious) 24.dp else 21.dp,
+                                popOnClick = true,
+                                testTag = "media_shuffle_button",
+                            )
                         }
-                        val repeatTint by animateColorAsState(
-                            targetValue = when {
-                                !media.hasActiveSession -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
-                                media.repeatMode != RepeatModeState.NONE -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            animationSpec = tween(180),
-                            label = "repeat_tint",
-                        )
+
                         AnimatedMediaIconButton(
-                            onClick = onCycleRepeat,
-                            enabled = media.hasActiveSession,
-                            icon = repeatIcon,
-                            contentDescription = stringResource(R.string.cd_repeat),
-                            tint = repeatTint,
+                            onClick = onSkipPrevious,
+                            enabled = true,
+                            icon = Icons.Rounded.SkipPrevious,
+                            contentDescription = stringResource(R.string.cd_previous_track),
+                            tint = MaterialTheme.colorScheme.onSurface,
                             buttonSize = secondaryButtonSize,
-                            iconSize = if (spacious) 24.dp else 22.dp,
-                            popOnClick = true,
-                            testTag = "media_repeat_button",
+                            iconSize = if (spacious) 34.dp else 28.dp,
+                            clickNudgeX = -5f,
+                            testTag = "media_prev_button",
                         )
+
+                        if (showSkip10) {
+                            val seekEnabled = media.canSeek && media.durationMs > 0L
+                            AnimatedMediaIconButton(
+                                onClick = onRewind10s,
+                                enabled = seekEnabled,
+                                icon = Icons.Rounded.Replay10,
+                                contentDescription = stringResource(R.string.cd_rewind_10s),
+                                tint = if (seekEnabled) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
+                                },
+                                buttonSize = secondaryButtonSize,
+                                iconSize = if (spacious) 28.dp else 23.dp,
+                                clickRotationDeg = -28f,
+                                testTag = "media_rewind_button",
+                            )
+                        }
+
+                        val playInteraction = remember { MutableInteractionSource() }
+                        val isPlayPressed by playInteraction.collectIsPressedAsState()
+                        val playScale by animateFloatAsState(
+                            targetValue = if (isPlayPressed) 0.88f else 1f,
+                            animationSpec = spring(dampingRatio = 0.48f, stiffness = 620f),
+                            label = "play_button_scale",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(playButtonSize)
+                                .graphicsLayer {
+                                    scaleX = playScale
+                                    scaleY = playScale
+                                }
+                                .shadow(elevation = if (media.isPlaying) 12.dp else 4.dp, shape = CircleShape, clip = false)
+                                .clip(CircleShape)
+                                .background(autoColors.playButtonContainer)
+                                .clickable(
+                                    interactionSource = playInteraction,
+                                    indication = ripple(bounded = true),
+                                    onClick = onTogglePlayPause,
+                                )
+                                .testTag("media_play_pause_button"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AnimatedContent(
+                                targetState = media.isPlaying,
+                                transitionSpec = {
+                                    (fadeIn(tween(140)) + scaleIn(initialScale = 0.65f, animationSpec = spring(dampingRatio = 0.6f, stiffness = 550f))) togetherWith
+                                        (fadeOut(tween(100)) + scaleOut(targetScale = 0.65f, animationSpec = tween(100)))
+                                },
+                                label = "play_pause_icon_morph",
+                            ) { playing ->
+                                Icon(
+                                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = stringResource(
+                                        if (playing) R.string.cd_pause else R.string.cd_play,
+                                    ),
+                                    tint = autoColors.playButtonContent,
+                                    modifier = Modifier.size(
+                                        when {
+                                            spacious -> 38.dp
+                                            ultraCompact -> 28.dp
+                                            else -> 32.dp
+                                        },
+                                    ),
+                                )
+                            }
+                        }
+
+                        if (showSkip10) {
+                            val seekEnabled = media.canSeek && media.durationMs > 0L
+                            AnimatedMediaIconButton(
+                                onClick = onForward10s,
+                                enabled = seekEnabled,
+                                icon = Icons.Rounded.Forward10,
+                                contentDescription = stringResource(R.string.cd_forward_10s),
+                                tint = if (seekEnabled) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
+                                },
+                                buttonSize = secondaryButtonSize,
+                                iconSize = if (spacious) 28.dp else 23.dp,
+                                clickRotationDeg = 28f,
+                                testTag = "media_forward_button",
+                            )
+                        }
+
+                        AnimatedMediaIconButton(
+                            onClick = onSkipNext,
+                            enabled = true,
+                            icon = Icons.Rounded.SkipNext,
+                            contentDescription = stringResource(R.string.cd_next_track),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            buttonSize = secondaryButtonSize,
+                            iconSize = if (spacious) 34.dp else 28.dp,
+                            clickNudgeX = 5f,
+                            testTag = "media_next_button",
+                        )
+
+                        if (showSecondaryControls) {
+                            val repeatIcon = if (media.repeatMode == RepeatModeState.ONE) {
+                                Icons.Rounded.RepeatOne
+                            } else {
+                                Icons.Rounded.Repeat
+                            }
+                            val repeatTint by animateColorAsState(
+                                targetValue = when {
+                                    !media.hasActiveSession -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
+                                    media.repeatMode != RepeatModeState.NONE -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                animationSpec = tween(180),
+                                label = "repeat_tint",
+                            )
+                            AnimatedMediaIconButton(
+                                onClick = onCycleRepeat,
+                                enabled = media.hasActiveSession,
+                                icon = repeatIcon,
+                                contentDescription = stringResource(R.string.cd_repeat),
+                                tint = repeatTint,
+                                buttonSize = secondaryButtonSize,
+                                iconSize = if (spacious) 24.dp else 21.dp,
+                                popOnClick = true,
+                                testTag = "media_repeat_button",
+                            )
+                        }
                     }
                 }
             }
@@ -675,6 +827,7 @@ private fun PlaylistButton(
     queueCount: Int,
     selected: Boolean,
     compact: Boolean,
+    iconOnly: Boolean,
     onClick: () -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
@@ -716,11 +869,18 @@ private fun PlaylistButton(
                 indication = ripple(bounded = true),
                 onClick = onClick,
             )
-            .padding(horizontal = if (compact) 11.dp else 14.dp, vertical = if (compact) 7.dp else 9.dp)
+            .padding(
+                horizontal = when {
+                    iconOnly -> 10.dp
+                    compact -> 11.dp
+                    else -> 14.dp
+                },
+                vertical = if (compact) 7.dp else 9.dp,
+            )
             .semantics(mergeDescendants = true) { contentDescription = cd }
             .testTag("media_playlist_button"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (iconOnly && queueCount <= 0) 0.dp else 6.dp),
     ) {
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
@@ -728,19 +888,32 @@ private fun PlaylistButton(
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(if (compact) 18.dp else 20.dp),
         )
-        Text(
-            text = if (queueCount > 0) {
-                "${stringResource(R.string.media_playlist_button)} ($queueCount)"
-            } else {
-                stringResource(R.string.media_playlist_button)
-            },
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.SemiBold,
-                fontSize = if (compact) 12.sp else 13.sp,
-            ),
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-        )
+        if (!iconOnly) {
+            Text(
+                text = if (queueCount > 0) {
+                    "${stringResource(R.string.media_playlist_button)} ($queueCount)"
+                } else {
+                    stringResource(R.string.media_playlist_button)
+                },
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = if (compact) 12.sp else 13.sp,
+                ),
+                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+        } else if (queueCount > 0) {
+            Text(
+                text = queueCount.toString(),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    fontFeatureSettings = TabularFigures,
+                ),
+                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+        }
     }
 }
 
