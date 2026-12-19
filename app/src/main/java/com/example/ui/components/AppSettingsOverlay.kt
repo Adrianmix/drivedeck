@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SettingsApplications
 import androidx.compose.material.icons.rounded.Speed
@@ -105,6 +106,11 @@ internal enum class SettingsCategory(
         descRes = R.string.app_settings_cat_system_desc,
         icon = Icons.Rounded.SettingsApplications,
     ),
+    ABOUT(
+        titleRes = R.string.app_settings_cat_about,
+        descRes = R.string.app_settings_cat_about_desc,
+        icon = Icons.Rounded.Info,
+    ),
 }
 
 @Composable
@@ -129,6 +135,8 @@ fun AppSettingsOverlay(
     onManageQuickApps: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
     onOpenDefaultLauncherSettings: () -> Unit,
+    onContactSupport: () -> Unit,
+    onCopySupportEmail: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -301,14 +309,19 @@ fun AppSettingsOverlay(
                             )
 
                             SettingsCategory.SYSTEM -> SystemSettingsSection(
-                                dashboardTheme = dashboardTheme,
-                                speedUnit = speedUnit,
-                                hasNotificationAccess = hasNotificationAccess,
                                 selectedNavigationApp = selectedNavigationApp,
                                 quickAppsCount = quickAppsCount,
                                 onChangeNavigationApp = onChangeNavigationApp,
                                 onManageQuickApps = onManageQuickApps,
                                 onOpenDefaultLauncherSettings = onOpenDefaultLauncherSettings,
+                            )
+
+                            SettingsCategory.ABOUT -> AboutSettingsSection(
+                                dashboardTheme = dashboardTheme,
+                                speedUnit = speedUnit,
+                                hasNotificationAccess = hasNotificationAccess,
+                                onContactSupport = onContactSupport,
+                                onCopySupportEmail = onCopySupportEmail,
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))
@@ -360,8 +373,8 @@ private fun SettingsConsoleHeader(
                         .clip(RoundedCornerShape(50))
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = if (autoColors.isDark) 0.70f else 0.88f))
                         .border(1.dp, autoColors.cardBorder, RoundedCornerShape(50))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SettingsCategory.entries.forEach { category ->
@@ -550,20 +563,20 @@ private fun HeaderCategoryTab(
                 indication = ripple(bounded = true),
                 onClick = onClick,
             )
-            .padding(horizontal = 14.dp)
+            .padding(horizontal = if (standalone) 13.dp else 11.dp)
             .testTag("settings_tab_${category.name.lowercase()}"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Icon(
             imageVector = category.icon,
             contentDescription = null,
             tint = contentColor,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(16.dp),
         )
         Text(
             text = stringResource(category.titleRes),
-            style = MaterialTheme.typography.labelLarge.copy(
+            style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             ),
             color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,

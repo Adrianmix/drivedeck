@@ -148,12 +148,22 @@ jobs:
           fi
           "$GRADLE_CMD" :app:assembleRelease --stacktrace
 
+      - name: Version APK filename for artifact
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n1)"
+          SRC_APK="app/build/outputs/apk/${BUILD_TYPE}/app-${BUILD_TYPE}.apk"
+          DST_APK="app/build/outputs/apk/${BUILD_TYPE}/DriveDeck-v${VERSION_NAME}-${BUILD_TYPE}.apk"
+          cp "$SRC_APK" "$DST_APK"
+          echo "VERSIONED_APK=$DST_APK" >> "$GITHUB_ENV"
+
       - name: Upload APK artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v6
         with:
           name: DriveDeck-${{ env.BUILD_TYPE }}
-          path: app/build/outputs/apk/${{ env.BUILD_TYPE }}/*.apk
+          path: ${{ env.VERSIONED_APK }}
           if-no-files-found: error
           retention-days: 14
 

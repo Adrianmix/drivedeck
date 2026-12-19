@@ -1,0 +1,434 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
+import com.example.R
+import com.example.data.DashboardTheme
+import com.example.data.SpeedUnit
+import com.example.ui.theme.DisplayFontFamily
+import com.example.ui.theme.DriveDeckTheme
+import com.example.ui.theme.TabularFigures
+
+private enum class ChangelogTagType(val labelRes: Int) {
+    ADDED(R.string.app_settings_changelog_v1_1_tag_added),
+    CHANGED(R.string.app_settings_changelog_v1_1_tag_changed),
+    FIXED(R.string.app_settings_changelog_v1_1_tag_fixed),
+}
+
+private data class ChangelogBullet(
+    val tag: ChangelogTagType,
+    val textRes: Int,
+)
+
+private data class ChangelogRelease(
+    val version: String,
+    val buildNumber: Int,
+    val dateRes: Int,
+    val isLatest: Boolean,
+    val bullets: List<ChangelogBullet>,
+)
+
+private val DRIVE_DECK_CHANGELOG = listOf(
+    ChangelogRelease(
+        version = "1.1",
+        buildNumber = 2,
+        dateRes = R.string.app_settings_changelog_v1_1_date,
+        isLatest = true,
+        bullets = listOf(
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v1_1_item_1),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v1_1_item_2),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v1_1_item_3),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v1_1_item_4),
+            ChangelogBullet(ChangelogTagType.CHANGED, R.string.app_settings_changelog_v1_1_item_5),
+            ChangelogBullet(ChangelogTagType.FIXED, R.string.app_settings_changelog_v1_1_item_6),
+        ),
+    ),
+    ChangelogRelease(
+        version = "1.0",
+        buildNumber = 1,
+        dateRes = R.string.app_settings_changelog_v1_0_date,
+        isLatest = false,
+        bullets = listOf(
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v1_0_item_1),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v1_0_item_2),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v1_0_item_3),
+        ),
+    ),
+)
+
+@Composable
+internal fun AboutSettingsSection(
+    dashboardTheme: DashboardTheme,
+    speedUnit: SpeedUnit,
+    hasNotificationAccess: Boolean,
+    onContactSupport: () -> Unit,
+    onCopySupportEmail: () -> Unit,
+) {
+    val autoColors = DriveDeckTheme.colors
+    val primaryGlow = MaterialTheme.colorScheme.primary
+    val supportEmail = stringResource(R.string.support_email)
+    val heroShape = RoundedCornerShape(autoColors.cardSmallCornerRadius.coerceIn(14.dp, 22.dp))
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Brief App Overview & Status Hero Card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(heroShape)
+                .background(
+                    MaterialTheme.colorScheme.surfaceVariant.copy(
+                        alpha = if (autoColors.isDark) 0.36f else 0.48f,
+                    ),
+                )
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                primaryGlow.copy(alpha = if (autoColors.isDark) 0.16f else 0.09f),
+                                Color.Transparent,
+                            ),
+                            center = Offset(size.width * 0.10f, size.height * 0.18f),
+                            radius = size.maxDimension * 0.55f,
+                        ),
+                        center = Offset(size.width * 0.10f, size.height * 0.18f),
+                        radius = size.maxDimension * 0.55f,
+                    )
+                }
+                .border(1.dp, autoColors.cardBorder, heroShape)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                                    MaterialTheme.colorScheme.primaryContainer,
+                                ),
+                            ),
+                        )
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
+                            RoundedCornerShape(14.dp),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DirectionsCar,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.app_settings_about_label),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = DisplayFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(R.string.app_settings_about_sub),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Text(
+                    text = stringResource(
+                        R.string.app_settings_about_version_full,
+                        BuildConfig.VERSION_NAME,
+                        BuildConfig.VERSION_CODE,
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = TabularFigures,
+                    ),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f))
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                            RoundedCornerShape(9.dp),
+                        )
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+
+            Text(
+                text = stringResource(R.string.app_settings_about_overview),
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DiagnosticPill(
+                    label = stringResource(R.string.app_settings_diag_theme),
+                    value = dashboardThemeLabel(dashboardTheme),
+                    accent = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                DiagnosticPill(
+                    label = stringResource(R.string.app_settings_diag_units),
+                    value = stringResource(
+                        if (speedUnit == SpeedUnit.KMH) R.string.unit_kmh else R.string.unit_mph,
+                    ),
+                    accent = autoColors.gaugeGlow,
+                    modifier = Modifier.weight(1f),
+                )
+                DiagnosticPill(
+                    label = stringResource(R.string.app_settings_diag_sync),
+                    value = stringResource(
+                        if (hasNotificationAccess) R.string.app_settings_diag_active
+                        else R.string.app_settings_diag_off,
+                    ),
+                    accent = if (hasNotificationAccess) autoColors.statusSuccess else autoColors.statusWarning,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        // Support Contact Card
+        SettingsGroupCard(title = stringResource(R.string.app_settings_support_section)) {
+            SettingsRowItem(
+                icon = Icons.Rounded.Email,
+                title = stringResource(R.string.app_settings_support_label),
+                subtitle = supportEmail,
+                onClick = onContactSupport,
+                testTag = "settings_support_email_button",
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    IconButton(
+                        onClick = onCopySupportEmail,
+                        modifier = Modifier.testTag("settings_copy_support_email_button"),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(1.dp, autoColors.cardBorder, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = stringResource(R.string.cd_copy_support_email),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    ActionPillLabel(label = stringResource(R.string.app_settings_support_action_email))
+                }
+            }
+        }
+
+        // In-App Changelog Card
+        SettingsGroupCard(title = stringResource(R.string.app_settings_changelog_section)) {
+            DRIVE_DECK_CHANGELOG.forEachIndexed { index, release ->
+                if (index > 0) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 1.dp,
+                        color = autoColors.cardBorder,
+                    )
+                }
+                ChangelogReleaseBlock(release = release)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChangelogReleaseBlock(release: ChangelogRelease) {
+    val autoColors = DriveDeckTheme.colors
+    val versionBg = if (release.isLatest) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val versionFg = if (release.isLatest) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag("changelog_release_v${release.version}"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(versionBg)
+                    .then(
+                        if (release.isLatest) {
+                            Modifier
+                        } else {
+                            Modifier.border(1.dp, autoColors.cardBorder, RoundedCornerShape(8.dp))
+                        },
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.app_settings_version, release.version),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = TabularFigures,
+                    ),
+                    color = versionFg,
+                )
+            }
+
+            if (release.isLatest) {
+                Text(
+                    text = stringResource(R.string.app_settings_changelog_latest),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 10.sp,
+                    ),
+                    color = autoColors.statusSuccess,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(autoColors.statusSuccess.copy(alpha = 0.14f))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                )
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            Icon(
+                imageVector = Icons.Rounded.History,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = stringResource(
+                    R.string.app_settings_changelog_release_meta,
+                    stringResource(release.dateRes),
+                    release.buildNumber,
+                ),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = DisplayFontFamily,
+                    fontFeatureSettings = TabularFigures,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            release.bullets.forEach { bullet ->
+                val tagColor = when (bullet.tag) {
+                    ChangelogTagType.ADDED -> autoColors.statusSuccess
+                    ChangelogTagType.CHANGED -> MaterialTheme.colorScheme.primary
+                    ChangelogTagType.FIXED -> autoColors.statusWarning
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 1.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(tagColor.copy(alpha = if (autoColors.isDark) 0.18f else 0.13f))
+                            .border(1.dp, tagColor.copy(alpha = 0.30f), RoundedCornerShape(5.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(bullet.tag.labelRes),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = tagColor,
+                            maxLines = 1,
+                        )
+                    }
+                    Text(
+                        text = stringResource(bullet.textRes),
+                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+        if (release.isLatest) {
+            Spacer(modifier = Modifier.height(2.dp))
+        }
+    }
+}

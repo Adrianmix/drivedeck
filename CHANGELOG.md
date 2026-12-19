@@ -4,6 +4,33 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [1.1] (versionCode 2) — 2026-12-19
+
+Major cockpit theme, App Settings, and navigation update.
+
+### Added
+- **Dedicated About Tab** next to **System** in **App Settings** featuring a brief app overview, full version/build badge (`Version 1.1 (Build 2)`), system diagnostics pills (**Cockpit**, **Units**, **Sync**), a copyable support email (`m.pouhassani@gmail.com` via `support_email` in `strings.xml`) with one-tap **Email** action (falls back to copying if no email app is installed), and an **in-app Changelog** timeline.
+- **4 New Cockpit Themes & Layouts** alongside **Classic** *(Cyan · Left Rail)*: **Sport GT** *(Crimson · Dial Left)*, **Riviera EV** *(Mint · Right Rail)*, **Amber Deck** *(Gold · Bottom Dock)*, and **Nordic** *(Indigo · Wide Strip)* — all supporting `Auto` / `Light` / `Dark` brightness modes with distinct palettes, card geometry, and popover anchoring.
+- **Horizontal Bottom Dock (`NavigationDockBar`)** for the **Amber Deck** layout and mirrored right-rail popover placement for **Riviera EV**.
+- **Dedicated Themes Tab** in App Settings with a live hero cockpit preview, inline `Auto` / `Light` / `Dark` brightness switches, and an adaptive 5-theme gallery with miniature layout previews.
+- **Swipeable Live Navigation Notifications** in the Quick Apps card using a `HorizontalPager`, allowing left/right swiping between pinned Quick Apps and active navigation notifications (Google Maps, Waze, Neshan, and compatible apps) with `NotificationListenerService` rebind fallback, `RemoteViews` text extraction fallback, and accented app icon badges.
+- **Persian / Arabic Street Name Support:** Bundled the **Vazirmatn** font and automatic RTL content direction for street names displayed under the speedometer.
+- **Media Control Animations:** Added tactile spring press/click animations to the hero media player transport buttons.
+
+### Changed & Optimized
+- **Redesigned App Settings Console:** Upgraded from a cramped side-navigation layout to a full-width, top-tab floating automotive console (**Display**, **Themes**, **Driving**, **Media**, **System**, **About**) with tuned pill spacing so every tab stays easy to reach on wide, short head-unit displays.
+  - **Display:** Brightness mode cards, active theme spotlight (*Browse 5 Themes*), fullscreen live frame preview toggle, and sidebar button order.
+  - **Driving:** Side-by-side unit and speed limit controls, 3-zone visual alert bar (*Normal*, *Caution*, *Over limit*), and quick preset tiles.
+  - **Media:** 5-across visualizer style gallery and live media/navigation sync status banner.
+- **Settings Gear Popover:** Upgraded with icon badges and descriptive subtitles for *System Settings* and *App Settings*.
+- **Visualizer Labels:** Aligned display labels with the in-app style gallery (`Ambient Glow`, `Pulse Rings`).
+- **Version Bump:** Updated `versionName` to `1.1` and `versionCode` to `2`.
+
+### Fixed
+- **Speedometer Street Name Layout:** Resolved cropping, squeezing, and descender clipping on smaller landscape screens.
+- **Navigation Notification Visibility on Home:** Fixed empty-field notification parsing via `RemoteViews` fallback, listener rebinding (`requestRebind`), and swipe gesture / page indicator layout in the Quick Apps container.
+- **Preview & Emulator Updates Not Applying:** Restored the default Gradle APK output filenames (`app-debug.apk` / `app-release.apk`) so the preview emulator installs new builds properly, while GitHub Actions continues packaging versioned artifacts (`DriveDeck-v1.1-debug.apk` / `DriveDeck-v1.1-release.apk`).
+
 ## [1.0] (versionCode 1) — 2026-12-18
 
 Initial car head-unit release.

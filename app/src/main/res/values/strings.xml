@@ -67,6 +67,8 @@
     <string name="app_settings_cat_media_desc">Audio visualizer style and player/navigation sync</string>
     <string name="app_settings_cat_system">System</string>
     <string name="app_settings_cat_system_desc">Default apps, quick shelf, and home launcher</string>
+    <string name="app_settings_cat_about">About</string>
+    <string name="app_settings_cat_about_desc">App overview, support contact, and release changelog</string>
     <string name="app_settings_section_layout">Screen &amp; Layout</string>
     <string name="app_settings_section_theme_desc">Follow system schedule or lock day/night</string>
     <string name="app_settings_theme_auto_sub">System</string>
@@ -109,6 +111,35 @@
     <string name="app_settings_status_setup">Setup Needed</string>
     <string name="app_settings_about_label">DriveDeck Launcher</string>
     <string name="app_settings_about_sub">Automotive multimedia dashboard</string>
+    <string name="app_settings_about_overview">DriveDeck is a lightweight car head-unit launcher built for landscape screens — combining live media controls, an audio-reactive visualizer, GPS speedometer &amp; trip computer, 5 cockpit layouts, local weather, and swipeable navigation notifications with no API keys required.</string>
+    <string name="app_settings_about_section">About &amp; Support</string>
+    <string name="app_settings_support_section">Support</string>
+    <string name="app_settings_changelog_section">Changelog</string>
+    <string name="app_settings_changelog_latest">Latest</string>
+    <string name="app_settings_changelog_release_meta">%1$s · Build %2$d</string>
+    <string name="app_settings_changelog_v1_1_date">2026-12-19</string>
+    <string name="app_settings_changelog_v1_1_tag_added">Added</string>
+    <string name="app_settings_changelog_v1_1_tag_changed">Changed</string>
+    <string name="app_settings_changelog_v1_1_tag_fixed">Fixed</string>
+    <string name="app_settings_changelog_v1_1_item_1">Added dedicated About tab with app overview, support contact, and in-app changelog</string>
+    <string name="app_settings_changelog_v1_1_item_2">Added 4 new cockpit themes: Sport GT, Riviera EV (right rail), Amber Deck (bottom dock), and Nordic</string>
+    <string name="app_settings_changelog_v1_1_item_3">Added swipeable live navigation notifications (Maps, Waze, Neshan) in the Quick Apps card</string>
+    <string name="app_settings_changelog_v1_1_item_4">Added Vazirmatn RTL font support for Persian/Arabic street names and media button spring animations</string>
+    <string name="app_settings_changelog_v1_1_item_5">Redesigned App Settings into a full-width top-tab automotive console and upgraded the Settings popover</string>
+    <string name="app_settings_changelog_v1_1_item_6">Fixed speedometer street name cropping, navigation notification parsing, and preview APK naming</string>
+    <string name="app_settings_changelog_v1_0_date">2026-12-18</string>
+    <string name="app_settings_changelog_v1_0_item_1">Initial car head-unit launcher with hero Now Playing console and 5 visualizer styles</string>
+    <string name="app_settings_changelog_v1_0_item_2">GPS speedometer, trip computer, speed limit ring glow, and Open-Meteo weather top bar</string>
+    <string name="app_settings_changelog_v1_0_item_3">Customizable navigation rail with drag-to-reorder, playlist overlay, and Quick Apps shelf</string>
+    <string name="app_settings_about_version_full">Version %1$s (Build %2$d)</string>
+    <string name="app_settings_support_label">Support Email</string>
+    <string name="support_email">m.pouhassani@gmail.com</string>
+    <string name="app_settings_support_subject">DriveDeck v%1$s Support</string>
+    <string name="app_settings_support_action_email">Email</string>
+    <string name="app_settings_support_copied">Support email copied</string>
+    <string name="cd_copy_support_email">Copy support email</string>
+    <string name="cd_email_support">Send email to support</string>
+    <string name="error_no_email_app">No email app found — address copied instead</string>
     <string name="cd_close_app_settings">Close app settings</string>
 
     <!-- Sidebar Button Order Overlay -->

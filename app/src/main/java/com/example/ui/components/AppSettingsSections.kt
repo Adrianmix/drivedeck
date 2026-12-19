@@ -68,7 +68,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.BuildConfig
 import com.example.R
 import com.example.apps.InstalledApp
 import com.example.data.DashboardTheme
@@ -665,115 +664,65 @@ internal fun MediaSettingsSection(
 
 @Composable
 internal fun SystemSettingsSection(
-    dashboardTheme: DashboardTheme,
-    speedUnit: SpeedUnit,
-    hasNotificationAccess: Boolean,
     selectedNavigationApp: InstalledApp?,
     quickAppsCount: Int,
     onChangeNavigationApp: () -> Unit,
     onManageQuickApps: () -> Unit,
     onOpenDefaultLauncherSettings: () -> Unit,
 ) {
-    val autoColors = DriveDeckTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SettingsGroupCard {
-            SettingsRowItem(
-                icon = Icons.Rounded.Navigation,
-                leadingAppIcon = selectedNavigationApp,
-                title = stringResource(R.string.app_settings_navigation),
-                subtitle = selectedNavigationApp?.label
-                    ?: stringResource(R.string.app_settings_navigation_none),
-                onClick = onChangeNavigationApp,
-                testTag = "settings_change_nav_app_button",
-            ) {
-                ActionPillLabel(label = stringResource(R.string.app_settings_action_change))
-            }
-
-            SettingsHairlineDivider()
-
-            SettingsRowItem(
-                icon = Icons.Rounded.Apps,
-                title = stringResource(R.string.app_settings_quick_apps),
-                subtitle = stringResource(R.string.app_settings_quick_apps_count, quickAppsCount),
-                onClick = onManageQuickApps,
-                testTag = "settings_manage_quick_apps_button",
-            ) {
-                ActionPillLabel(label = stringResource(R.string.app_settings_action_manage))
-            }
-
-            SettingsHairlineDivider()
-
-            SettingsRowItem(
-                icon = Icons.Rounded.Home,
-                title = stringResource(R.string.app_settings_default_launcher),
-                subtitle = stringResource(R.string.app_settings_default_launcher_body),
-                onClick = onOpenDefaultLauncherSettings,
-                testTag = "settings_default_launcher_button",
-            ) {
-                ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
-            }
+    SettingsGroupCard {
+        SettingsRowItem(
+            icon = Icons.Rounded.Navigation,
+            leadingAppIcon = selectedNavigationApp,
+            title = stringResource(R.string.app_settings_navigation),
+            subtitle = selectedNavigationApp?.label
+                ?: stringResource(R.string.app_settings_navigation_none),
+            onClick = onChangeNavigationApp,
+            testTag = "settings_change_nav_app_button",
+        ) {
+            ActionPillLabel(label = stringResource(R.string.app_settings_action_change))
         }
 
-        // System Diagnostics Summary Strip
-        val aboutShape = RoundedCornerShape(18.dp)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(aboutShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (autoColors.isDark) 0.28f else 0.40f))
-                .border(1.dp, autoColors.cardBorder, aboutShape)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        SettingsHairlineDivider()
+
+        SettingsRowItem(
+            icon = Icons.Rounded.Apps,
+            title = stringResource(R.string.app_settings_quick_apps),
+            subtitle = stringResource(R.string.app_settings_quick_apps_count, quickAppsCount),
+            onClick = onManageQuickApps,
+            testTag = "settings_manage_quick_apps_button",
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.app_settings_about_label),
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = DisplayFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = "${stringResource(R.string.app_settings_about_sub)} · ${stringResource(R.string.app_settings_version, BuildConfig.VERSION_NAME)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularFigures),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            DiagnosticPill(
-                label = stringResource(R.string.app_settings_diag_theme),
-                value = dashboardThemeLabel(dashboardTheme),
-                accent = MaterialTheme.colorScheme.primary,
-            )
-            DiagnosticPill(
-                label = stringResource(R.string.app_settings_diag_units),
-                value = stringResource(if (speedUnit == SpeedUnit.KMH) R.string.unit_kmh else R.string.unit_mph),
-                accent = autoColors.gaugeGlow,
-            )
-            DiagnosticPill(
-                label = stringResource(R.string.app_settings_diag_sync),
-                value = stringResource(
-                    if (hasNotificationAccess) R.string.app_settings_diag_active
-                    else R.string.app_settings_diag_off,
-                ),
-                accent = if (hasNotificationAccess) autoColors.statusSuccess else autoColors.statusWarning,
-            )
+            ActionPillLabel(label = stringResource(R.string.app_settings_action_manage))
+        }
+
+        SettingsHairlineDivider()
+
+        SettingsRowItem(
+            icon = Icons.Rounded.Home,
+            title = stringResource(R.string.app_settings_default_launcher),
+            subtitle = stringResource(R.string.app_settings_default_launcher_body),
+            onClick = onOpenDefaultLauncherSettings,
+            testTag = "settings_default_launcher_button",
+        ) {
+            ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
         }
     }
 }
 
 @Composable
-private fun DiagnosticPill(label: String, value: String, accent: Color) {
+internal fun DiagnosticPill(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
     val autoColors = DriveDeckTheme.colors
     Column(
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, autoColors.cardBorder, RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -787,6 +736,7 @@ private fun DiagnosticPill(label: String, value: String, accent: Color) {
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
             color = accent,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -852,7 +802,7 @@ private fun SettingsHairlineDivider() {
 }
 
 @Composable
-private fun SettingsRowItem(
+internal fun SettingsRowItem(
     icon: ImageVector,
     title: String,
     subtitle: String?,
@@ -937,7 +887,7 @@ private fun SettingsRowItem(
 }
 
 @Composable
-private fun ActionPillLabel(label: String) {
+internal fun ActionPillLabel(label: String) {
     val autoColors = DriveDeckTheme.colors
     Row(
         modifier = Modifier

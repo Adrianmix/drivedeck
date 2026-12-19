@@ -1,8 +1,11 @@
 package com.example
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -231,6 +234,22 @@ class MainActivity : ComponentActivity() {
                     onCloseRailOrder = launcherViewModel::closeRailOrderOverlay,
                     onMoveRailButton = launcherViewModel::moveRailButton,
                     onResetRailOrder = launcherViewModel::resetRailButtonOrder,
+                    onContactSupport = {
+                        val email = getString(R.string.support_email)
+                        val subject = getString(R.string.app_settings_support_subject, BuildConfig.VERSION_NAME)
+                        val mailIntent = Intent(Intent.ACTION_SENDTO).apply {
+                            data = Uri.parse("mailto:$email")
+                            putExtra(Intent.EXTRA_SUBJECT, subject)
+                        }
+                        if (!launchExternalIntent(mailIntent)) {
+                            copySupportEmail(email)
+                            showMessage(getString(R.string.error_no_email_app))
+                        }
+                    },
+                    onCopySupportEmail = {
+                        copySupportEmail(getString(R.string.support_email))
+                        showMessage(getString(R.string.app_settings_support_copied))
+                    },
                 )
             }
         }
@@ -316,4 +335,9 @@ class MainActivity : ComponentActivity() {
         startActivity(intent)
         true
     }.getOrDefault(false)
+
+    private fun copySupportEmail(email: String) {
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        clipboard?.setPrimaryClip(ClipData.newPlainText("Support Email", email))
+    }
 }

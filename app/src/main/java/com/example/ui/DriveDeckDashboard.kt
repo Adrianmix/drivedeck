@@ -129,6 +129,8 @@ fun DriveDeckDashboard(
     onCloseRailOrder: () -> Unit,
     onMoveRailButton: (RailButtonId, Int) -> Unit,
     onResetRailOrder: () -> Unit,
+    onContactSupport: () -> Unit,
+    onCopySupportEmail: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var isVolumeOpen by remember { mutableStateOf(false) }
@@ -654,6 +656,8 @@ fun DriveDeckDashboard(
                             onManageQuickApps = onOpenQuickAppsPicker,
                             onOpenNotificationAccess = onOpenNotificationAccess,
                             onOpenDefaultLauncherSettings = onOpenDefaultLauncherSettings,
+                            onContactSupport = onContactSupport,
+                            onCopySupportEmail = onCopySupportEmail,
                             onDismiss = onCloseAppSettings,
                         )
                     }

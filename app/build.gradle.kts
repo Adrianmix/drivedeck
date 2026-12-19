@@ -16,14 +16,10 @@ android {
     applicationId = "com.aistudio.drivedeck.vrmkpx"
     minSdk = 26
     targetSdk = 34
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 2
+    versionName = "1.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-  }
-
-  base {
-    archivesName.set("DriveDeck-v${defaultConfig.versionName}")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
