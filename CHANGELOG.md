@@ -12,7 +12,7 @@ Continuous idle visualizer flow and consistent APK update signing.
 - **Always-Flowing Idle/Paused Visualizer:** Kept the album-art visualizer animation clock running continuously across all 5 styles so waves, bars, halos, and rings flow smoothly even when nothing is playing or playback is paused (stepping up energy slightly during active playback).
 
 ### Fixed
-- **APK Updates Requiring Uninstall (GitHub Workflows):** Updated `.github/workflows/release-apk.yml` to restore the repository's committed `debug.keystore.base64` instead of generating a new random signing key on every run (and removed obsolete Neshan API key checks, upgraded to Java 21, and added versioned APK filenames). Also updated `.github/workflows/android-build.yml` to fail fast if `debug.keystore.base64` is missing so CI builds can never silently mint an incompatible key. *(If you previously installed an APK signed with a random key from the old workflow, uninstall once to switch to the shared key; all future updates will install cleanly in place.)*
+- **APK Updates Requiring Uninstall (GitHub Workflows):** Updated both `.github/workflows/android-build.yml` and `.github/workflows/release-apk.yml` to resolve the debug signing key consistently in priority order: `DEBUG_KEYSTORE_BASE64` repository secret → committed `debug.keystore.base64` file → cached Actions keystore (`~/.drivedeck-keystore/debug.keystore`, generated once if missing). Also upgraded `release-apk.yml` to Java 21, removed obsolete Neshan API key checks, and added versioned APK filenames. *(If you previously installed an APK signed with a random key from the old workflow, uninstall once to switch to the shared key; all future updates will install cleanly in place.)*
 
 ## [2.5] (versionCode 10) — 2026-12-19
 

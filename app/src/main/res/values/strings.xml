@@ -121,7 +121,7 @@
     <string name="app_settings_changelog_release_meta">%1$s · Build %2$d</string>
     <string name="app_settings_changelog_v2_6_date">2026-12-19</string>
     <string name="app_settings_changelog_v2_6_item_1">Kept the album-art visualizer continuously flowing smoothly in idle and paused modes across all 5 styles</string>
-    <string name="app_settings_changelog_v2_6_item_2">Fixed APK update conflicts by reusing the repository\'s consistent debug signing key (debug.keystore.base64) in the tag/release GitHub workflow and upgrading it to Java 21 without obsolete API key checks</string>
+    <string name="app_settings_changelog_v2_6_item_2">Fixed APK update conflicts in both GitHub workflows using DEBUG_KEYSTORE_BASE64 secret, repo keystore, or cached CI keystore fallback</string>
     <string name="app_settings_changelog_v2_5_date">2026-12-19</string>
     <string name="app_settings_changelog_v2_5_item_1">Re-hides the system status bar automatically after closing the keyboard in fullscreen mode</string>
     <string name="app_settings_changelog_v2_5_item_2">Added a selectable Default Equalizer (EQ) app picker (with DSP detection and a System EQ shortcut) for the player EQ button</string>

@@ -68,7 +68,7 @@ This repository includes `.github/workflows/android-build.yml`, which installs A
 - You can also run a build anytime under **Actions → Build Android APK → Run workflow**, choose `debug` or `release`, and click **Run workflow**.
 - When the run finishes, scroll to **Artifacts** at the bottom of the workflow summary, download **`DriveDeck-debug`** (or **`DriveDeck-release`**), and extract `DriveDeck-v2.6-debug.apk` (or `DriveDeck-v2.6-release.apk`).
 
-Both `.github/workflows/android-build.yml` and `.github/workflows/release-apk.yml` reuse the repository's `debug.keystore.base64` (the same signing key as AI Studio), so updates install cleanly in place without uninstalling. *(If you previously installed an APK built by the old `release-apk.yml` before v2.6, uninstall that one copy first to move onto the shared key.)*
+Both `.github/workflows/android-build.yml` and `.github/workflows/release-apk.yml` resolve the debug signing key in priority order: **`DEBUG_KEYSTORE_BASE64` repository secret → committed `debug.keystore.base64` → cached CI keystore (`drivedeck-debug-keystore-v1`)**. That prevents build failures if `debug.keystore.base64` isn't synced to GitHub while keeping updates installable in place. For permanent signing that survives cache expiration, add the contents of `debug.keystore.base64` as a repository secret named **`DEBUG_KEYSTORE_BASE64`**. *(If you previously installed an APK signed with a different key, uninstall that one copy first to move onto the shared key.)*
 
 ### Optional: Signed Release APK
 
