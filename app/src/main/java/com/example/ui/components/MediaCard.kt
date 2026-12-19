@@ -20,6 +20,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -383,15 +385,40 @@ fun MediaCard(
                             .padding(top = if (!inlinePlaylist && spacious) 4.dp else 0.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val artClickInteraction = remember { MutableInteractionSource() }
                         val artCd = if (media.hasActiveSession && media.sourceAppName.isNotBlank()) {
                             stringResource(R.string.cd_open_player, media.sourceAppName)
                         } else {
                             stringResource(R.string.cd_album_art)
                         }
+                        val latestTogglePlay by rememberUpdatedState(onTogglePlayPause)
+                        val latestSkipNext by rememberUpdatedState(onSkipNext)
+                        val latestSkipPrev by rememberUpdatedState(onSkipPrevious)
+                        val latestOpenPlayer by rememberUpdatedState(onOpenActivePlayer)
+                        val canOpenPlayer = media.hasActiveSession && media.sourcePackage.isNotBlank()
+                        var artDragAccumulator by remember { mutableFloatStateOf(0f) }
                         val artFrameSize = (artSizeAdjusted * haloFactor).coerceAtMost(remainingHeroHeight)
                         Box(
-                            modifier = Modifier.size(width = artFrameSize, height = artFrameSize),
+                            modifier = Modifier
+                                .size(width = artFrameSize, height = artFrameSize)
+                                .pointerInput(Unit) {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { artDragAccumulator = 0f },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            artDragAccumulator += dragAmount
+                                        },
+                                        onDragEnd = {
+                                            val thresholdPx = 42.dp.toPx()
+                                            if (artDragAccumulator <= -thresholdPx) {
+                                                latestSkipNext()
+                                            } else if (artDragAccumulator >= thresholdPx) {
+                                                latestSkipPrev()
+                                            }
+                                            artDragAccumulator = 0f
+                                        },
+                                        onDragCancel = { artDragAccumulator = 0f },
+                                    )
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             AlbumArtwork(
@@ -403,14 +430,15 @@ fun MediaCard(
                                 spectrum = audioSpectrum,
                                 volumeFraction = animatedVolume,
                                 contentDescription = artCd,
-                                modifier = if (media.hasActiveSession && media.sourcePackage.isNotBlank()) {
-                                    Modifier.clickable(
-                                        interactionSource = artClickInteraction,
-                                        indication = ripple(bounded = true),
-                                        onClick = onOpenActivePlayer,
+                                modifier = Modifier.pointerInput(canOpenPlayer) {
+                                    detectTapGestures(
+                                        onDoubleTap = { latestTogglePlay() },
+                                        onTap = {
+                                            if (canOpenPlayer) {
+                                                latestOpenPlayer()
+                                            }
+                                        },
                                     )
-                                } else {
-                                    Modifier
                                 },
                             )
                         }

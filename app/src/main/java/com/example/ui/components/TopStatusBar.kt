@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.BluetoothDisabled
@@ -38,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,12 +50,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -68,6 +73,7 @@ import com.example.ui.theme.TabularFigures
 @Composable
 fun TopStatusBar(
     formattedTime: String,
+    formattedDate: String,
     weather: WeatherState,
     speedUnit: SpeedUnit,
     gpsStatus: GpsStatus,
@@ -76,35 +82,70 @@ fun TopStatusBar(
     signalBars: Int,
     bluetoothStatus: BluetoothStatus,
     bluetoothDeviceName: String,
+    onClockClick: () -> Unit,
     onWeatherClick: () -> Unit,
+    onNetworkClick: () -> Unit,
+    onBluetoothClick: () -> Unit,
+    onNightClockClick: () -> Unit,
     onRequestBluetoothPermission: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val clockCd = stringResource(R.string.cd_toggle_clock_format)
+    val clockInteraction = remember { MutableInteractionSource() }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .padding(start = 4.dp, end = 4.dp),
+            .padding(start = 2.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(
             modifier = Modifier.weight(1f, fill = false),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(
-                text = formattedTime,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.2.sp,
-                    fontFeatureSettings = TabularFigures,
-                ),
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                modifier = Modifier.testTag("status_bar_clock"),
-            )
+            Column(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(
+                        interactionSource = clockInteraction,
+                        indication = ripple(bounded = true),
+                        onClick = onClockClick,
+                    )
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .semantics(mergeDescendants = true) { contentDescription = clockCd }
+                    .testTag("status_bar_clock"),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(
+                        text = formattedTime,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.sp,
+                            lineHeight = 19.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.2.sp,
+                            fontFeatureSettings = TabularFigures,
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                    )
+                }
+                if (formattedDate.isNotBlank()) {
+                    Text(
+                        text = formattedDate,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.5.sp,
+                            lineHeight = 11.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
 
             WeatherChip(
                 weather = weather,
@@ -117,17 +158,31 @@ fun TopStatusBar(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            IconButton(
+                onClick = onNightClockClick,
+                modifier = Modifier.testTag("status_bar_night_clock_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Bedtime,
+                    contentDescription = stringResource(R.string.cd_open_night_clock),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+
             NetworkStatusCluster(
                 networkType = networkType,
                 wifiName = wifiName,
                 signalBars = signalBars,
+                onClick = onNetworkClick,
             )
 
             BluetoothStatusIndicator(
                 status = bluetoothStatus,
                 deviceName = bluetoothDeviceName,
+                onClick = onBluetoothClick,
                 onRequestPermission = onRequestBluetoothPermission,
             )
         }
@@ -234,16 +289,18 @@ private fun WeatherChip(
             modifier = Modifier.size(18.dp),
         )
         if (primaryText != null) {
-            Text(
-                text = primaryText,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = TabularFigures,
-                ),
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-            )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    text = primaryText,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = TabularFigures,
+                    ),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                )
+            }
         }
         Text(
             text = statusText,
@@ -291,6 +348,7 @@ private fun NetworkStatusCluster(
     networkType: NetworkType,
     wifiName: String,
     signalBars: Int,
+    onClick: () -> Unit,
 ) {
     val activeColor = MaterialTheme.colorScheme.onBackground
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
@@ -299,11 +357,20 @@ private fun NetworkStatusCluster(
     } else {
         stringResource(R.string.cd_network_status)
     }
+    val interaction = remember { MutableInteractionSource() }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(bounded = true),
+                onClick = onClick,
+            )
+            .padding(horizontal = 8.dp)
             .semantics(mergeDescendants = true) { contentDescription = networkCd }
             .testTag("status_bar_network"),
     ) {
@@ -408,9 +475,11 @@ private fun SignalBarsGlyph(
 private fun BluetoothStatusIndicator(
     status: BluetoothStatus,
     deviceName: String,
+    onClick: () -> Unit,
     onRequestPermission: () -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
+    val interaction = remember { MutableInteractionSource() }
     when (status) {
         BluetoothStatus.NO_PERMISSION -> {
             IconButton(
@@ -441,6 +510,14 @@ private fun BluetoothStatusIndicator(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = ripple(bounded = true),
+                        onClick = onClick,
+                    )
+                    .padding(horizontal = 8.dp)
                     .semantics(mergeDescendants = true) { contentDescription = cd }
                     .testTag("status_bar_bluetooth"),
             ) {
@@ -461,7 +538,7 @@ private fun BluetoothStatusIndicator(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .widthIn(max = 148.dp)
+                            .widthIn(max = 128.dp)
                             .testTag("status_bar_bluetooth_name"),
                     )
                 }
@@ -469,26 +546,32 @@ private fun BluetoothStatusIndicator(
         }
 
         BluetoothStatus.ON -> {
-            Icon(
-                imageVector = Icons.Rounded.Bluetooth,
-                contentDescription = stringResource(R.string.cd_bluetooth_active),
-                tint = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier
-                    .size(20.dp)
-                    .testTag("status_bar_bluetooth"),
-            )
+            IconButton(
+                onClick = onClick,
+                modifier = Modifier.testTag("status_bar_bluetooth"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Bluetooth,
+                    contentDescription = stringResource(R.string.cd_bluetooth_active),
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
 
         BluetoothStatus.OFF,
         BluetoothStatus.UNAVAILABLE -> {
-            Icon(
-                imageVector = Icons.Rounded.BluetoothDisabled,
-                contentDescription = stringResource(R.string.cd_bluetooth_off),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                modifier = Modifier
-                    .size(19.dp)
-                    .testTag("status_bar_bluetooth"),
-            )
+            IconButton(
+                onClick = onClick,
+                modifier = Modifier.testTag("status_bar_bluetooth"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.BluetoothDisabled,
+                    contentDescription = stringResource(R.string.cd_bluetooth_off),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.size(19.dp),
+                )
+            }
         }
     }
 }

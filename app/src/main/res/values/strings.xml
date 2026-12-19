@@ -117,6 +117,12 @@
     <string name="app_settings_changelog_section">Changelog</string>
     <string name="app_settings_changelog_latest">Latest</string>
     <string name="app_settings_changelog_release_meta">%1$s · Build %2$d</string>
+    <string name="app_settings_changelog_v2_0_date">2026-12-19</string>
+    <string name="app_settings_changelog_v2_0_item_1">Added Iran-friendly keyless weather and geocoding fallbacks (wttr.in, Open-Meteo, MET Norway, Nominatim, Photon, BigDataCloud) plus offline NOAA sunrise/sunset calculation</string>
+    <string name="app_settings_changelog_v2_0_item_2">Added Drive Journal to log drives, fuel, service, and notes locally, paired with persistent odometer and Trip A/B meters</string>
+    <string name="app_settings_changelog_v2_0_item_3">Added glare-free Night Clock mode, Auto Day/Night by Sun, auto-show live navigation card, and Bluetooth auto-play</string>
+    <string name="app_settings_changelog_v2_0_item_4">Added media album-art gestures (swipe skip, double-tap play/pause) and interactive top bar shortcuts (12h/24h clock, Wi-Fi, Bluetooth, Night Clock)</string>
+    <string name="app_settings_changelog_v2_0_item_5">Isolated LTR numeric/unit telemetry formatting so speeds, trip values, temperatures, and clocks never flip on RTL languages</string>
     <string name="app_settings_changelog_v1_3_date">2026-12-19</string>
     <string name="app_settings_changelog_v1_3_item_1">Tightened seekbar-to-timestamp spacing, docked seekbar and playback buttons to the bottom, and aligned music info at the top</string>
     <string name="app_settings_changelog_v1_3_item_2">Added smooth marquee auto-scrolling for long track titles, artist names, and album labels</string>
@@ -147,6 +153,20 @@
     <string name="cd_email_support">Send email to support</string>
     <string name="error_no_email_app">No email app found — address copied instead</string>
     <string name="cd_close_app_settings">Close app settings</string>
+    <string name="app_settings_auto_sunset">Auto Day/Night by Sun</string>
+    <string name="app_settings_auto_sunset_body">Switch light/dark automatically at sunrise and sunset</string>
+    <string name="app_settings_auto_sunset_times">Sunrise %1$s · Sunset %2$s (in Auto mode)</string>
+    <string name="app_settings_night_clock">Night Clock</string>
+    <string name="app_settings_night_clock_body">Glare-free dimmed clock and live speed screen</string>
+    <string name="app_settings_section_trip_nav">Trip &amp; Navigation</string>
+    <string name="app_settings_auto_show_nav">Auto-Show Live Navigation</string>
+    <string name="app_settings_auto_show_nav_body">Flip to live turn card when a route starts</string>
+    <string name="app_settings_drive_journal">Drive Journal</string>
+    <string name="app_settings_drive_journal_count">%1$d saved entries</string>
+    <string name="app_settings_drive_journal_count_single">1 saved entry</string>
+    <string name="app_settings_section_playback">Playback Automation</string>
+    <string name="app_settings_bt_auto_play">Auto-Play on Bluetooth</string>
+    <string name="app_settings_bt_auto_play_body">Resume music automatically when car audio connects</string>
 
     <!-- Sidebar Button Order Overlay -->
     <string name="rail_order_title">Sidebar Button Order</string>
@@ -231,6 +251,11 @@
     <string name="cd_speedometer_gauge">Current speed %1$d %2$s. Tap to switch units.</string>
     <string name="cd_speedometer_approaching_limit">Approaching speed limit of %1$d %2$s.</string>
     <string name="cd_speedometer_over_limit">Over speed limit of %1$d %2$s.</string>
+    <string name="speed_trip_a_label">Trip A</string>
+    <string name="speed_trip_b_label">Trip B</string>
+    <string name="cd_open_journal">Open Drive Journal</string>
+    <string name="unit_km_short">km</string>
+    <string name="unit_mi_short">mi</string>
 
     <!-- Hero Media Player -->
     <string name="media_no_track">Nothing Playing</string>
@@ -300,4 +325,40 @@
     <string name="drawer_loading">Loading installed apps…</string>
     <string name="cd_close_drawer">Close app drawer</string>
     <string name="cd_clear_drawer_search">Clear app filter</string>
+
+    <!-- Top Bar Shortcuts & Night Clock -->
+    <string name="cd_toggle_clock_format">Toggle 12-hour or 24-hour clock</string>
+    <string name="cd_open_night_clock">Open dimmed night clock</string>
+    <string name="cd_exit_night_clock">Exit night clock</string>
+    <string name="night_clock_hint">Tap anywhere to return</string>
+
+    <!-- Drive Journal -->
+    <string name="journal_title">Drive Journal</string>
+    <string name="journal_subtitle">Saved trips, fuel stops, service &amp; notes</string>
+    <string name="journal_summary_odometer">Odometer</string>
+    <string name="journal_summary_trips">Trips</string>
+    <string name="journal_summary_logged">Logged</string>
+    <string name="journal_filter_all">All</string>
+    <string name="journal_filter_drives">Drives</string>
+    <string name="journal_filter_fuel">Fuel</string>
+    <string name="journal_filter_service">Service</string>
+    <string name="journal_filter_notes">Notes</string>
+    <string name="journal_tag_drive">Drive</string>
+    <string name="journal_tag_fuel">Fuel</string>
+    <string name="journal_tag_service">Service</string>
+    <string name="journal_tag_note">Note</string>
+    <string name="journal_action_save_trip">Save Trip</string>
+    <string name="journal_action_add">Add Note</string>
+    <string name="journal_action_cancel">Cancel</string>
+    <string name="journal_action_save">Save</string>
+    <string name="journal_input_title">Title</string>
+    <string name="journal_input_note">Details or memo</string>
+    <string name="journal_empty_title">No entries yet</string>
+    <string name="journal_empty_body">Completed trips over 100 m save here automatically, or add a fuel, service, or note entry.</string>
+    <string name="journal_trip_saved">Trip saved to Drive Journal</string>
+    <string name="journal_trip_too_short">Drive at least 100 m before saving a trip</string>
+    <string name="cd_save_current_trip">Save current trip to journal</string>
+    <string name="cd_add_journal_entry">Add journal entry</string>
+    <string name="cd_close_journal">Close drive journal</string>
+    <string name="cd_delete_journal_entry">Delete journal entry</string>
 </resources>

@@ -16,14 +16,25 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.coroutines.resume
+import kotlin.math.PI
+import kotlin.math.acos
 import kotlin.math.asin
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tan
 
 enum class WeatherCondition {
     CLEAR,
@@ -37,6 +48,19 @@ enum class WeatherCondition {
     UNKNOWN,
 }
 
+enum class WeatherProvider {
+    WTTR_IN,
+    OPEN_METEO,
+    MET_NO,
+}
+
+data class SolarTimes(
+    val sunriseMs: Long,
+    val sunsetMs: Long,
+) {
+    fun isDayAt(epochMs: Long): Boolean = epochMs in sunriseMs until sunsetMs
+}
+
 data class WeatherState(
     val temperatureCelsius: Double? = null,
     val condition: WeatherCondition = WeatherCondition.UNKNOWN,
@@ -48,6 +72,9 @@ data class WeatherState(
     val lastUpdatedMs: Long = 0L,
     val lastLatitude: Double? = null,
     val lastLongitude: Double? = null,
+    val sunriseMs: Long? = null,
+    val sunsetMs: Long? = null,
+    val activeProvider: String = "",
 ) {
     val hasData: Boolean
         get() = temperatureCelsius != null
@@ -63,8 +90,10 @@ data class WeatherState(
 }
 
 /**
- * Fetches live local weather from Open-Meteo (free, no API key required) using device GPS coordinates
- * and resolves the city name via Android Geocoder (with a free reverse-geocode fallback).
+ * Fetches live local weather using keyless, Iran-friendly fallback providers
+ * (`wttr.in` -> `Open-Meteo` -> `Met.no`), resolves street/city names via
+ * Android Geocoder -> OpenStreetMap Nominatim -> Komoot Photon -> BigDataCloud,
+ * and computes offline solar sunrise/sunset times via NOAA formulas.
  */
 class WeatherTracker(
     context: Context,
@@ -81,12 +110,27 @@ class WeatherTracker(
     private var lastStreetLat: Double? = null
     private var lastStreetLon: Double? = null
 
+    @Volatile
+    private var lastWorkingProvider: WeatherProvider = WeatherProvider.WTTR_IN
+
     fun onLocationUpdated(latitude: Double?, longitude: Double?, force: Boolean = false) {
         if (latitude == null || longitude == null) return
         if (!latitude.isFinite() || !longitude.isFinite()) return
 
         val now = System.currentTimeMillis()
+        val offlineSolar = computeSolarTimes(latitude, longitude, now)
         val current = _state.value
+
+        // Immediately seed offline sunrise/sunset times so auto day/night works even without VPN/internet
+        if (current.sunriseMs == null || current.sunsetMs == null) {
+            _state.update { existing ->
+                existing.copy(
+                    sunriseMs = existing.sunriseMs ?: offlineSolar?.sunriseMs,
+                    sunsetMs = existing.sunsetMs ?: offlineSolar?.sunsetMs,
+                    isDay = offlineSolar?.isDayAt(now) ?: existing.isDay,
+                )
+            }
+        }
 
         // Lightweight street/neighborhood refresh independently when driving (>200m, max once per 25s)
         val streetMovedFar = lastStreetLat == null ||
@@ -128,7 +172,7 @@ class WeatherTracker(
 
         _state.update { it.copy(isLoading = true, hasError = false) }
         fetchJob = scope.launch {
-            val result = fetchCurrentWeather(latitude, longitude)
+            val result = fetchCurrentWeatherWithFallback(latitude, longitude, now)
             val resolvedPlace = if (shouldResolvePlace) {
                 lastStreetLookupMs = System.currentTimeMillis()
                 lastStreetLat = latitude
@@ -137,8 +181,14 @@ class WeatherTracker(
             } else {
                 AddressPlace(cityName = current.cityName, streetName = current.streetName)
             }
-            val finalCity = resolvedPlace.cityName.ifBlank { current.cityName }
-            val finalStreet = resolvedPlace.streetName.ifBlank { current.streetName }
+            val finalCity = resolvedPlace.cityName
+                .ifBlank { result?.fallbackCity.orEmpty() }
+                .ifBlank { current.cityName }
+            val finalStreet = resolvedPlace.streetName
+                .ifBlank { finalCity }
+                .ifBlank { current.streetName }
+            val solar = computeSolarTimes(latitude, longitude, System.currentTimeMillis())
+
             if (result != null) {
                 _state.value = WeatherState(
                     temperatureCelsius = result.temperatureCelsius,
@@ -151,6 +201,9 @@ class WeatherTracker(
                     lastUpdatedMs = System.currentTimeMillis(),
                     lastLatitude = latitude,
                     lastLongitude = longitude,
+                    sunriseMs = result.sunriseMs ?: solar?.sunriseMs,
+                    sunsetMs = result.sunsetMs ?: solar?.sunsetMs,
+                    activeProvider = result.providerName,
                 )
             } else {
                 _state.update {
@@ -160,6 +213,9 @@ class WeatherTracker(
                         isLoading = false,
                         hasError = true,
                         lastUpdatedMs = System.currentTimeMillis(),
+                        sunriseMs = it.sunriseMs ?: solar?.sunriseMs,
+                        sunsetMs = it.sunsetMs ?: solar?.sunsetMs,
+                        isDay = solar?.isDayAt(System.currentTimeMillis()) ?: it.isDay,
                     )
                 }
             }
@@ -180,39 +236,121 @@ class WeatherTracker(
         streetJob = null
     }
 
-    private suspend fun fetchCurrentWeather(
+    private suspend fun fetchCurrentWeatherWithFallback(
         latitude: Double,
         longitude: Double,
+        nowMs: Long,
     ): ParsedWeather? = withContext(Dispatchers.IO) {
-        val endpoint = String.format(
-            Locale.US,
-            "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,weather_code,is_day&temperature_unit=celsius",
-            latitude,
-            longitude,
-        )
-        val body = httpGet(endpoint) ?: return@withContext null
-        parseOpenMeteoCurrent(body)
+        val orderedProviders = buildList {
+            add(lastWorkingProvider)
+            WeatherProvider.entries.forEach { if (it != lastWorkingProvider) add(it) }
+        }
+        val offlineSolar = computeSolarTimes(latitude, longitude, nowMs)
+        val fallbackIsDay = offlineSolar?.isDayAt(nowMs) ?: true
+
+        for (provider in orderedProviders) {
+            val parsed = when (provider) {
+                WeatherProvider.WTTR_IN -> {
+                    val endpoint = String.format(
+                        Locale.US,
+                        "https://wttr.in/%.4f,%.4f?format=j1",
+                        latitude,
+                        longitude,
+                    )
+                    httpGet(endpoint)?.let { parseWttrInCurrent(it, nowMs, fallbackIsDay) }
+                }
+
+                WeatherProvider.OPEN_METEO -> {
+                    val endpoint = String.format(
+                        Locale.US,
+                        "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,weather_code,is_day&daily=sunrise,sunset&timezone=auto&forecast_days=1&temperature_unit=celsius",
+                        latitude,
+                        longitude,
+                    )
+                    httpGet(endpoint)?.let { parseOpenMeteoCurrent(it) }
+                }
+
+                WeatherProvider.MET_NO -> {
+                    val endpoint = String.format(
+                        Locale.US,
+                        "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=%.4f&lon=%.4f",
+                        latitude,
+                        longitude,
+                    )
+                    httpGet(endpoint)?.let { parseMetNoCurrent(it, fallbackIsDay) }
+                }
+            }
+            if (parsed != null) {
+                lastWorkingProvider = provider
+                return@withContext parsed
+            }
+        }
+        null
     }
 
     private suspend fun resolveAddress(latitude: Double, longitude: Double): AddressPlace {
+        val lang = Locale.getDefault().language.ifBlank { "en" }
         val fromGeocoder = resolveAddressWithGeocoder(latitude, longitude)
-        if (fromGeocoder.cityName.isNotBlank() && fromGeocoder.streetName.isNotBlank()) {
-            return fromGeocoder
+        var city = fromGeocoder.cityName
+        var street = fromGeocoder.streetName
+        if (city.isNotBlank() && street.isNotBlank()) {
+            return AddressPlace(cityName = city, streetName = street)
         }
-        val endpoint = String.format(
-            Locale.US,
-            "https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=%.4f&longitude=%.4f&localityLanguage=%s",
-            latitude,
-            longitude,
-            Locale.getDefault().language.ifBlank { "en" },
-        )
-        val body = withContext(Dispatchers.IO) { httpGet(endpoint) }
-        val fallbackCity = body?.let { parseBigDataCloudCity(it) }.orEmpty()
-        val fallbackLocality = body?.let { parseBigDataCloudLocality(it) }.orEmpty()
-        return AddressPlace(
-            cityName = fromGeocoder.cityName.ifBlank { fallbackCity },
-            streetName = fromGeocoder.streetName.ifBlank { fallbackLocality },
-        )
+
+        // 2) OpenStreetMap Nominatim (no API key, rich street names in Iran in Persian & English)
+        val fromNominatim = withContext(Dispatchers.IO) {
+            val endpoint = String.format(
+                Locale.US,
+                "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=%.5f&lon=%.5f&accept-language=%s",
+                latitude,
+                longitude,
+                lang,
+            )
+            httpGet(endpoint)?.let(::parseNominatimPlace)
+        }
+        if (fromNominatim != null) {
+            city = city.ifBlank { fromNominatim.cityName }
+            street = street.ifBlank { fromNominatim.streetName }
+            if (city.isNotBlank() && street.isNotBlank()) {
+                return AddressPlace(cityName = city, streetName = street)
+            }
+        }
+
+        // 3) Komoot Photon (OSM-based, no API key)
+        val fromPhoton = withContext(Dispatchers.IO) {
+            val endpoint = String.format(
+                Locale.US,
+                "https://photon.komoot.io/reverse?lat=%.5f&lon=%.5f&lang=%s",
+                latitude,
+                longitude,
+                if (lang == "fa") "en" else lang,
+            )
+            httpGet(endpoint)?.let(::parsePhotonPlace)
+        }
+        if (fromPhoton != null) {
+            city = city.ifBlank { fromPhoton.cityName }
+            street = street.ifBlank { fromPhoton.streetName }
+            if (city.isNotBlank() && street.isNotBlank()) {
+                return AddressPlace(cityName = city, streetName = street)
+            }
+        }
+
+        // 4) BigDataCloud final fallback
+        val bdcBody = withContext(Dispatchers.IO) {
+            val endpoint = String.format(
+                Locale.US,
+                "https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=%.4f&longitude=%.4f&localityLanguage=%s",
+                latitude,
+                longitude,
+                lang,
+            )
+            httpGet(endpoint)
+        }
+        if (bdcBody != null) {
+            city = city.ifBlank { parseBigDataCloudCity(bdcBody) }
+            street = street.ifBlank { parseBigDataCloudLocality(bdcBody) }
+        }
+        return AddressPlace(cityName = city, streetName = street)
     }
 
     @Suppress("DEPRECATION")
@@ -268,12 +406,15 @@ class WeatherTracker(
     private fun httpGet(endpoint: String): String? {
         var connection: HttpURLConnection? = null
         return try {
+            val lang = Locale.getDefault().language.ifBlank { "en" }
             connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
                 useCaches = false
                 setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("Accept-Language", "$lang,en;q=0.8")
             }
             if (connection.responseCode !in 200..299) {
                 null
@@ -291,6 +432,10 @@ class WeatherTracker(
         val temperatureCelsius: Double,
         val condition: WeatherCondition,
         val isDay: Boolean,
+        val sunriseMs: Long? = null,
+        val sunsetMs: Long? = null,
+        val fallbackCity: String = "",
+        val providerName: String = "",
     )
 
     companion object {
@@ -300,8 +445,9 @@ class WeatherTracker(
         const val REFRESH_DISTANCE_KM = 2.0
         const val STREET_REFRESH_DISTANCE_KM = 0.2
         const val STREET_LOOKUP_COOLDOWN_MS = 25 * 1000L
-        private const val TIMEOUT_MS = 7_000
+        private const val TIMEOUT_MS = 5_000
         private const val EARTH_RADIUS_KM = 6371.0
+        private const val USER_AGENT = "DriveDeck/2.0 (m.pouhassani@gmail.com)"
 
         fun celsiusToFahrenheit(celsius: Double): Double = (celsius * 9.0 / 5.0) + 32.0
 
@@ -317,6 +463,33 @@ class WeatherTracker(
             else -> WeatherCondition.UNKNOWN
         }
 
+        fun mapWwoCode(code: Int): WeatherCondition = when (code) {
+            113 -> WeatherCondition.CLEAR
+            116 -> WeatherCondition.PARTLY_CLOUDY
+            119, 122 -> WeatherCondition.CLOUDY
+            143, 248, 260 -> WeatherCondition.FOG
+            176, 263, 266, 281, 284 -> WeatherCondition.DRIZZLE
+            293, 296, 299, 302, 305, 308, 311, 314, 353, 356, 359 -> WeatherCondition.RAIN
+            179, 182, 185, 227, 230, 317, 320, 323, 326, 329, 332, 335, 338, 350, 362, 365, 368, 371, 374, 377 -> WeatherCondition.SNOW
+            200, 386, 389, 392, 395 -> WeatherCondition.THUNDERSTORM
+            else -> WeatherCondition.UNKNOWN
+        }
+
+        fun mapMetNoSymbol(symbol: String): WeatherCondition {
+            val s = symbol.lowercase(Locale.US)
+            return when {
+                s.contains("thunder") -> WeatherCondition.THUNDERSTORM
+                s.contains("snow") || s.contains("sleet") -> WeatherCondition.SNOW
+                s.contains("heavyrain") || s.contains("rain") -> WeatherCondition.RAIN
+                s.contains("drizzle") -> WeatherCondition.DRIZZLE
+                s.contains("fog") -> WeatherCondition.FOG
+                s.contains("partlycloudy") || s.contains("fair") -> WeatherCondition.PARTLY_CLOUDY
+                s.contains("cloudy") -> WeatherCondition.CLOUDY
+                s.contains("clearsky") -> WeatherCondition.CLEAR
+                else -> WeatherCondition.UNKNOWN
+            }
+        }
+
         fun parseOpenMeteoCurrent(json: String): ParsedWeather? = runCatching {
             val root = JSONObject(json)
             val current = root.optJSONObject("current") ?: return@runCatching null
@@ -325,12 +498,212 @@ class WeatherTracker(
             if (!tempC.isFinite()) return@runCatching null
             val code = current.optInt("weather_code", -1)
             val isDay = current.optInt("is_day", 1) != 0
+            val daily = root.optJSONObject("daily")
+            val zoneId = root.optString("timezone").takeIf { it.isNotBlank() }?.let {
+                runCatching { ZoneId.of(it) }.getOrNull()
+            } ?: ZoneId.systemDefault()
+            val sunriseMs = daily?.optJSONArray("sunrise")?.optString(0)?.let {
+                parseIsoLocalDateTimeMs(it, zoneId)
+            }
+            val sunsetMs = daily?.optJSONArray("sunset")?.optString(0)?.let {
+                parseIsoLocalDateTimeMs(it, zoneId)
+            }
             ParsedWeather(
                 temperatureCelsius = tempC,
                 condition = mapWmoCode(code),
                 isDay = isDay,
+                sunriseMs = sunriseMs,
+                sunsetMs = sunsetMs,
+                providerName = "Open-Meteo",
             )
         }.getOrNull()
+
+        fun parseWttrInCurrent(
+            json: String,
+            nowMs: Long = System.currentTimeMillis(),
+            fallbackIsDay: Boolean = true,
+            timeZone: TimeZone = TimeZone.getDefault(),
+        ): ParsedWeather? = runCatching {
+            val root = JSONObject(json)
+            val current = root.optJSONArray("current_condition")?.optJSONObject(0) ?: return@runCatching null
+            val tempC = current.optString("temp_C").toDoubleOrNull() ?: return@runCatching null
+            if (!tempC.isFinite()) return@runCatching null
+            val code = current.optString("weatherCode").toIntOrNull() ?: -1
+            val area = root.optJSONArray("nearest_area")?.optJSONObject(0)
+            val city = area?.optJSONArray("areaName")?.optJSONObject(0)?.optString("value").orEmpty().trim()
+                .ifBlank { area?.optJSONArray("region")?.optJSONObject(0)?.optString("value").orEmpty().trim() }
+
+            val astro = root.optJSONArray("weather")?.optJSONObject(0)
+                ?.optJSONArray("astronomy")?.optJSONObject(0)
+            val zone = timeZone.toZoneId()
+            val date = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+            val sunriseMs = astro?.optString("sunrise")?.let { parseAmPmTimeOnDate(it, date, zone) }
+            val sunsetMs = astro?.optString("sunset")?.let { parseAmPmTimeOnDate(it, date, zone) }
+            val isDay = if (sunriseMs != null && sunsetMs != null) {
+                nowMs in sunriseMs until sunsetMs
+            } else {
+                fallbackIsDay
+            }
+
+            ParsedWeather(
+                temperatureCelsius = tempC,
+                condition = mapWwoCode(code),
+                isDay = isDay,
+                sunriseMs = sunriseMs,
+                sunsetMs = sunsetMs,
+                fallbackCity = city,
+                providerName = "wttr.in",
+            )
+        }.getOrNull()
+
+        fun parseMetNoCurrent(
+            json: String,
+            fallbackIsDay: Boolean = true,
+        ): ParsedWeather? = runCatching {
+            val root = JSONObject(json)
+            val first = root.optJSONObject("properties")
+                ?.optJSONArray("timeseries")
+                ?.optJSONObject(0)
+                ?.optJSONObject("data") ?: return@runCatching null
+            val tempC = first.optJSONObject("instant")
+                ?.optJSONObject("details")
+                ?.optDouble("air_temperature", Double.NaN) ?: return@runCatching null
+            if (!tempC.isFinite()) return@runCatching null
+            val symbol = first.optJSONObject("next_1_hours")?.optJSONObject("summary")?.optString("symbol_code").orEmpty()
+                .ifBlank {
+                    first.optJSONObject("next_6_hours")?.optJSONObject("summary")?.optString("symbol_code").orEmpty()
+                }
+            val isDay = when {
+                symbol.endsWith("_day") -> true
+                symbol.endsWith("_night") -> false
+                else -> fallbackIsDay
+            }
+            ParsedWeather(
+                temperatureCelsius = tempC,
+                condition = mapMetNoSymbol(symbol),
+                isDay = isDay,
+                providerName = "MET Norway",
+            )
+        }.getOrNull()
+
+        fun parseNominatimPlace(json: String): AddressPlace? = runCatching {
+            val root = JSONObject(json)
+            val addr = root.optJSONObject("address") ?: return@runCatching null
+            val city = selectBestCityName(
+                primary = addr.optString("city"),
+                secondary = addr.optString("town").ifBlank { addr.optString("county") },
+                tertiary = addr.optString("state"),
+            )
+            val street = selectBestStreetName(
+                thoroughfare = addr.optString("road")
+                    .ifBlank { addr.optString("pedestrian") }
+                    .ifBlank { addr.optString("residential") },
+                subLocality = addr.optString("neighbourhood")
+                    .ifBlank { addr.optString("suburb") },
+                locality = city,
+            )
+            AddressPlace(cityName = city, streetName = street)
+        }.getOrNull()
+
+        fun parsePhotonPlace(json: String): AddressPlace? = runCatching {
+            val root = JSONObject(json)
+            val props = root.optJSONArray("features")
+                ?.optJSONObject(0)
+                ?.optJSONObject("properties") ?: return@runCatching null
+            val city = selectBestCityName(
+                primary = props.optString("city"),
+                secondary = props.optString("county"),
+                tertiary = props.optString("state"),
+            )
+            val street = selectBestStreetName(
+                thoroughfare = props.optString("street").ifBlank { props.optString("name") },
+                subLocality = props.optString("district").ifBlank { props.optString("locality") },
+                locality = city,
+            )
+            AddressPlace(cityName = city, streetName = street)
+        }.getOrNull()
+
+        private fun parseIsoLocalDateTimeMs(raw: String, zoneId: ZoneId): Long? = runCatching {
+            if (raw.isBlank()) return@runCatching null
+            LocalDateTime.parse(raw).atZone(zoneId).toInstant().toEpochMilli()
+        }.getOrNull()
+
+        private fun parseAmPmTimeOnDate(raw: String, date: LocalDate, zoneId: ZoneId): Long? = runCatching {
+            val cleaned = raw.trim().uppercase(Locale.US)
+            if (cleaned.isBlank()) return@runCatching null
+            val formatter = DateTimeFormatter.ofPattern("hh:mm a", Locale.US)
+            val time = LocalTime.parse(cleaned, formatter)
+            date.atTime(time).atZone(zoneId).toInstant().toEpochMilli()
+        }.getOrNull()
+
+        /**
+         * Offline NOAA solar sunrise/sunset calculator (accurate within ~1-2 min worldwide,
+         * works with zero internet or VPN).
+         */
+        fun computeSolarTimes(
+            latitude: Double,
+            longitude: Double,
+            epochMs: Long = System.currentTimeMillis(),
+            timeZone: TimeZone = TimeZone.getDefault(),
+        ): SolarTimes? {
+            if (!latitude.isFinite() || !longitude.isFinite()) return null
+            if (latitude < -89.8 || latitude > 89.8) return null
+            val zoneId = timeZone.toZoneId()
+            val date = Instant.ofEpochMilli(epochMs).atZone(zoneId).toLocalDate()
+            val dayOfYear = date.dayOfYear.toDouble()
+            val zenithDeg = 90.833
+
+            fun calcUtcMinutes(isSunrise: Boolean): Double? {
+                val baseHour = if (isSunrise) 6.0 else 18.0
+                val lngHour = longitude / 15.0
+                val t = dayOfYear + ((baseHour - lngHour) / 24.0)
+                val meanAnomaly = (0.9856 * t) - 3.289
+                var trueLong = meanAnomaly +
+                    (1.916 * sin(Math.toRadians(meanAnomaly))) +
+                    (0.020 * sin(Math.toRadians(2.0 * meanAnomaly))) +
+                    282.634
+                trueLong = ((trueLong % 360.0) + 360.0) % 360.0
+
+                var rightAsc = Math.toDegrees(kotlin.math.atan(0.91764 * tan(Math.toRadians(trueLong))))
+                rightAsc = ((rightAsc % 360.0) + 360.0) % 360.0
+                val lQuadrant = floor(trueLong / 90.0) * 90.0
+                val raQuadrant = floor(rightAsc / 90.0) * 90.0
+                rightAsc = (rightAsc + (lQuadrant - raQuadrant)) / 15.0
+
+                val sinDec = 0.39782 * sin(Math.toRadians(trueLong))
+                val cosDec = cos(asin(sinDec))
+                val cosH = (cos(Math.toRadians(zenithDeg)) - (sinDec * sin(Math.toRadians(latitude)))) /
+                    (cosDec * cos(Math.toRadians(latitude)))
+                if (cosH > 1.0 || cosH < -1.0) return null
+
+                val hDeg = if (isSunrise) {
+                    360.0 - Math.toDegrees(acos(cosH))
+                } else {
+                    Math.toDegrees(acos(cosH))
+                }
+                val hHours = hDeg / 15.0
+                val localMeanTime = hHours + rightAsc - (0.06571 * t) - 6.622
+                var utcHours = (localMeanTime - lngHour) % 24.0
+                if (utcHours < 0.0) utcHours += 24.0
+                return utcHours * 60.0
+            }
+
+            val sunriseUtcMin = calcUtcMinutes(isSunrise = true) ?: return null
+            val sunsetUtcMin = calcUtcMinutes(isSunrise = false) ?: return null
+            val utcDayStartMs = date.atStartOfDay(ZoneId.of("UTC")).toInstant().toEpochMilli()
+            val sunriseMs = utcDayStartMs + (sunriseUtcMin * 60_000.0).toLong()
+            var sunsetMs = utcDayStartMs + (sunsetUtcMin * 60_000.0).toLong()
+            if (sunsetMs <= sunriseMs) sunsetMs += 86_400_000L
+            return SolarTimes(sunriseMs = sunriseMs, sunsetMs = sunsetMs)
+        }
+
+        fun formatClockTime(epochMs: Long?, use24Hour: Boolean, timeZone: TimeZone = TimeZone.getDefault()): String {
+            if (epochMs == null) return "—"
+            val zone = timeZone.toZoneId()
+            val pattern = if (use24Hour) "HH:mm" else "h:mm a"
+            val formatter = DateTimeFormatter.ofPattern(pattern, Locale.US)
+            return Instant.ofEpochMilli(epochMs).atZone(zone).toLocalTime().format(formatter)
+        }
 
         fun selectBestCityName(primary: String?, secondary: String?, tertiary: String?): String =
             primary?.trim()?.takeIf { it.isNotEmpty() }

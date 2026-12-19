@@ -10,6 +10,7 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import com.example.data.ActiveTrip
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.location.FusedLocationProviderClient
@@ -37,6 +38,23 @@ enum class SpeedLimitAlert {
     EXCEEDED,
 }
 
+data class TripStats(
+    val distanceMeters: Double = 0.0,
+    val durationMs: Long = 0L,
+    val maxSpeedKmh: Int = 0,
+    val maxSpeedMph: Int = 0,
+)
+
+data class CompletedTripSnapshot(
+    val trip: ActiveTrip,
+    val distanceMeters: Double,
+    val durationMs: Long,
+    val maxSpeedKmh: Int,
+    val avgSpeedKmh: Int,
+    val odometerMeters: Double,
+    val endedAtMs: Long,
+)
+
 data class LocationSpeedState(
     val latitude: Double? = null,
     val longitude: Double? = null,
@@ -50,6 +68,10 @@ data class LocationSpeedState(
     val maxSpeedMph: Int = 0,
     val tripDistanceMeters: Double = 0.0,
     val tripDurationMs: Long = 0L,
+    val activeTrip: ActiveTrip = ActiveTrip.TRIP_A,
+    val odometerMeters: Double = 0.0,
+    val tripA: TripStats = TripStats(),
+    val tripB: TripStats = TripStats(),
     val isMoving: Boolean = false,
     val hasFix: Boolean = false,
     val gpsStatus: GpsStatus = GpsStatus.SEARCHING,
@@ -68,8 +90,9 @@ class SpeedometerTracker(context: Context) {
 
     private var isTracking = false
     private var usingFused = false
+    private var isHydrated = false
     private var lastTripLocation: Location? = null
-    private var tripStartTimeMs: Long = System.currentTimeMillis()
+    private var lastUpdateTimestampMs: Long = 0L
 
     private val fusedCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -107,6 +130,86 @@ class SpeedometerTracker(context: Context) {
         }
     }
 
+    fun hydratePersistedStats(
+        activeTrip: ActiveTrip,
+        odometerMeters: Double,
+        tripAMeters: Double,
+        tripADurationMs: Long,
+        tripAMaxKmh: Int,
+        tripBMeters: Double,
+        tripBDurationMs: Long,
+        tripBMaxKmh: Int,
+    ) {
+        if (isHydrated) return
+        isHydrated = true
+        val restoredA = TripStats(
+            distanceMeters = tripAMeters.coerceAtLeast(0.0),
+            durationMs = tripADurationMs.coerceAtLeast(0L),
+            maxSpeedKmh = tripAMaxKmh.coerceAtLeast(0),
+            maxSpeedMph = kmhToMph(tripAMaxKmh),
+        )
+        val restoredB = TripStats(
+            distanceMeters = tripBMeters.coerceAtLeast(0.0),
+            durationMs = tripBDurationMs.coerceAtLeast(0L),
+            maxSpeedKmh = tripBMaxKmh.coerceAtLeast(0),
+            maxSpeedMph = kmhToMph(tripBMaxKmh),
+        )
+        _state.update { current ->
+            val mergedA = TripStats(
+                distanceMeters = restoredA.distanceMeters + current.tripA.distanceMeters,
+                durationMs = restoredA.durationMs + current.tripA.durationMs,
+                maxSpeedKmh = maxOf(restoredA.maxSpeedKmh, current.tripA.maxSpeedKmh),
+                maxSpeedMph = maxOf(restoredA.maxSpeedMph, current.tripA.maxSpeedMph),
+            )
+            val mergedB = TripStats(
+                distanceMeters = restoredB.distanceMeters + current.tripB.distanceMeters,
+                durationMs = restoredB.durationMs + current.tripB.durationMs,
+                maxSpeedKmh = maxOf(restoredB.maxSpeedKmh, current.tripB.maxSpeedKmh),
+                maxSpeedMph = maxOf(restoredB.maxSpeedMph, current.tripB.maxSpeedMph),
+            )
+            val activeStats = if (activeTrip == ActiveTrip.TRIP_A) mergedA else mergedB
+            current.copy(
+                activeTrip = activeTrip,
+                odometerMeters = odometerMeters.coerceAtLeast(0.0) + current.odometerMeters,
+                tripA = mergedA,
+                tripB = mergedB,
+                tripDistanceMeters = activeStats.distanceMeters,
+                tripDurationMs = activeStats.durationMs,
+                maxSpeedKmh = activeStats.maxSpeedKmh,
+                maxSpeedMph = activeStats.maxSpeedMph,
+            )
+        }
+    }
+
+    fun switchActiveTrip(trip: ActiveTrip) {
+        _state.update { current ->
+            if (current.activeTrip == trip) return@update current
+            val stats = if (trip == ActiveTrip.TRIP_A) current.tripA else current.tripB
+            current.copy(
+                activeTrip = trip,
+                tripDistanceMeters = stats.distanceMeters,
+                tripDurationMs = stats.durationMs,
+                maxSpeedKmh = stats.maxSpeedKmh,
+                maxSpeedMph = stats.maxSpeedMph,
+            )
+        }
+    }
+
+    fun captureCurrentTripSnapshot(): CompletedTripSnapshot? {
+        val current = _state.value
+        val activeStats = if (current.activeTrip == ActiveTrip.TRIP_A) current.tripA else current.tripB
+        if (activeStats.distanceMeters < MIN_SAVEABLE_TRIP_METERS) return null
+        return CompletedTripSnapshot(
+            trip = current.activeTrip,
+            distanceMeters = activeStats.distanceMeters,
+            durationMs = activeStats.durationMs,
+            maxSpeedKmh = activeStats.maxSpeedKmh,
+            avgSpeedKmh = computeAverageSpeedKmh(activeStats.distanceMeters, activeStats.durationMs),
+            odometerMeters = current.odometerMeters,
+            endedAtMs = System.currentTimeMillis(),
+        )
+    }
+
     fun hasLocationPermission(): Boolean {
         val fine = ContextCompat.checkSelfPermission(
             appContext,
@@ -136,6 +239,7 @@ class SpeedometerTracker(context: Context) {
         }
 
         if (isTracking) return
+        lastUpdateTimestampMs = 0L
 
         val initialStatus = if (isAnyProviderEnabled()) {
             if (_state.value.hasFix) GpsStatus.ACTIVE else GpsStatus.SEARCHING
@@ -159,6 +263,7 @@ class SpeedometerTracker(context: Context) {
     fun stop() {
         if (!isTracking) return
         isTracking = false
+        lastUpdateTimestampMs = 0L
         if (usingFused) {
             runCatching { fusedClient.removeLocationUpdates(fusedCallback) }
         } else {
@@ -217,17 +322,28 @@ class SpeedometerTracker(context: Context) {
             locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
     }.getOrDefault(false)
 
-    fun resetTrip() {
-        tripStartTimeMs = System.currentTimeMillis()
+    fun resetTrip(): CompletedTripSnapshot? {
+        val snapshot = captureCurrentTripSnapshot()
         lastTripLocation = null
         _state.update { current ->
+            val resetStats = TripStats(
+                distanceMeters = 0.0,
+                durationMs = 0L,
+                maxSpeedKmh = current.speedKmh,
+                maxSpeedMph = current.speedMph,
+            )
+            val newA = if (current.activeTrip == ActiveTrip.TRIP_A) resetStats else current.tripA
+            val newB = if (current.activeTrip == ActiveTrip.TRIP_B) resetStats else current.tripB
             current.copy(
+                tripA = newA,
+                tripB = newB,
                 tripDistanceMeters = 0.0,
                 tripDurationMs = 0L,
                 maxSpeedKmh = current.speedKmh,
                 maxSpeedMph = current.speedMph,
             )
         }
+        return snapshot
     }
 
     private fun handleLocationUpdate(location: Location, isLiveUpdate: Boolean) {
@@ -241,6 +357,15 @@ class SpeedometerTracker(context: Context) {
         val rawKmh = rawMps * MPS_TO_KMH
         val moving = rawKmh >= MOVING_THRESHOLD_KMH
         val nowMs = System.currentTimeMillis()
+
+        val deltaTimeMs = if (isLiveUpdate && lastUpdateTimestampMs > 0L) {
+            (nowMs - lastUpdateTimestampMs).coerceIn(0L, MAX_TICK_DURATION_MS)
+        } else {
+            0L
+        }
+        if (isLiveUpdate) {
+            lastUpdateTimestampMs = nowMs
+        }
 
         val addedMeters = if (isLiveUpdate) {
             val prev = lastTripLocation
@@ -278,8 +403,22 @@ class SpeedometerTracker(context: Context) {
             } else {
                 current.altitudeMeters
             }
-            val updatedDistance = current.tripDistanceMeters + addedMeters
-            val updatedDuration = (nowMs - tripStartTimeMs).coerceAtLeast(0L)
+            val activeDeltaMs = if (moving || current.speedKmh > 0) deltaTimeMs else 0L
+            val newOdometer = current.odometerMeters + addedMeters
+            val newTripA = current.tripA.copy(
+                distanceMeters = current.tripA.distanceMeters + addedMeters,
+                durationMs = current.tripA.durationMs + activeDeltaMs,
+                maxSpeedKmh = maxOf(current.tripA.maxSpeedKmh, kmh),
+                maxSpeedMph = maxOf(current.tripA.maxSpeedMph, mph),
+            )
+            val newTripB = current.tripB.copy(
+                distanceMeters = current.tripB.distanceMeters + addedMeters,
+                durationMs = current.tripB.durationMs + activeDeltaMs,
+                maxSpeedKmh = maxOf(current.tripB.maxSpeedKmh, kmh),
+                maxSpeedMph = maxOf(current.tripB.maxSpeedMph, mph),
+            )
+            val activeStats = if (current.activeTrip == ActiveTrip.TRIP_A) newTripA else newTripB
+
             current.copy(
                 latitude = location.latitude,
                 longitude = location.longitude,
@@ -289,10 +428,13 @@ class SpeedometerTracker(context: Context) {
                 speedMetersPerSecond = if (kmh == 0) 0f else rawMps,
                 speedKmh = kmh,
                 speedMph = mph,
-                maxSpeedKmh = maxOf(current.maxSpeedKmh, kmh),
-                maxSpeedMph = maxOf(current.maxSpeedMph, mph),
-                tripDistanceMeters = updatedDistance,
-                tripDurationMs = updatedDuration,
+                maxSpeedKmh = activeStats.maxSpeedKmh,
+                maxSpeedMph = activeStats.maxSpeedMph,
+                tripDistanceMeters = activeStats.distanceMeters,
+                tripDurationMs = activeStats.durationMs,
+                odometerMeters = newOdometer,
+                tripA = newTripA,
+                tripB = newTripB,
                 isMoving = moving,
                 hasFix = true,
                 gpsStatus = GpsStatus.ACTIVE,
@@ -311,9 +453,20 @@ class SpeedometerTracker(context: Context) {
         const val MAX_GAUGE_MPH = 140f
         const val SPEED_LIMIT_WARNING_DELTA_KMH = 20
         const val SPEED_LIMIT_WARNING_DELTA_MPH = 12
+        const val MIN_SAVEABLE_TRIP_METERS = 50.0
         private const val MAX_TRIP_ACCURACY_METERS = 45f
         private const val MIN_STEP_METERS = 2.0
         private const val MAX_STEP_METERS = 250.0
+        private const val MAX_TICK_DURATION_MS = 10_000L
+
+        fun kmhToMph(kmh: Int): Int = (kmh.coerceAtLeast(0) / 1.609344).roundToInt()
+
+        fun computeAverageSpeedKmh(distanceMeters: Double, durationMs: Long): Int {
+            if (distanceMeters <= 0.0 || durationMs < 1_000L) return 0
+            val hours = durationMs / 3_600_000.0
+            val km = distanceMeters / 1_000.0
+            return (km / hours).roundToInt().coerceAtLeast(0)
+        }
 
         fun computeKmh(speedMetersPerSecond: Float): Int {
             val rawKmh = speedMetersPerSecond.coerceAtLeast(0f) * MPS_TO_KMH

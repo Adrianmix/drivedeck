@@ -66,10 +66,23 @@ private data class ChangelogRelease(
 
 private val DRIVE_DECK_CHANGELOG = listOf(
     ChangelogRelease(
+        version = "2.0",
+        buildNumber = 5,
+        dateRes = R.string.app_settings_changelog_v2_0_date,
+        isLatest = true,
+        bullets = listOf(
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v2_0_item_1),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v2_0_item_2),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v2_0_item_3),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v2_0_item_4),
+            ChangelogBullet(ChangelogTagType.FIXED, R.string.app_settings_changelog_v2_0_item_5),
+        ),
+    ),
+    ChangelogRelease(
         version = "1.3",
         buildNumber = 4,
         dateRes = R.string.app_settings_changelog_v1_3_date,
-        isLatest = true,
+        isLatest = false,
         bullets = listOf(
             ChangelogBullet(ChangelogTagType.CHANGED, R.string.app_settings_changelog_v1_3_item_1),
             ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v1_3_item_2),

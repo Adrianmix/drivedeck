@@ -54,11 +54,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             val uiState by launcherViewModel.uiState.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
-            val isDarkTheme = when (uiState.settings.themeMode) {
-                ThemeMode.SYSTEM -> systemDark
-                ThemeMode.DARK -> true
-                ThemeMode.LIGHT -> false
-            }
+            val isDarkTheme = resolveEffectiveDarkTheme(
+                themeMode = uiState.settings.themeMode,
+                autoSunsetTheme = uiState.settings.autoSunsetTheme,
+                weather = uiState.weather,
+                systemDark = systemDark,
+            )
 
             val fullscreenEnabled = uiState.settings.fullscreenEnabled
             LaunchedEffect(isDarkTheme, fullscreenEnabled) {
@@ -179,7 +180,49 @@ class MainActivity : ComponentActivity() {
                     onSelectSpeedUnit = launcherViewModel::setSpeedUnit,
                     onSetSpeedLimit = launcherViewModel::setSpeedLimitValue,
                     onSelectVisualizerStyle = launcherViewModel::setVisualizerStyle,
-                    onResetTrip = launcherViewModel::resetTrip,
+                    onResetTrip = {
+                        if (launcherViewModel.resetTrip()) {
+                            showMessage(getString(R.string.journal_trip_saved))
+                        }
+                    },
+                    onSwitchActiveTrip = launcherViewModel::switchActiveTrip,
+                    onOpenJournal = launcherViewModel::openJournal,
+                    onCloseJournal = launcherViewModel::closeJournal,
+                    onSaveCurrentTripToJournal = {
+                        if (launcherViewModel.saveCurrentTripToJournal()) {
+                            showMessage(getString(R.string.journal_trip_saved))
+                        } else {
+                            showMessage(getString(R.string.journal_trip_too_short))
+                        }
+                    },
+                    onAddManualJournalEntry = launcherViewModel::addManualJournalEntry,
+                    onDeleteJournalEntry = launcherViewModel::deleteJournalEntry,
+                    onOpenNightClock = launcherViewModel::openNightClock,
+                    onCloseNightClock = launcherViewModel::closeNightClock,
+                    onToggleAutoSunsetTheme = launcherViewModel::setAutoSunsetTheme,
+                    onToggleAutoShowNavCard = launcherViewModel::setAutoShowNavCard,
+                    onToggleBtAutoPlay = launcherViewModel::setBtAutoPlay,
+                    onToggleClockFormat = launcherViewModel::toggleClockFormat,
+                    onNetworkClick = {
+                        val panelIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+                        } else {
+                            Intent(Settings.ACTION_WIFI_SETTINGS)
+                        }
+                        if (!launchExternalIntent(panelIntent) &&
+                            !launchExternalIntent(Intent(Settings.ACTION_WIFI_SETTINGS))
+                        ) {
+                            showMessage(getString(R.string.error_no_settings_app))
+                        }
+                    },
+                    onBluetoothClick = {
+                        val missing = missingRuntimePermissions(includeLocation = false, includeBluetooth = true)
+                        if (missing.isNotEmpty()) {
+                            permissionLauncher.launch(missing.toTypedArray())
+                        } else if (!launchExternalIntent(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))) {
+                            showMessage(getString(R.string.error_no_settings_app))
+                        }
+                    },
                     onTogglePlayPause = launcherViewModel::togglePlayPause,
                     onSkipPrevious = launcherViewModel::skipToPrevious,
                     onSkipNext = launcherViewModel::skipToNext,
@@ -259,13 +302,15 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             val state = launcherViewModel.uiState.value
-            val isDark = when (state.settings.themeMode) {
-                ThemeMode.SYSTEM -> (resources.configuration.uiMode and
-                    android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-                    android.content.res.Configuration.UI_MODE_NIGHT_YES
-                ThemeMode.DARK -> true
-                ThemeMode.LIGHT -> false
-            }
+            val systemDark = (resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+            val isDark = resolveEffectiveDarkTheme(
+                themeMode = state.settings.themeMode,
+                autoSunsetTheme = state.settings.autoSunsetTheme,
+                weather = state.weather,
+                systemDark = systemDark,
+            )
             applySystemBarsAppearance(
                 isDarkTheme = isDark,
                 fullscreenEnabled = currentFullscreenEnabled,
@@ -335,6 +380,30 @@ class MainActivity : ComponentActivity() {
         startActivity(intent)
         true
     }.getOrDefault(false)
+
+    private fun resolveEffectiveDarkTheme(
+        themeMode: ThemeMode,
+        autoSunsetTheme: Boolean,
+        weather: com.example.system.WeatherState,
+        systemDark: Boolean,
+    ): Boolean = when (themeMode) {
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+        ThemeMode.SYSTEM -> {
+            if (autoSunsetTheme) {
+                val sunrise = weather.sunriseMs
+                val sunset = weather.sunsetMs
+                if (sunrise != null && sunset != null) {
+                    val now = System.currentTimeMillis()
+                    now !in sunrise until sunset
+                } else {
+                    !weather.isDay
+                }
+            } else {
+                systemDark
+            }
+        }
+    }
 
     private fun copySupportEmail(email: String) {
         val clipboard = getSystemService(ClipboardManager::class.java)

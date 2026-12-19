@@ -37,9 +37,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,6 +76,7 @@ fun MediaSourcesCard(
     isPlaying: Boolean,
     navigationNotification: NavigationNotificationState,
     hasNotificationAccess: Boolean,
+    autoShowNavCard: Boolean,
     onLaunchApp: (InstalledApp) -> Unit,
     onAddQuickAppClick: () -> Unit,
     onOpenNavigationNotification: () -> Unit,
@@ -83,6 +87,17 @@ fun MediaSourcesCard(
     val cardShape = RoundedCornerShape(autoColors.cardSmallCornerRadius)
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val scope = rememberCoroutineScope()
+    var wasNavActive by remember { mutableStateOf(navigationNotification.isActive) }
+
+    LaunchedEffect(navigationNotification.isActive, autoShowNavCard) {
+        val isNowActive = navigationNotification.isActive
+        if (autoShowNavCard && !wasNavActive && isNowActive) {
+            pagerState.animateScrollToPage(1)
+        } else if (autoShowNavCard && wasNavActive && !isNowActive && pagerState.currentPage == 1) {
+            pagerState.animateScrollToPage(0)
+        }
+        wasNavActive = isNowActive
+    }
 
     BoxWithConstraints(
         modifier = modifier

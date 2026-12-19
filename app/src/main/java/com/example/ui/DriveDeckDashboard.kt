@@ -48,7 +48,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.LauncherUiState
 import com.example.R
 import com.example.apps.InstalledApp
+import com.example.data.ActiveTrip
 import com.example.data.DashboardTheme
+import com.example.data.JournalTag
 import com.example.data.RailButtonId
 import com.example.data.SpeedUnit
 import com.example.data.ThemeMode
@@ -56,14 +58,17 @@ import com.example.data.VisualizerStyle
 import com.example.media.AudioSpectrumState
 import com.example.media.MediaPlaybackState
 import com.example.navigation.NavigationNotificationState
+import com.example.system.WeatherTracker
 import kotlinx.coroutines.flow.StateFlow
 import com.example.ui.components.AppDrawerOverlay
 import com.example.ui.components.AppSettingsOverlay
+import com.example.ui.components.DriveJournalOverlay
 import com.example.ui.components.MediaCard
 import com.example.ui.components.MediaSourcesCard
 import com.example.ui.components.NavigationAppPickerOverlay
 import com.example.ui.components.NavigationDockBar
 import com.example.ui.components.NavigationRailBar
+import com.example.ui.components.NightClockOverlay
 import com.example.ui.components.PlaylistOverlay
 import com.example.ui.components.QuickAppsPickerOverlay
 import com.example.ui.components.RailOrderOverlay
@@ -102,6 +107,20 @@ fun DriveDeckDashboard(
     onSetSpeedLimit: (Int) -> Unit,
     onSelectVisualizerStyle: (VisualizerStyle) -> Unit,
     onResetTrip: () -> Unit,
+    onSwitchActiveTrip: (ActiveTrip) -> Unit,
+    onOpenJournal: () -> Unit,
+    onCloseJournal: () -> Unit,
+    onSaveCurrentTripToJournal: () -> Unit,
+    onAddManualJournalEntry: (JournalTag, String, String) -> Unit,
+    onDeleteJournalEntry: (String) -> Unit,
+    onOpenNightClock: () -> Unit,
+    onCloseNightClock: () -> Unit,
+    onToggleAutoSunsetTheme: (Boolean) -> Unit,
+    onToggleAutoShowNavCard: (Boolean) -> Unit,
+    onToggleBtAutoPlay: (Boolean) -> Unit,
+    onToggleClockFormat: () -> Unit,
+    onNetworkClick: () -> Unit,
+    onBluetoothClick: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
@@ -251,6 +270,12 @@ fun DriveDeckDashboard(
                     speedLimitValue = state.settings.speedLimitValue,
                     streetName = state.weather.streetName,
                     onToggleUnit = onToggleSpeedUnit,
+                    onSwitchTrip = onSwitchActiveTrip,
+                    onOpenJournal = {
+                        isVolumeOpen = false
+                        isSettingsMenuOpen = false
+                        onOpenJournal()
+                    },
                     onResetTrip = onResetTrip,
                     modifier = cardMod,
                 )
@@ -263,6 +288,7 @@ fun DriveDeckDashboard(
                     isPlaying = state.media.isPlaying,
                     navigationNotificationFlow = navigationNotificationFlow,
                     hasNotificationAccess = state.media.hasNotificationAccess,
+                    autoShowNavCard = state.settings.autoShowNavCard,
                     onLaunchApp = onLaunchApp,
                     onAddQuickAppClick = {
                         isVolumeOpen = false
@@ -338,6 +364,7 @@ fun DriveDeckDashboard(
                     ) {
                         TopStatusBar(
                             formattedTime = state.systemStatus.formattedTime,
+                            formattedDate = state.systemStatus.formattedDate,
                             weather = state.weather,
                             speedUnit = state.settings.speedUnit,
                             gpsStatus = state.locationSpeed.gpsStatus,
@@ -346,7 +373,15 @@ fun DriveDeckDashboard(
                             signalBars = state.systemStatus.signalBars,
                             bluetoothStatus = state.systemStatus.bluetoothStatus,
                             bluetoothDeviceName = state.systemStatus.bluetoothDeviceName,
+                            onClockClick = onToggleClockFormat,
                             onWeatherClick = onWeatherClick,
+                            onNetworkClick = onNetworkClick,
+                            onBluetoothClick = onBluetoothClick,
+                            onNightClockClick = {
+                                isVolumeOpen = false
+                                isSettingsMenuOpen = false
+                                onOpenNightClock()
+                            },
                             onRequestBluetoothPermission = onRequestBluetoothPermission,
                         )
 
@@ -635,6 +670,12 @@ fun DriveDeckDashboard(
                         exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)),
                         modifier = Modifier.fillMaxSize(),
                     ) {
+                        val sunriseText = state.weather.sunriseMs?.let {
+                            WeatherTracker.formatClockTime(it, state.settings.use24HourClock)
+                        }
+                        val sunsetText = state.weather.sunsetMs?.let {
+                            WeatherTracker.formatClockTime(it, state.settings.use24HourClock)
+                        }
                         AppSettingsOverlay(
                             themeMode = state.settings.themeMode,
                             dashboardTheme = state.settings.dashboardTheme,
@@ -642,6 +683,12 @@ fun DriveDeckDashboard(
                             speedLimitValue = state.settings.speedLimitValue,
                             visualizerStyle = state.settings.visualizerStyle,
                             fullscreenEnabled = state.settings.fullscreenEnabled,
+                            autoSunsetTheme = state.settings.autoSunsetTheme,
+                            sunriseTimeText = sunriseText,
+                            sunsetTimeText = sunsetText,
+                            autoShowNavCard = state.settings.autoShowNavCard,
+                            btAutoPlay = state.settings.btAutoPlay,
+                            journalEntryCount = state.journalEntries.size,
                             selectedNavigationApp = state.selectedNavigationApp,
                             quickAppsCount = state.quickApps.size,
                             hasNotificationAccess = state.media.hasNotificationAccess,
@@ -651,6 +698,17 @@ fun DriveDeckDashboard(
                             onSetSpeedLimit = onSetSpeedLimit,
                             onSelectVisualizerStyle = onSelectVisualizerStyle,
                             onToggleFullscreen = onToggleFullscreen,
+                            onToggleAutoSunsetTheme = onToggleAutoSunsetTheme,
+                            onToggleAutoShowNavCard = onToggleAutoShowNavCard,
+                            onToggleBtAutoPlay = onToggleBtAutoPlay,
+                            onOpenJournal = {
+                                onCloseAppSettings()
+                                onOpenJournal()
+                            },
+                            onOpenNightClock = {
+                                onCloseAppSettings()
+                                onOpenNightClock()
+                            },
                             onCustomizeRailOrder = onOpenRailOrder,
                             onChangeNavigationApp = onChangeNavigationApp,
                             onManageQuickApps = onOpenQuickAppsPicker,
@@ -659,6 +717,25 @@ fun DriveDeckDashboard(
                             onContactSupport = onContactSupport,
                             onCopySupportEmail = onCopySupportEmail,
                             onDismiss = onCloseAppSettings,
+                        )
+                    }
+
+                    // Drive Journal overlay
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.isJournalOpen,
+                        enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
+                        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        DriveJournalOverlay(
+                            entries = state.journalEntries,
+                            odometerMeters = state.locationSpeed.odometerMeters,
+                            activeTripDistanceMeters = state.locationSpeed.tripDistanceMeters,
+                            speedUnit = state.settings.speedUnit,
+                            onSaveCurrentTrip = onSaveCurrentTripToJournal,
+                            onAddManualEntry = onAddManualJournalEntry,
+                            onDeleteEntry = onDeleteJournalEntry,
+                            onDismiss = onCloseJournal,
                         )
                     }
 
@@ -978,6 +1055,23 @@ fun DriveDeckDashboard(
             }
         }
 
+        // Full-screen glare-free dimmed Night Clock overlay
+        androidx.compose.animation.AnimatedVisibility(
+            visible = state.isNightClockOpen,
+            enter = fadeIn(tween(240)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            NightClockOverlay(
+                formattedTime = state.systemStatus.formattedTime,
+                formattedDate = state.systemStatus.formattedDate,
+                locationSpeed = state.locationSpeed,
+                weather = state.weather,
+                speedUnit = state.settings.speedUnit,
+                onDismiss = onCloseNightClock,
+            )
+        }
+
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
@@ -1038,6 +1132,7 @@ private fun ReactiveMediaSourcesCard(
     isPlaying: Boolean,
     navigationNotificationFlow: StateFlow<NavigationNotificationState>,
     hasNotificationAccess: Boolean,
+    autoShowNavCard: Boolean,
     onLaunchApp: (InstalledApp) -> Unit,
     onAddQuickAppClick: () -> Unit,
     onOpenNavigationNotification: () -> Unit,
@@ -1051,6 +1146,7 @@ private fun ReactiveMediaSourcesCard(
         isPlaying = isPlaying,
         navigationNotification = navNotification,
         hasNotificationAccess = hasNotificationAccess,
+        autoShowNavCard = autoShowNavCard,
         onLaunchApp = onLaunchApp,
         onAddQuickAppClick = onAddQuickAppClick,
         onOpenNavigationNotification = {

@@ -4,6 +4,22 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [2.0] (versionCode 5) — 2026-12-19
+
+Major driving utility, Drive Journal, and Iran-friendly weather/geocoding fallback update.
+
+### Added
+- **Iran-Friendly Weather & Street/City Fallbacks:** Keyless fallback chain (`wttr.in` → `Open-Meteo` → `MET Norway`) for live weather and (`Android Geocoder` → `OpenStreetMap Nominatim` → `Komoot Photon` → `BigDataCloud`) for street and city lookup, plus offline NOAA sunrise/sunset calculation.
+- **Drive Journal:** Full-screen local journal (`drive_journal.json`) for saved trips, fuel stops, service records, and notes with category filter chips, summary pills, inline composer, and automatic saving when resetting trips ≥ 100 m (no backup/restore UI).
+- **Persistent Odometer & Dual Trip Meters:** Tracks lifetime odometer and independent `Trip A` / `Trip B` counters persisted across restarts.
+- **Auto Day/Night by Sun & Night Clock:** Automatically follows local sunrise/sunset when brightness is set to `Auto`, and adds a glare-free dimmed **Night Clock** overlay with live speed, date, temperature, and street/city line.
+- **Auto-Show Live Navigation Card:** Automatically slides the Quick Apps card to active turn-by-turn navigation notifications when a route starts and returns when navigation ends.
+- **Car-Friendly Media Gestures & Bluetooth Auto-Play:** Swipe left/right on album art to skip next/previous, double-tap to play/pause, single-tap to open the player, and optionally resume playback when Bluetooth audio connects.
+- **Interactive Top Bar Shortcuts:** Tapping the clock toggles 12h/24h format (with date underneath), tapping Wi-Fi/Network opens the internet panel/Wi-Fi settings, tapping Bluetooth opens Bluetooth settings (or requests permission), and tapping the moon icon launches **Night Clock**.
+
+### Fixed
+- **RTL Telemetry Isolation:** Wrapped numeric telemetry values, clocks, temperatures, and units in LTR layout direction so speedometers, Trip A/B counters, and journal metrics never reverse on RTL locales while preserving RTL street names and Persian notes.
+
 ## [1.3] (versionCode 4) — 2026-12-19
 
 Music player layout alignment and scrolling text polish.

@@ -121,6 +121,12 @@ fun AppSettingsOverlay(
     speedLimitValue: Int,
     visualizerStyle: VisualizerStyle,
     fullscreenEnabled: Boolean,
+    autoSunsetTheme: Boolean,
+    sunriseTimeText: String?,
+    sunsetTimeText: String?,
+    autoShowNavCard: Boolean,
+    btAutoPlay: Boolean,
+    journalEntryCount: Int,
     selectedNavigationApp: InstalledApp?,
     quickAppsCount: Int,
     hasNotificationAccess: Boolean,
@@ -130,6 +136,11 @@ fun AppSettingsOverlay(
     onSetSpeedLimit: (Int) -> Unit,
     onSelectVisualizerStyle: (VisualizerStyle) -> Unit,
     onToggleFullscreen: (Boolean) -> Unit,
+    onToggleAutoSunsetTheme: (Boolean) -> Unit,
+    onToggleAutoShowNavCard: (Boolean) -> Unit,
+    onToggleBtAutoPlay: (Boolean) -> Unit,
+    onOpenJournal: () -> Unit,
+    onOpenNightClock: () -> Unit,
     onCustomizeRailOrder: () -> Unit,
     onChangeNavigationApp: () -> Unit,
     onManageQuickApps: () -> Unit,
@@ -279,10 +290,15 @@ fun AppSettingsOverlay(
                                 themeMode = themeMode,
                                 dashboardTheme = dashboardTheme,
                                 fullscreenEnabled = fullscreenEnabled,
+                                autoSunsetTheme = autoSunsetTheme,
+                                sunriseTimeText = sunriseTimeText,
+                                sunsetTimeText = sunsetTimeText,
                                 compactHeight = compactHeight,
                                 onSelectThemeMode = onSelectThemeMode,
                                 onOpenThemes = { selectedCategory = SettingsCategory.THEMES },
                                 onToggleFullscreen = onToggleFullscreen,
+                                onToggleAutoSunsetTheme = onToggleAutoSunsetTheme,
+                                onOpenNightClock = onOpenNightClock,
                                 onCustomizeRailOrder = onCustomizeRailOrder,
                             )
 
@@ -297,14 +313,20 @@ fun AppSettingsOverlay(
                             SettingsCategory.DRIVING -> DrivingSettingsSection(
                                 speedUnit = speedUnit,
                                 speedLimitValue = speedLimitValue,
+                                autoShowNavCard = autoShowNavCard,
+                                journalEntryCount = journalEntryCount,
                                 onSelectSpeedUnit = onSelectSpeedUnit,
                                 onSetSpeedLimit = onSetSpeedLimit,
+                                onToggleAutoShowNavCard = onToggleAutoShowNavCard,
+                                onOpenJournal = onOpenJournal,
                             )
 
                             SettingsCategory.MEDIA -> MediaSettingsSection(
                                 visualizerStyle = visualizerStyle,
+                                btAutoPlay = btAutoPlay,
                                 hasNotificationAccess = hasNotificationAccess,
                                 onSelectVisualizerStyle = onSelectVisualizerStyle,
+                                onToggleBtAutoPlay = onToggleBtAutoPlay,
                                 onOpenNotificationAccess = onOpenNotificationAccess,
                             )
 

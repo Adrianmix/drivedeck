@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -50,6 +51,7 @@ enum class BluetoothStatus {
 
 data class SystemStatusState(
     val formattedTime: String = "",
+    val formattedDate: String = "",
     val networkType: NetworkType = NetworkType.OFFLINE,
     val wifiName: String = "",
     val signalBars: Int = 0,
@@ -81,8 +83,13 @@ class SystemStatusMonitor(context: Context) {
     private val bluetoothManager =
         appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
 
-    private val timeFormatter: DateTimeFormatter =
-        DateTimeFormatter.ofPattern("hh:mm a", Locale.getDefault())
+    private val timeFormatter12: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+    private val timeFormatter24: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+    private val dateFormatter: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
+    private var use24HourClock: Boolean = false
 
     private var a2dpProxy: BluetoothA2dp? = null
     private var headsetProxy: BluetoothHeadset? = null
@@ -248,6 +255,12 @@ class SystemStatusMonitor(context: Context) {
         runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
     }
 
+    fun setUse24HourClock(enabled: Boolean) {
+        if (use24HourClock == enabled) return
+        use24HourClock = enabled
+        refreshTime()
+    }
+
     fun refreshAll() {
         refreshTime()
         refreshVolume()
@@ -352,6 +365,7 @@ class SystemStatusMonitor(context: Context) {
         val (btStatus, btName) = readBluetoothInfo()
         return SystemStatusState(
             formattedTime = formatNow(),
+            formattedDate = formatDateNow(),
             networkType = netType,
             wifiName = wifiName,
             signalBars = bars,
@@ -371,11 +385,21 @@ class SystemStatusMonitor(context: Context) {
             0
         }
 
-    private fun formatNow(): String =
-        LocalTime.now().format(timeFormatter).uppercase(Locale.getDefault())
+    private fun formatNow(): String {
+        val formatter = if (use24HourClock) timeFormatter24 else timeFormatter12
+        return LocalTime.now().format(formatter).uppercase(Locale.US)
+    }
+
+    private fun formatDateNow(): String =
+        LocalDate.now().format(dateFormatter)
 
     private fun refreshTime() {
-        _state.update { it.copy(formattedTime = formatNow()) }
+        _state.update {
+            it.copy(
+                formattedTime = formatNow(),
+                formattedDate = formatDateNow(),
+            )
+        }
     }
 
     private fun refreshVolume() {

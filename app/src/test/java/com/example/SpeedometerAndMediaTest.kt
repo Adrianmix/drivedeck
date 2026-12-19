@@ -393,4 +393,45 @@ class SpeedometerAndMediaTest {
             ),
         )
     }
+
+    @Test
+    fun mapsFallbackWeatherCodesAndComputesSolarTimes() {
+        assertEquals(WeatherCondition.CLEAR, WeatherTracker.mapWwoCode(113))
+        assertEquals(WeatherCondition.PARTLY_CLOUDY, WeatherTracker.mapWwoCode(116))
+        assertEquals(WeatherCondition.CLOUDY, WeatherTracker.mapWwoCode(119))
+        assertEquals(WeatherCondition.FOG, WeatherTracker.mapWwoCode(248))
+        assertEquals(WeatherCondition.RAIN, WeatherTracker.mapWwoCode(296))
+        assertEquals(WeatherCondition.SNOW, WeatherTracker.mapWwoCode(332))
+        assertEquals(WeatherCondition.THUNDERSTORM, WeatherTracker.mapWwoCode(389))
+
+        assertEquals(WeatherCondition.CLEAR, WeatherTracker.mapMetNoSymbol("clearsky_day"))
+        assertEquals(WeatherCondition.PARTLY_CLOUDY, WeatherTracker.mapMetNoSymbol("partlycloudy_night"))
+        assertEquals(WeatherCondition.CLOUDY, WeatherTracker.mapMetNoSymbol("cloudy"))
+        assertEquals(WeatherCondition.FOG, WeatherTracker.mapMetNoSymbol("fog"))
+        assertEquals(WeatherCondition.RAIN, WeatherTracker.mapMetNoSymbol("lightrain"))
+        assertEquals(WeatherCondition.SNOW, WeatherTracker.mapMetNoSymbol("heavysnow"))
+        assertEquals(WeatherCondition.THUNDERSTORM, WeatherTracker.mapMetNoSymbol("rainshowersandthunder_day"))
+
+        val tehranTz = java.util.TimeZone.getTimeZone("Asia/Tehran")
+        // 2026-06-21 12:00 UTC -> midday in Tehran (summer solstice)
+        val middayEpoch = 1_782_043_200_000L
+        val solar = WeatherTracker.computeSolarTimes(35.6892, 51.3890, middayEpoch, tehranTz)
+        assertTrue(solar != null)
+        assertTrue(solar!!.sunsetMs > solar.sunriseMs)
+        assertTrue(solar.isDayAt(middayEpoch))
+        val sunrise24 = WeatherTracker.formatClockTime(solar.sunriseMs, use24Hour = true, timeZone = tehranTz)
+        val sunrise12 = WeatherTracker.formatClockTime(solar.sunriseMs, use24Hour = false, timeZone = tehranTz)
+        assertTrue(sunrise24.matches(Regex("\\d{2}:\\d{2}")))
+        assertTrue(sunrise12.endsWith("AM"))
+    }
+
+    @Test
+    fun computesAverageSpeedAndKmhToMph() {
+        assertEquals(0, SpeedometerTracker.computeAverageSpeedKmh(0.0, 60_000L))
+        assertEquals(0, SpeedometerTracker.computeAverageSpeedKmh(500.0, 500L))
+        // 10 km in 10 minutes = 60 km/h
+        assertEquals(60, SpeedometerTracker.computeAverageSpeedKmh(10_000.0, 600_000L))
+        assertEquals(62, SpeedometerTracker.kmhToMph(100))
+        assertEquals(0, SpeedometerTracker.kmhToMph(-10))
+    }
 }

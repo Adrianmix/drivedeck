@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -45,8 +46,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -61,6 +64,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -69,10 +73,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.ActiveTrip
 import com.example.data.SpeedUnit
 import com.example.system.GpsStatus
 import com.example.system.LocationSpeedState
@@ -105,6 +111,8 @@ fun SpeedometerCard(
     speedLimitValue: Int,
     streetName: String,
     onToggleUnit: () -> Unit,
+    onSwitchTrip: (ActiveTrip) -> Unit,
+    onOpenJournal: () -> Unit,
     onResetTrip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -246,9 +254,21 @@ fun SpeedometerCard(
         distanceMeters = locationSpeed.tripDistanceMeters,
         useMiles = useImperial,
     )
+    val odometerFormatted = SpeedometerTracker.formatDistanceValue(
+        distanceMeters = locationSpeed.odometerMeters,
+        useMiles = useImperial,
+    )
     val tripDistanceText = stringResource(
         if (useImperial) R.string.speed_unit_mi_decimal else R.string.speed_unit_km_decimal,
         distanceFormatted,
+    )
+    val odometerText = stringResource(
+        if (useImperial) R.string.speed_unit_mi_decimal else R.string.speed_unit_km_decimal,
+        odometerFormatted,
+    )
+    val tripLabel = stringResource(
+        if (locationSpeed.activeTrip == ActiveTrip.TRIP_A) R.string.speed_trip_a_label
+        else R.string.speed_trip_b_label,
     )
     val tripTimeText = SpeedometerTracker.formatTripDuration(locationSpeed.tripDurationMs)
     val maxSpeedText = "$maxSpeed $unitLabel"
@@ -360,7 +380,7 @@ fun SpeedometerCard(
                     color = autoColors.railDivider.copy(alpha = 0.55f),
                 )
 
-                // Right: Compact automotive telemetry panel
+                // Right: Compact automotive telemetry panel with Trip A/B, Odometer, and Journal
                 Column(
                     modifier = Modifier
                         .weight(0.44f)
@@ -384,9 +404,18 @@ fun SpeedometerCard(
                     HorizontalDivider(thickness = 1.dp, color = autoColors.cardBorder)
                     TelemetryStatRow(
                         icon = Icons.Rounded.Route,
-                        label = stringResource(R.string.speed_trip_distance_label),
+                        label = tripLabel,
                         value = tripDistanceText,
                         compact = compactHeight,
+                        onClick = {
+                            val next = if (locationSpeed.activeTrip == ActiveTrip.TRIP_A) {
+                                ActiveTrip.TRIP_B
+                            } else {
+                                ActiveTrip.TRIP_A
+                            }
+                            onSwitchTrip(next)
+                        },
+                        testTag = "speedometer_trip_switch",
                     )
                     HorizontalDivider(thickness = 1.dp, color = autoColors.cardBorder)
                     Row(
@@ -397,23 +426,36 @@ fun SpeedometerCard(
                         Column(modifier = Modifier.weight(1f)) {
                             MiniStatLine(
                                 icon = Icons.Rounded.Schedule,
-                                text = tripTimeText,
+                                text = "$tripTimeText · $odometerText",
                             )
                             MiniStatLine(
                                 icon = Icons.Rounded.Speed,
                                 text = "${stringResource(R.string.speed_max_label)} $maxSpeedText",
                             )
                         }
-                        IconButton(
-                            onClick = onResetTrip,
-                            modifier = Modifier.testTag("speedometer_reset_trip_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.RestartAlt,
-                                contentDescription = stringResource(R.string.cd_reset_trip),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(19.dp),
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = onOpenJournal,
+                                modifier = Modifier.testTag("speedometer_journal_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MenuBook,
+                                    contentDescription = stringResource(R.string.cd_open_journal),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = onResetTrip,
+                                modifier = Modifier.testTag("speedometer_reset_trip_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RestartAlt,
+                                    contentDescription = stringResource(R.string.cd_reset_trip),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -440,6 +482,20 @@ fun SpeedometerCard(
                     .fillMaxSize()
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
+                IconButton(
+                    onClick = onOpenJournal,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .testTag("speedometer_journal_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MenuBook,
+                        contentDescription = stringResource(R.string.cd_open_journal),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+
                 IconButton(
                     onClick = onResetTrip,
                     modifier = Modifier
@@ -497,15 +553,17 @@ fun SpeedometerCard(
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CompactChipText(compassText)
-                        CompactChipText(altitudeText)
-                        CompactChipText(tripDistanceText)
-                        CompactChipText(maxSpeedText)
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CompactChipText(compassText)
+                            CompactChipText(altitudeText)
+                            CompactChipText(tripDistanceText)
+                            CompactChipText(maxSpeedText)
+                        }
                     }
                 }
             }
@@ -872,11 +930,25 @@ private fun TelemetryStatRow(
     value: String,
     compact: Boolean,
     iconRotation: Float = 0f,
+    onClick: (() -> Unit)? = null,
+    testTag: String? = null,
 ) {
+    val baseModifier = Modifier
+        .fillMaxWidth()
+        .let { m ->
+            if (onClick != null) {
+                m.minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onClick)
+            } else {
+                m
+            }
+        }
+        .let { m -> if (testTag != null) m.testTag(testTag) else m }
+        .padding(vertical = if (compact) 1.dp else 3.dp)
+
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = if (compact) 1.dp else 3.dp),
+        modifier = baseModifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -892,22 +964,25 @@ private fun TelemetryStatRow(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = if (compact) 10.sp else 11.sp,
+                fontWeight = if (onClick != null) FontWeight.SemiBold else FontWeight.Normal,
             ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (onClick != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
         )
         Spacer(modifier = Modifier.weight(1f))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontSize = if (compact) 12.sp else 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = TabularFigures,
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = if (compact) 12.sp else 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = TabularFigures,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -926,29 +1001,33 @@ private fun MiniStatLine(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(12.dp),
         )
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
-                fontFeatureSettings = TabularFigures,
-            ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontFeatureSettings = TabularFigures,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
 @Composable
 private fun CompactChipText(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall.copy(
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Medium,
-            fontFeatureSettings = TabularFigures,
-        ),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-    )
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = TabularFigures,
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
 }

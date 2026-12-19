@@ -4,8 +4,10 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -38,6 +40,11 @@ enum class DashboardTheme {
 enum class SpeedUnit {
     KMH,
     MPH,
+}
+
+enum class ActiveTrip {
+    TRIP_A,
+    TRIP_B,
 }
 
 enum class VisualizerStyle {
@@ -82,6 +89,18 @@ data class LauncherSettings(
     val fullscreenEnabled: Boolean = true,
     val railButtonOrder: List<RailButtonId> = RailButtonId.DEFAULT_ORDER,
     val visualizerStyle: VisualizerStyle = VisualizerStyle.SILK_WAVES,
+    val autoSunsetTheme: Boolean = false,
+    val autoShowNavCard: Boolean = true,
+    val btAutoPlay: Boolean = false,
+    val use24HourClock: Boolean = false,
+    val activeTrip: ActiveTrip = ActiveTrip.TRIP_A,
+    val odometerMeters: Double = 0.0,
+    val tripAMeters: Double = 0.0,
+    val tripADurationMs: Long = 0L,
+    val tripAMaxKmh: Int = 0,
+    val tripBMeters: Double = 0.0,
+    val tripBDurationMs: Long = 0L,
+    val tripBMaxKmh: Int = 0,
 )
 
 class LauncherPreferences(private val context: Context) {
@@ -97,6 +116,18 @@ class LauncherPreferences(private val context: Context) {
         val FULLSCREEN_ENABLED = booleanPreferencesKey("fullscreen_enabled")
         val RAIL_BUTTON_ORDER = stringPreferencesKey("rail_button_order")
         val VISUALIZER_STYLE = stringPreferencesKey("visualizer_style")
+        val AUTO_SUNSET_THEME = booleanPreferencesKey("auto_sunset_theme")
+        val AUTO_SHOW_NAV_CARD = booleanPreferencesKey("auto_show_nav_card")
+        val BT_AUTO_PLAY = booleanPreferencesKey("bt_auto_play")
+        val USE_24_HOUR_CLOCK = booleanPreferencesKey("use_24_hour_clock")
+        val ACTIVE_TRIP = stringPreferencesKey("active_trip")
+        val ODOMETER_METERS = doublePreferencesKey("odometer_meters")
+        val TRIP_A_METERS = doublePreferencesKey("trip_a_meters")
+        val TRIP_A_DURATION_MS = longPreferencesKey("trip_a_duration_ms")
+        val TRIP_A_MAX_KMH = intPreferencesKey("trip_a_max_kmh")
+        val TRIP_B_METERS = doublePreferencesKey("trip_b_meters")
+        val TRIP_B_DURATION_MS = longPreferencesKey("trip_b_duration_ms")
+        val TRIP_B_MAX_KMH = intPreferencesKey("trip_b_max_kmh")
     }
 
     val settingsFlow: Flow<LauncherSettings> = context.launcherDataStore.data.map { prefs ->
@@ -114,6 +145,13 @@ class LauncherPreferences(private val context: Context) {
         val fullscreen = prefs[Keys.FULLSCREEN_ENABLED] ?: true
         val railOrder = decodeRailOrder(prefs[Keys.RAIL_BUTTON_ORDER].orEmpty())
         val visualizerStyle = decodeVisualizerStyle(prefs[Keys.VISUALIZER_STYLE])
+        val autoSunset = prefs[Keys.AUTO_SUNSET_THEME] ?: false
+        val autoShowNav = prefs[Keys.AUTO_SHOW_NAV_CARD] ?: true
+        val btAutoPlay = prefs[Keys.BT_AUTO_PLAY] ?: false
+        val use24h = prefs[Keys.USE_24_HOUR_CLOCK] ?: false
+        val activeTrip = prefs[Keys.ACTIVE_TRIP]?.let { raw ->
+            ActiveTrip.entries.firstOrNull { it.name == raw }
+        } ?: ActiveTrip.TRIP_A
         LauncherSettings(
             themeMode = theme,
             dashboardTheme = dashboardTheme,
@@ -125,6 +163,18 @@ class LauncherPreferences(private val context: Context) {
             fullscreenEnabled = fullscreen,
             railButtonOrder = railOrder,
             visualizerStyle = visualizerStyle,
+            autoSunsetTheme = autoSunset,
+            autoShowNavCard = autoShowNav,
+            btAutoPlay = btAutoPlay,
+            use24HourClock = use24h,
+            activeTrip = activeTrip,
+            odometerMeters = (prefs[Keys.ODOMETER_METERS] ?: 0.0).coerceAtLeast(0.0),
+            tripAMeters = (prefs[Keys.TRIP_A_METERS] ?: 0.0).coerceAtLeast(0.0),
+            tripADurationMs = (prefs[Keys.TRIP_A_DURATION_MS] ?: 0L).coerceAtLeast(0L),
+            tripAMaxKmh = (prefs[Keys.TRIP_A_MAX_KMH] ?: 0).coerceAtLeast(0),
+            tripBMeters = (prefs[Keys.TRIP_B_METERS] ?: 0.0).coerceAtLeast(0.0),
+            tripBDurationMs = (prefs[Keys.TRIP_B_DURATION_MS] ?: 0L).coerceAtLeast(0L),
+            tripBMaxKmh = (prefs[Keys.TRIP_B_MAX_KMH] ?: 0).coerceAtLeast(0),
         )
     }
 
@@ -184,6 +234,58 @@ class LauncherPreferences(private val context: Context) {
     suspend fun setVisualizerStyle(style: VisualizerStyle) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.VISUALIZER_STYLE] = style.name
+        }
+    }
+
+    suspend fun setAutoSunsetTheme(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.AUTO_SUNSET_THEME] = enabled
+        }
+    }
+
+    suspend fun setAutoShowNavCard(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.AUTO_SHOW_NAV_CARD] = enabled
+        }
+    }
+
+    suspend fun setBtAutoPlay(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.BT_AUTO_PLAY] = enabled
+        }
+    }
+
+    suspend fun setUse24HourClock(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.USE_24_HOUR_CLOCK] = enabled
+        }
+    }
+
+    suspend fun setActiveTrip(trip: ActiveTrip) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_TRIP] = trip.name
+        }
+    }
+
+    suspend fun saveTripStats(
+        activeTrip: ActiveTrip,
+        odometerMeters: Double,
+        tripAMeters: Double,
+        tripADurationMs: Long,
+        tripAMaxKmh: Int,
+        tripBMeters: Double,
+        tripBDurationMs: Long,
+        tripBMaxKmh: Int,
+    ) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_TRIP] = activeTrip.name
+            prefs[Keys.ODOMETER_METERS] = odometerMeters.coerceAtLeast(0.0)
+            prefs[Keys.TRIP_A_METERS] = tripAMeters.coerceAtLeast(0.0)
+            prefs[Keys.TRIP_A_DURATION_MS] = tripADurationMs.coerceAtLeast(0L)
+            prefs[Keys.TRIP_A_MAX_KMH] = tripAMaxKmh.coerceAtLeast(0)
+            prefs[Keys.TRIP_B_METERS] = tripBMeters.coerceAtLeast(0.0)
+            prefs[Keys.TRIP_B_DURATION_MS] = tripBDurationMs.coerceAtLeast(0L)
+            prefs[Keys.TRIP_B_MAX_KMH] = tripBMaxKmh.coerceAtLeast(0)
         }
     }
 

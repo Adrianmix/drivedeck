@@ -221,6 +221,16 @@ class MediaSessionHelper(
         }
     }
 
+    fun play() {
+        if (_state.value.isPlaying) return
+        val controller = activeCompatController
+        if (controller != null) {
+            controller.transportControls.play()
+        } else {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+        }
+    }
+
     fun skipToNext() {
         val controller = activeCompatController
         if (controller != null) {

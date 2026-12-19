@@ -30,11 +30,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.ViewSidebar
@@ -84,10 +88,15 @@ internal fun DisplaySettingsSection(
     themeMode: ThemeMode,
     dashboardTheme: DashboardTheme,
     fullscreenEnabled: Boolean,
+    autoSunsetTheme: Boolean,
+    sunriseTimeText: String?,
+    sunsetTimeText: String?,
     compactHeight: Boolean,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onOpenThemes: () -> Unit,
     onToggleFullscreen: (Boolean) -> Unit,
+    onToggleAutoSunsetTheme: (Boolean) -> Unit,
+    onOpenNightClock: () -> Unit,
     onCustomizeRailOrder: () -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
@@ -189,6 +198,45 @@ internal fun DisplaySettingsSection(
 
             SettingsHairlineDivider()
 
+            val sunSubtitle = if (!sunriseTimeText.isNullOrBlank() && !sunsetTimeText.isNullOrBlank()) {
+                stringResource(
+                    R.string.app_settings_auto_sunset_times,
+                    sunriseTimeText,
+                    sunsetTimeText,
+                )
+            } else {
+                stringResource(R.string.app_settings_auto_sunset_body)
+            }
+            SettingsRowItem(
+                icon = Icons.Rounded.NightsStay,
+                title = stringResource(R.string.app_settings_auto_sunset),
+                subtitle = sunSubtitle,
+            ) {
+                Switch(
+                    checked = autoSunsetTheme,
+                    onCheckedChange = onToggleAutoSunsetTheme,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.testTag("settings_auto_sunset_switch"),
+                )
+            }
+
+            SettingsHairlineDivider()
+
+            SettingsRowItem(
+                icon = Icons.Rounded.Bedtime,
+                title = stringResource(R.string.app_settings_night_clock),
+                subtitle = stringResource(R.string.app_settings_night_clock_body),
+                onClick = onOpenNightClock,
+                testTag = "settings_night_clock_button",
+            ) {
+                ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
+            }
+
+            SettingsHairlineDivider()
+
             SettingsRowItem(
                 icon = Icons.Rounded.ViewSidebar,
                 title = stringResource(R.string.app_settings_rail_order),
@@ -207,8 +255,12 @@ internal fun DisplaySettingsSection(
 internal fun DrivingSettingsSection(
     speedUnit: SpeedUnit,
     speedLimitValue: Int,
+    autoShowNavCard: Boolean,
+    journalEntryCount: Int,
     onSelectSpeedUnit: (SpeedUnit) -> Unit,
     onSetSpeedLimit: (Int) -> Unit,
+    onToggleAutoShowNavCard: (Boolean) -> Unit,
+    onOpenJournal: () -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
     val unitLabel = stringResource(
@@ -498,14 +550,51 @@ internal fun DrivingSettingsSection(
                 }
             }
         }
+
+        // Trip & Navigation Automations
+        SettingsGroupCard(title = stringResource(R.string.app_settings_section_trip_nav)) {
+            SettingsRowItem(
+                icon = Icons.Rounded.Navigation,
+                title = stringResource(R.string.app_settings_auto_show_nav),
+                subtitle = stringResource(R.string.app_settings_auto_show_nav_body),
+            ) {
+                Switch(
+                    checked = autoShowNavCard,
+                    onCheckedChange = onToggleAutoShowNavCard,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.testTag("settings_auto_show_nav_switch"),
+                )
+            }
+
+            SettingsHairlineDivider()
+
+            SettingsRowItem(
+                icon = Icons.Rounded.MenuBook,
+                title = stringResource(R.string.app_settings_drive_journal),
+                subtitle = if (journalEntryCount == 1) {
+                    stringResource(R.string.app_settings_drive_journal_count_single)
+                } else {
+                    stringResource(R.string.app_settings_drive_journal_count, journalEntryCount)
+                },
+                onClick = onOpenJournal,
+                testTag = "settings_open_journal_button",
+            ) {
+                ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
+            }
+        }
     }
 }
 
 @Composable
 internal fun MediaSettingsSection(
     visualizerStyle: VisualizerStyle,
+    btAutoPlay: Boolean,
     hasNotificationAccess: Boolean,
     onSelectVisualizerStyle: (VisualizerStyle) -> Unit,
+    onToggleBtAutoPlay: (Boolean) -> Unit,
     onOpenNotificationAccess: () -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
@@ -656,6 +745,24 @@ internal fun MediaSettingsSection(
                     ),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = if (hasNotificationAccess) MaterialTheme.colorScheme.onSurface else PureObsidian,
+                )
+            }
+        }
+
+        SettingsGroupCard(title = stringResource(R.string.app_settings_section_playback)) {
+            SettingsRowItem(
+                icon = Icons.Rounded.BluetoothAudio,
+                title = stringResource(R.string.app_settings_bt_auto_play),
+                subtitle = stringResource(R.string.app_settings_bt_auto_play_body),
+            ) {
+                Switch(
+                    checked = btAutoPlay,
+                    onCheckedChange = onToggleBtAutoPlay,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.testTag("settings_bt_auto_play_switch"),
                 )
             }
         }
