@@ -4,6 +4,17 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [1.3] (versionCode 4) — 2026-12-19
+
+Music player layout alignment and scrolling text polish.
+
+### Added
+- **Auto-Scrolling Track Metadata:** Added smooth `basicMarquee` horizontal scrolling on long track **titles**, **artist names**, and **album labels** (resets cleanly on track changes and stays static when text fits).
+
+### Changed
+- **Docked Player Controls & Top Music Info:** Anchored album artwork and track info cleanly toward the top of the music card while docking the seekbar, timestamps, and playback transport buttons firmly to the bottom.
+- **Tighter Seekbar & Timestamp Spacing:** Reduced the stacked seekbar section height from `88dp` to `52dp` so elapsed/total timestamps sit right beneath the seekbar line while preserving a full `48dp` touch target on the remaining/total toggle.
+
 ## [1.2] (versionCode 3) — 2026-12-19
 
 Responsive music player fix across all phone sizes and cockpit themes.
