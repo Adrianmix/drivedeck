@@ -21,9 +21,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
@@ -33,7 +35,6 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -115,7 +116,7 @@ fun RailOrderOverlay(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ViewSidebar,
+                        imageVector = Icons.AutoMirrored.Rounded.ViewSidebar,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(24.dp),
@@ -364,6 +365,7 @@ private fun railButtonIcon(id: RailButtonId): ImageVector = when (id) {
     RailButtonId.HOME -> Icons.Rounded.Home
     RailButtonId.NAVIGATION -> Icons.Rounded.Navigation
     RailButtonId.PHONE -> Icons.Rounded.Call
+    RailButtonId.BLUETOOTH_PLAYER -> Icons.Rounded.BluetoothAudio
     RailButtonId.VOLUME -> Icons.AutoMirrored.Rounded.VolumeUp
 }
 
@@ -376,6 +378,7 @@ private fun railButtonLabel(id: RailButtonId): String = stringResource(
         RailButtonId.HOME -> R.string.rail_label_home
         RailButtonId.NAVIGATION -> R.string.rail_label_navigation
         RailButtonId.PHONE -> R.string.rail_label_phone
+        RailButtonId.BLUETOOTH_PLAYER -> R.string.rail_label_bluetooth_player
         RailButtonId.VOLUME -> R.string.rail_label_volume
     },
 )

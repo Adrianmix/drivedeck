@@ -67,19 +67,11 @@ jobs:
       - name: Prepare debug keystore
         run: |
           set -euo pipefail
-          if [ -s debug.keystore.base64 ]; then
-            tr -d '\r\n ' < debug.keystore.base64 | base64 --decode > debug.keystore
-          elif [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+          if [ ! -s debug.keystore.base64 ]; then
+            echo "::error::debug.keystore.base64 is missing or empty. Refusing to generate a random key that breaks in-place app updates."
+            exit 1
           fi
+          tr -d '\r\n ' < debug.keystore.base64 | base64 --decode > debug.keystore
 
       - name: Prepare release keystore
         if: env.BUILD_TYPE == 'release'

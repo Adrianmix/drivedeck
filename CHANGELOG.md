@@ -4,6 +4,31 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [2.6] (versionCode 11) — 2026-12-19
+
+Continuous idle visualizer flow and consistent APK update signing.
+
+### Changed
+- **Always-Flowing Idle/Paused Visualizer:** Kept the album-art visualizer animation clock running continuously across all 5 styles so waves, bars, halos, and rings flow smoothly even when nothing is playing or playback is paused (stepping up energy slightly during active playback).
+
+### Fixed
+- **APK Updates Requiring Uninstall (GitHub Workflows):** Updated `.github/workflows/release-apk.yml` to restore the repository's committed `debug.keystore.base64` instead of generating a new random signing key on every run (and removed obsolete Neshan API key checks, upgraded to Java 21, and added versioned APK filenames). Also updated `.github/workflows/android-build.yml` to fail fast if `debug.keystore.base64` is missing so CI builds can never silently mint an incompatible key. *(If you previously installed an APK signed with a random key from the old workflow, uninstall once to switch to the shared key; all future updates will install cleanly in place.)*
+
+## [2.5] (versionCode 10) — 2026-12-19
+
+Real car head-unit refinements: fullscreen keyboard bar recovery, default EQ/DSP and Bluetooth player pickers, consolidated System Settings, and volume-independent visualizer.
+
+### Added
+- **Default Equalizer (EQ) App Picker:** Tapping the **EQ** button on the player opens your selected default equalizer/DSP app (or prompts a searchable picker with DSP/EQ detection and a **System EQ** fallback shortcut on first tap). Also configurable under **App Settings → System**.
+- **Bluetooth Player Sidebar Button & Picker:** Added a **BT Player** (`RailButtonId.BLUETOOTH_PLAYER`) icon to the navigation rail/dock that opens your selected default Bluetooth music app (or opens a searchable picker on first tap). Also configurable under **App Settings → System** and reorderable/hideable in **Sidebar Buttons**.
+
+### Changed
+- **System Settings Moved Inside App Settings:** Tapping the sidebar **Settings** button now opens **App Settings** directly, and **System Settings** is accessible from **App Settings → System**.
+- **Volume-Independent Visualizer:** Decoupled the album-art visualizer animations and ambient glow/border/shadow intensity from the reported device volume so animations always play at normal size on car head units that use custom MCU volume controllers (note: the sidebar **Volume** button can also be hidden under **App Settings → Display → Sidebar Buttons**).
+
+### Fixed
+- **Status Bar Re-Hiding After Keyboard Close:** Re-applies immersive fullscreen bar hiding when the on-screen keyboard closes (including a short fallback retry if a head unit leaves the status bar pinned).
+
 ## [2.4] (versionCode 9) — 2026-12-19
 
 Head-unit performance optimizations and codebase cleanup.

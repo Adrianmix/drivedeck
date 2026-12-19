@@ -10,11 +10,11 @@ DriveDeck is a lightweight, single-activity native Android multimedia Home launc
   - Adapts smoothly across compact landscape phones and wide head-unit displays (e.g., 1024×600, 1280×720, 1920×720, 1920×1080).
 - **Hero Now Playing Console:**
   - Controls active media apps (Spotify, YouTube Music, podcast players, Bluetooth audio, etc.) via Android's `MediaSessionManager` and a `NotificationListenerService`.
-  - Displays high-resolution album artwork with ambient tinting and **5 selectable audio-reactive visualizer styles** (`Silk Waves`, `Prism RGB`, `Radial Bars`, `Ambient Glow`, `Pulse Rings`) with volume-scaled glow and brightness.
-  - Uses normalized FFT + waveform audio capture where supported by the device, with a smooth volume-scaled animated fallback on devices/emulators that restrict global audio capture.
+  - Displays high-resolution album artwork with ambient tinting and **5 selectable audio-reactive visualizer styles** (`Silk Waves`, `Prism RGB`, `Radial Bars`, `Ambient Glow`, `Pulse Rings`) that flow continuously in idle, paused, and playing states regardless of reported device volume.
+  - Uses normalized FFT + waveform audio capture where supported by the device, with a smooth harmonic animated flow when idle, paused, or on devices/head units that restrict global audio capture or use custom MCU volume controllers.
   - **Multi-Session Source Switcher & Music Player Picker:** Tap between active media sessions right from the player header, tap the album art to jump straight into the playing app, or when idle tap the album art to open a searchable **Music Player Picker** (launch any player, set/unset a **Default Music Player**, or open App Settings).
   - **Car-Friendly Media Gestures & Auto-Play:** Swipe left/right on album art to skip next/previous, double-tap to play/pause, single-tap to open the active player (or picker when idle), and optionally auto-play when DriveDeck starts (**Auto-Play on Car Start**) or when Bluetooth audio connects (**Auto-Play on Bluetooth**).
-  - **Responsive Transport Controls & Equalizer Shortcut:** Shuffle, Previous, `-10s`, Play/Pause, `+10s`, Next, Repeat, Seek Bar, and a quick **EQ** button (opens system equalizer with Sound Settings fallback) — each individually toggleable in **App Settings → Media** — with tactile spring press animations, cleanly aligned bottom-docked seekbar timestamps, automatic track-change progress sync, and `basicMarquee` auto-scrolling for long track metadata.
+  - **Responsive Transport Controls & Equalizer (EQ/DSP) Shortcut:** Shuffle, Previous, `-10s`, Play/Pause, `+10s`, Next, Repeat, Seek Bar, and a quick **EQ** button (opens your chosen default EQ/DSP app, or a searchable picker with a **System EQ** fallback on first tap) — each individually toggleable in **App Settings → Media** — with tactile spring press animations, cleanly aligned bottom-docked seekbar timestamps, automatic track-change progress sync, and `basicMarquee` auto-scrolling for long track metadata.
 - **Interactive Playlist Panel:**
   - Opens alongside the player with **Play All** and **Shuffle** buttons at the top.
   - Selecting a song, Play All, or Shuffle keeps the playlist panel open, highlights the active track immediately, and starts playback if paused.
@@ -32,7 +32,7 @@ DriveDeck is a lightweight, single-activity native Android multimedia Home launc
   - Quick Apps feature fixed-size icon tiles to prevent cropping on narrow screens, a rounded `+` picker button keyed per exact app activity (supporting multi-icon apps independently), and a live indicator dot on the currently playing media app.
 - **Customizable App Drawer & Navigation Rail / Bottom Dock:**
   - Filter installed apps instantly and tap the eye icon in the **Apps** drawer header to **show or hide individual app icons** (saved across restarts).
-  - Includes **Night Clock**, **Apps**, **Settings** (opens a polished 2-option popover: *System Settings* and *App Settings* with icon badges and subtitles), **Home**, **Navigation** (prompts to pick your default maps app on first tap), **Phone**, and **Volume** (floating vertical slider showing your device's real step range such as `/ 15`, `/ 30`, or `/ 40`, with automatic fallback compatibility for car head-unit MCUs and mute/unmute toggle).
+  - Includes **Night Clock**, **Apps**, **Settings** (opens **App Settings** directly; **System Settings** is inside **App Settings → System**), **Home**, **Navigation** (prompts to pick your default maps app on first tap), **Phone**, **BT Player** (prompts to pick your default Bluetooth player app on first tap), and **Volume** (floating vertical slider showing your device's real step range such as `/ 15`, `/ 30`, or `/ 40`, with automatic fallback compatibility for car head-unit MCUs and mute/unmute toggle — hideable in **Sidebar Buttons** for units with custom volume hardware).
   - Automatically renders as a **left rail** (`Classic`, `Sport GT`, `Nordic`), **right rail** (`Riviera EV`), or **horizontal bottom dock** (`Amber Deck`), with popovers anchored to match.
   - Reorder buttons either by **holding and dragging** directly on the rail or from **App Settings → System / Display → Sidebar Buttons**, where you can also **show or hide** any item except **Settings**.
 - **Top Status Bar & Always-Visible Connectivity Icons:**
@@ -43,7 +43,7 @@ DriveDeck is a lightweight, single-activity native Android multimedia Home launc
     - **Themes:** Live hero cockpit preview, inline `Auto` / `Light` / `Dark` toggles, and an adaptive 5-theme gallery with miniature layout previews.
     - **Driving:** Side-by-side speed unit and speed limit alert controls, 3-zone visual alert bar, quick preset tiles, **Auto-Show Live Navigation** toggle, and **Drive Journal** shortcut.
     - **Media:** 5-across visualizer style gallery with live previews, **Player Controls** visibility switches (Seek Bar, Shuffle, Previous, `-10s`, `+10s`, Next, Repeat, EQ), media/navigation sync banner, **Auto-Play on Car Start**, and **Auto-Play on Bluetooth** toggles.
-    - **System:** Navigation app, **Default Music Player**, Quick Apps manager, and Default Home App shortcut.
+    - **System:** Navigation app, **Default Music Player**, **Equalizer (EQ) App**, **Bluetooth Player App**, Quick Apps manager, Default Home App shortcut, and **System Settings**.
     - **About:** Brief app overview, full version/build badge, system diagnostics pills, one-tap **Email** launcher (with clipboard fallback), copyable support email (`m.pouhassani@gmail.com` — edit `support_email` in `app/src/main/res/values/strings.xml` to change it anytime), and an **in-app Changelog**.
 
 ## Tech Stack & Specs
@@ -51,13 +51,13 @@ DriveDeck is a lightweight, single-activity native Android multimedia Home launc
 | Property | Value |
 | --- | --- |
 | Application ID | `com.aistudio.drivedeck.vrmkpx` |
-| Version | `2.4` (`versionCode 9`) |
+| Version | `2.6` (`versionCode 11`) |
 | Minimum SDK | Android 8.0 (API 26) |
 | Target SDK | Android 14 (API 34) |
 | Compile SDK | API 36.1 |
 | Language / UI | Kotlin, Jetpack Compose, Material 3 |
 | Build Tools | AGP 9.1.1, Gradle 9.3.1, JDK 21 |
-| Output APK Naming | `DriveDeck-v2.4-debug.apk` / `DriveDeck-v2.4-release.apk` *(GitHub Actions)* |
+| Output APK Naming | `DriveDeck-v2.6-debug.apk` / `DriveDeck-v2.6-release.apk` *(GitHub Actions)* |
 | External API Keys | None required |
 
 ## Building on GitHub Actions
@@ -66,9 +66,9 @@ This repository includes `.github/workflows/android-build.yml`, which installs A
 
 - Every push to `main` (or `master`) builds a **debug** APK automatically.
 - You can also run a build anytime under **Actions → Build Android APK → Run workflow**, choose `debug` or `release`, and click **Run workflow**.
-- When the run finishes, scroll to **Artifacts** at the bottom of the workflow summary, download **`DriveDeck-debug`** (or **`DriveDeck-release`**), and extract `DriveDeck-v2.4-debug.apk` (or `DriveDeck-v2.4-release.apk`).
+- When the run finishes, scroll to **Artifacts** at the bottom of the workflow summary, download **`DriveDeck-debug`** (or **`DriveDeck-release`**), and extract `DriveDeck-v2.6-debug.apk` (or `DriveDeck-v2.6-release.apk`).
 
-Debug builds automatically reuse `debug.keystore.base64` (the same signing key as AI Studio), so updates install cleanly over previous builds without uninstalling.
+Both `.github/workflows/android-build.yml` and `.github/workflows/release-apk.yml` reuse the repository's `debug.keystore.base64` (the same signing key as AI Studio), so updates install cleanly in place without uninstalling. *(If you previously installed an APK built by the old `release-apk.yml` before v2.6, uninstall that one copy first to move onto the shared key.)*
 
 ### Optional: Signed Release APK
 
@@ -83,7 +83,7 @@ To build a `release` APK via **Run workflow**, add these three repository secret
 ## Installing on Your Device or Car Head Unit
 
 1. Extract the `.apk` file from the downloaded artifact ZIP.
-2. Transfer `DriveDeck-v2.4-debug.apk` (or `DriveDeck-v2.4-release.apk`) to your Android phone or car head unit (Android 8.0+) and tap to install (enable **Install unknown apps** if prompted).
+2. Transfer `DriveDeck-v2.6-debug.apk` (or `DriveDeck-v2.6-release.apk`) to your Android phone or car head unit (Android 8.0+) and tap to install (enable **Install unknown apps** if prompted).
 3. On first launch, allow:
    - **Notification access** — to display album art, queue, media controls, and live navigation notification cards.
    - **Location** — for the live GPS speedometer, street lookup, local weather, and Wi-Fi SSID (required by Android).
@@ -103,7 +103,7 @@ To build a `release` APK via **Run workflow**, add these three repository secret
    ./gradlew :app:testDebugUnitTest
    ./gradlew :app:assembleDebug
    ```
-   The APK is written to `app/build/outputs/apk/debug/app-debug.apk` (release builds output `app/build/outputs/apk/release/app-release.apk`). GitHub Actions artifacts automatically package versioned copies (`DriveDeck-v2.4-debug.apk` / `DriveDeck-v2.4-release.apk`).
+   The APK is written to `app/build/outputs/apk/debug/app-debug.apk` (release builds output `app/build/outputs/apk/release/app-release.apk`). GitHub Actions artifacts automatically package versioned copies (`DriveDeck-v2.6-debug.apk` / `DriveDeck-v2.6-release.apk`).
 
 ## Permissions
 

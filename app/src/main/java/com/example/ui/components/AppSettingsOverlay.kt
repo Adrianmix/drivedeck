@@ -130,6 +130,8 @@ fun AppSettingsOverlay(
     journalEntryCount: Int,
     selectedNavigationApp: InstalledApp?,
     selectedDefaultMusicApp: InstalledApp?,
+    selectedEqApp: InstalledApp?,
+    selectedBluetoothPlayerApp: InstalledApp?,
     quickAppsCount: Int,
     hasNotificationAccess: Boolean,
     showMediaSeekBar: Boolean,
@@ -163,9 +165,12 @@ fun AppSettingsOverlay(
     onCustomizeRailOrder: () -> Unit,
     onChangeNavigationApp: () -> Unit,
     onChangeDefaultMusicApp: () -> Unit,
+    onChangeEqApp: () -> Unit,
+    onChangeBluetoothPlayerApp: () -> Unit,
     onManageQuickApps: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
     onOpenDefaultLauncherSettings: () -> Unit,
+    onOpenSystemSettings: () -> Unit,
     onContactSupport: () -> Unit,
     onCopySupportEmail: () -> Unit,
     onDismiss: () -> Unit,
@@ -371,11 +376,16 @@ fun AppSettingsOverlay(
                             SettingsCategory.SYSTEM -> SystemSettingsSection(
                                 selectedNavigationApp = selectedNavigationApp,
                                 selectedDefaultMusicApp = selectedDefaultMusicApp,
+                                selectedEqApp = selectedEqApp,
+                                selectedBluetoothPlayerApp = selectedBluetoothPlayerApp,
                                 quickAppsCount = quickAppsCount,
                                 onChangeNavigationApp = onChangeNavigationApp,
                                 onChangeDefaultMusicApp = onChangeDefaultMusicApp,
+                                onChangeEqApp = onChangeEqApp,
+                                onChangeBluetoothPlayerApp = onChangeBluetoothPlayerApp,
                                 onManageQuickApps = onManageQuickApps,
                                 onOpenDefaultLauncherSettings = onOpenDefaultLauncherSettings,
+                                onOpenSystemSettings = onOpenSystemSettings,
                             )
 
                             SettingsCategory.ABOUT -> AboutSettingsSection(

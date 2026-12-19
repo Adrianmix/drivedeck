@@ -36,12 +36,11 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SettingsApplications
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -104,6 +103,7 @@ fun NavigationRailBar(
     onReturnHome: () -> Unit,
     onOpenNavigation: () -> Unit,
     onOpenPhone: () -> Unit,
+    onOpenBluetoothPlayer: () -> Unit,
     onToggleVolume: () -> Unit,
     onReorderButtons: (List<RailButtonId>) -> Unit,
     onDragReorderStart: () -> Unit,
@@ -174,6 +174,7 @@ fun NavigationRailBar(
         val homeCd = stringResource(R.string.cd_return_home)
         val navCd = stringResource(R.string.cd_open_navigation)
         val phoneCd = stringResource(R.string.cd_open_phone)
+        val btPlayerCd = stringResource(R.string.cd_open_bluetooth_player)
         val volumeCd = stringResource(
             if (isVolumeOpen) R.string.cd_close_volume else R.string.cd_open_volume,
         )
@@ -268,6 +269,7 @@ fun NavigationRailBar(
                             RailButtonId.HOME -> Icons.Rounded.Home
                             RailButtonId.NAVIGATION -> Icons.Rounded.Navigation
                             RailButtonId.PHONE -> Icons.Rounded.Call
+                            RailButtonId.BLUETOOTH_PLAYER -> Icons.Rounded.BluetoothAudio
                             RailButtonId.VOLUME -> speakerIcon
                         }
                         val cd = when (id) {
@@ -277,6 +279,7 @@ fun NavigationRailBar(
                             RailButtonId.HOME -> homeCd
                             RailButtonId.NAVIGATION -> navCd
                             RailButtonId.PHONE -> phoneCd
+                            RailButtonId.BLUETOOTH_PLAYER -> btPlayerCd
                             RailButtonId.VOLUME -> volumeCd
                         }
                         val selected = when (id) {
@@ -286,6 +289,7 @@ fun NavigationRailBar(
                             RailButtonId.HOME -> !isAppDrawerOpen && !isSettingsActive && !isNightClockOpen
                             RailButtonId.NAVIGATION -> false
                             RailButtonId.PHONE -> false
+                            RailButtonId.BLUETOOTH_PLAYER -> false
                             RailButtonId.VOLUME -> isVolumeOpen
                         }
                         val testTag = when (id) {
@@ -295,6 +299,7 @@ fun NavigationRailBar(
                             RailButtonId.HOME -> "rail_home_button"
                             RailButtonId.NAVIGATION -> "rail_navigation_button"
                             RailButtonId.PHONE -> "rail_phone_button"
+                            RailButtonId.BLUETOOTH_PLAYER -> "rail_bluetooth_player_button"
                             RailButtonId.VOLUME -> "rail_volume_button"
                         }
                         val onClickAction = when (id) {
@@ -304,6 +309,7 @@ fun NavigationRailBar(
                             RailButtonId.HOME -> onReturnHome
                             RailButtonId.NAVIGATION -> onOpenNavigation
                             RailButtonId.PHONE -> onOpenPhone
+                            RailButtonId.BLUETOOTH_PLAYER -> onOpenBluetoothPlayer
                             RailButtonId.VOLUME -> onToggleVolume
                         }
 
@@ -353,6 +359,7 @@ fun NavigationDockBar(
     onReturnHome: () -> Unit,
     onOpenNavigation: () -> Unit,
     onOpenPhone: () -> Unit,
+    onOpenBluetoothPlayer: () -> Unit,
     onToggleVolume: () -> Unit,
     modifier: Modifier = Modifier,
     dockHeight: Dp = 62.dp,
@@ -373,6 +380,7 @@ fun NavigationDockBar(
     val homeCd = stringResource(R.string.cd_return_home)
     val navCd = stringResource(R.string.cd_open_navigation)
     val phoneCd = stringResource(R.string.cd_open_phone)
+    val btPlayerCd = stringResource(R.string.cd_open_bluetooth_player)
     val volumeCd = stringResource(
         if (isVolumeOpen) R.string.cd_close_volume else R.string.cd_open_volume,
     )
@@ -412,6 +420,7 @@ fun NavigationDockBar(
                         RailButtonId.HOME -> Icons.Rounded.Home
                         RailButtonId.NAVIGATION -> Icons.Rounded.Navigation
                         RailButtonId.PHONE -> Icons.Rounded.Call
+                        RailButtonId.BLUETOOTH_PLAYER -> Icons.Rounded.BluetoothAudio
                         RailButtonId.VOLUME -> speakerIcon
                     }
                     val cd = when (id) {
@@ -421,6 +430,7 @@ fun NavigationDockBar(
                         RailButtonId.HOME -> homeCd
                         RailButtonId.NAVIGATION -> navCd
                         RailButtonId.PHONE -> phoneCd
+                        RailButtonId.BLUETOOTH_PLAYER -> btPlayerCd
                         RailButtonId.VOLUME -> volumeCd
                     }
                     val selected = when (id) {
@@ -430,6 +440,7 @@ fun NavigationDockBar(
                         RailButtonId.HOME -> !isAppDrawerOpen && !isSettingsActive && !isNightClockOpen
                         RailButtonId.NAVIGATION -> false
                         RailButtonId.PHONE -> false
+                        RailButtonId.BLUETOOTH_PLAYER -> false
                         RailButtonId.VOLUME -> isVolumeOpen
                     }
                     val testTag = when (id) {
@@ -439,6 +450,7 @@ fun NavigationDockBar(
                         RailButtonId.HOME -> "rail_home_button"
                         RailButtonId.NAVIGATION -> "rail_navigation_button"
                         RailButtonId.PHONE -> "rail_phone_button"
+                        RailButtonId.BLUETOOTH_PLAYER -> "rail_bluetooth_player_button"
                         RailButtonId.VOLUME -> "rail_volume_button"
                     }
                     val onClickAction = when (id) {
@@ -448,6 +460,7 @@ fun NavigationDockBar(
                         RailButtonId.HOME -> onReturnHome
                         RailButtonId.NAVIGATION -> onOpenNavigation
                         RailButtonId.PHONE -> onOpenPhone
+                        RailButtonId.BLUETOOTH_PLAYER -> onOpenBluetoothPlayer
                         RailButtonId.VOLUME -> onToggleVolume
                     }
 
@@ -462,118 +475,6 @@ fun NavigationDockBar(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun SettingsMenuPopover(
-    onOpenSystemSettings: () -> Unit,
-    onOpenAppSettings: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val autoColors = DriveDeckTheme.colors
-    val shape = RoundedCornerShape(22.dp)
-    val consumeInteraction = remember { MutableInteractionSource() }
-
-    Column(
-        modifier = modifier
-            .shadow(elevation = 16.dp, shape = shape, clip = false)
-            .clip(shape)
-            .background(autoColors.overlaySurface)
-            .border(1.dp, autoColors.overlayBorder, shape)
-            .clickable(
-                interactionSource = consumeInteraction,
-                indication = null,
-                onClick = {},
-            )
-            .padding(8.dp)
-            .testTag("settings_menu_popover"),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        SettingsMenuItemRow(
-            icon = Icons.Rounded.Tune,
-            label = stringResource(R.string.settings_menu_app),
-            subtitle = stringResource(R.string.settings_menu_app_sub),
-            onClick = onOpenAppSettings,
-            testTag = "settings_menu_app_button",
-            emphasize = true,
-        )
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            thickness = 1.dp,
-            color = autoColors.railDivider.copy(alpha = 0.55f),
-        )
-        SettingsMenuItemRow(
-            icon = Icons.Rounded.SettingsApplications,
-            label = stringResource(R.string.settings_menu_system),
-            subtitle = stringResource(R.string.settings_menu_system_sub),
-            onClick = onOpenSystemSettings,
-            testTag = "settings_menu_system_button",
-            emphasize = false,
-        )
-    }
-}
-
-@Composable
-private fun SettingsMenuItemRow(
-    icon: ImageVector,
-    label: String,
-    subtitle: String,
-    onClick: () -> Unit,
-    testTag: String,
-    emphasize: Boolean,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(15.dp))
-            .clickable(
-                interactionSource = interaction,
-                indication = ripple(bounded = true),
-                onClick = onClick,
-            )
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-            .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(
-                    if (emphasize) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (emphasize) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
         }
     }
 }

@@ -56,7 +56,11 @@ data class OverlayUiState(
     val isJournalOpen: Boolean = false,
     val isNightClockOpen: Boolean = false,
     val isMusicPlayerPickerOpen: Boolean = false,
+    val isEqAppPickerOpen: Boolean = false,
+    val isBluetoothPlayerPickerOpen: Boolean = false,
     val launchNavAfterPick: Boolean = false,
+    val launchEqAfterPick: Boolean = false,
+    val launchBtPlayerAfterPick: Boolean = false,
 )
 
 data class LauncherUiState(
@@ -71,6 +75,8 @@ data class LauncherUiState(
     val quickAppIds: Set<String> = emptySet(),
     val selectedNavigationApp: InstalledApp? = null,
     val selectedDefaultMusicApp: InstalledApp? = null,
+    val selectedEqApp: InstalledApp? = null,
+    val selectedBluetoothPlayerApp: InstalledApp? = null,
     val isLoadingApps: Boolean = true,
     val isAppDrawerOpen: Boolean = false,
     val appSearchQuery: String = "",
@@ -82,6 +88,8 @@ data class LauncherUiState(
     val isJournalOpen: Boolean = false,
     val isNightClockOpen: Boolean = false,
     val isMusicPlayerPickerOpen: Boolean = false,
+    val isEqAppPickerOpen: Boolean = false,
+    val isBluetoothPlayerPickerOpen: Boolean = false,
 )
 
 private data class AppsUiSnapshot(
@@ -243,6 +251,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val selectedDefaultMusicApp = settings.defaultMusicAppPackage
             .takeIf { it.isNotBlank() }
             ?.let { pkg -> appsByPackage[pkg]?.firstOrNull() }
+        val selectedEqApp = resolveAppByKey(settings.eqAppId, apps.apps)
+        val selectedBtPlayerApp = resolveAppByKey(settings.bluetoothPlayerAppId, apps.apps)
 
         LauncherUiState(
             systemStatus = hardware.system,
@@ -256,6 +266,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             quickAppIds = resolvedQuickApps.map { it.id }.toSet(),
             selectedNavigationApp = selectedNavApp,
             selectedDefaultMusicApp = selectedDefaultMusicApp,
+            selectedEqApp = selectedEqApp,
+            selectedBluetoothPlayerApp = selectedBtPlayerApp,
             isLoadingApps = apps.isLoading,
             isAppDrawerOpen = overlay.isAppDrawerOpen,
             appSearchQuery = overlay.appSearchQuery,
@@ -267,6 +279,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             isJournalOpen = overlay.isJournalOpen,
             isNightClockOpen = overlay.isNightClockOpen,
             isMusicPlayerPickerOpen = overlay.isMusicPlayerPickerOpen,
+            isEqAppPickerOpen = overlay.isEqAppPickerOpen,
+            isBluetoothPlayerPickerOpen = overlay.isBluetoothPlayerPickerOpen,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -472,6 +486,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isNavAppPickerOpen = false,
                 isRailOrderOpen = false,
                 isMusicPlayerPickerOpen = false,
+                isEqAppPickerOpen = false,
+                isBluetoothPlayerPickerOpen = false,
             )
         }
     }
@@ -492,6 +508,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isNavAppPickerOpen = false,
                 isRailOrderOpen = false,
                 isMusicPlayerPickerOpen = false,
+                isEqAppPickerOpen = false,
+                isBluetoothPlayerPickerOpen = false,
             )
         }
     }
@@ -655,6 +673,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isPlaylistOpen = false,
                 isAppDrawerOpen = false,
                 isMusicPlayerPickerOpen = false,
+                isEqAppPickerOpen = false,
+                isBluetoothPlayerPickerOpen = false,
             )
         }
     }
@@ -674,6 +694,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isNavAppPickerOpen = false,
                 isRailOrderOpen = false,
                 isMusicPlayerPickerOpen = false,
+                isEqAppPickerOpen = false,
+                isBluetoothPlayerPickerOpen = false,
             )
         }
     }
@@ -757,6 +779,108 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         overlayState.update {
             it.copy(isNavAppPickerOpen = false, launchNavAfterPick = false)
+        }
+        return shouldLaunch
+    }
+
+    // Equalizer (EQ) / DSP app choice & launch
+    fun resolveEqAppOrOpenPicker(): InstalledApp? {
+        val saved = uiState.value.selectedEqApp
+        if (saved != null) return saved
+        overlayState.update {
+            it.copy(
+                isEqAppPickerOpen = true,
+                launchEqAfterPick = true,
+                isAppDrawerOpen = false,
+                isPlaylistOpen = false,
+                isQuickAppsPickerOpen = false,
+                isAppSettingsOpen = false,
+                isNavAppPickerOpen = false,
+                isRailOrderOpen = false,
+                isMusicPlayerPickerOpen = false,
+                isBluetoothPlayerPickerOpen = false,
+            )
+        }
+        return null
+    }
+
+    fun openEqAppPickerFromSettings() {
+        overlayState.update {
+            it.copy(
+                isEqAppPickerOpen = true,
+                launchEqAfterPick = false,
+                isNavAppPickerOpen = false,
+                isRailOrderOpen = false,
+                isMusicPlayerPickerOpen = false,
+                isBluetoothPlayerPickerOpen = false,
+            )
+        }
+    }
+
+    fun closeEqAppPicker() {
+        overlayState.update {
+            it.copy(isEqAppPickerOpen = false, launchEqAfterPick = false)
+        }
+    }
+
+    fun selectEqApp(app: InstalledApp): Boolean {
+        val shouldLaunch = overlayState.value.launchEqAfterPick
+        viewModelScope.launch {
+            preferences.setEqAppId(app.id)
+        }
+        overlayState.update {
+            it.copy(isEqAppPickerOpen = false, launchEqAfterPick = false)
+        }
+        return shouldLaunch
+    }
+
+    // Bluetooth player app choice & launch
+    fun resolveBluetoothPlayerOrOpenPicker(): InstalledApp? {
+        val saved = uiState.value.selectedBluetoothPlayerApp
+        if (saved != null) return saved
+        overlayState.update {
+            it.copy(
+                isBluetoothPlayerPickerOpen = true,
+                launchBtPlayerAfterPick = true,
+                isAppDrawerOpen = false,
+                isPlaylistOpen = false,
+                isQuickAppsPickerOpen = false,
+                isAppSettingsOpen = false,
+                isNavAppPickerOpen = false,
+                isRailOrderOpen = false,
+                isMusicPlayerPickerOpen = false,
+                isEqAppPickerOpen = false,
+            )
+        }
+        return null
+    }
+
+    fun openBluetoothPlayerPickerFromSettings() {
+        overlayState.update {
+            it.copy(
+                isBluetoothPlayerPickerOpen = true,
+                launchBtPlayerAfterPick = false,
+                isNavAppPickerOpen = false,
+                isRailOrderOpen = false,
+                isMusicPlayerPickerOpen = false,
+                isEqAppPickerOpen = false,
+            )
+        }
+    }
+
+    fun closeBluetoothPlayerPicker() {
+        overlayState.update {
+            it.copy(isBluetoothPlayerPickerOpen = false, launchBtPlayerAfterPick = false)
+        }
+    }
+
+    fun selectBluetoothPlayerApp(app: InstalledApp): Boolean {
+        val shouldLaunch = overlayState.value.launchBtPlayerAfterPick
+        viewModelScope.launch {
+            preferences.setBluetoothPlayerAppId(app.id)
+        }
+        overlayState.update {
+            it.copy(isBluetoothPlayerPickerOpen = false, launchBtPlayerAfterPick = false)
         }
         return shouldLaunch
     }
@@ -867,7 +991,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isJournalOpen = false,
                 isNightClockOpen = false,
                 isMusicPlayerPickerOpen = false,
+                isEqAppPickerOpen = false,
+                isBluetoothPlayerPickerOpen = false,
                 launchNavAfterPick = false,
+                launchEqAfterPick = false,
+                launchBtPlayerAfterPick = false,
             )
         }
     }
@@ -944,6 +1072,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
             }
             return result
+        }
+
+        fun resolveAppByKey(key: String, allApps: List<InstalledApp>): InstalledApp? {
+            val cleaned = key.trim()
+            if (cleaned.isEmpty() || allApps.isEmpty()) return null
+            return if ('/' in cleaned) {
+                allApps.firstOrNull { it.id == cleaned }
+                    ?: allApps.firstOrNull { it.packageName == cleaned.substringBefore('/') }
+            } else {
+                allApps.firstOrNull { it.packageName == cleaned }
+            }
         }
 
         fun resolveQuickApps(

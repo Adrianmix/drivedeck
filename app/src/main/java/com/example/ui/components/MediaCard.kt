@@ -127,7 +127,6 @@ private val FIVE_BUTTONS_MIN_WIDTH = 258.dp
 fun MediaCard(
     media: MediaPlaybackState,
     audioSpectrum: AudioSpectrumState,
-    volumeFraction: Float,
     visualizerStyle: VisualizerStyle,
     onTogglePlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -156,11 +155,6 @@ fun MediaCard(
 ) {
     val autoColors = DriveDeckTheme.colors
     val cardShape = RoundedCornerShape(autoColors.cardCornerRadius)
-    val animatedVolume by animateFloatAsState(
-        targetValue = volumeFraction.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 160),
-        label = "media_volume_fraction",
-    )
 
     val rawAccent = remember(media.artAccentColorArgb, autoColors.artFallbackAccent) {
         media.artAccentColorArgb?.let { Color(it) } ?: autoColors.artFallbackAccent
@@ -180,7 +174,7 @@ fun MediaCard(
                 ),
             )
             .drawBehind {
-                // Soft ambient radial tint derived from album art + volume + live audio energy
+                // Soft ambient radial tint derived from album art + live audio energy
                 val audioBoost = if (media.isPlaying && audioSpectrum.isLiveActive) {
                     audioSpectrum.overallEnergy * 0.14f
                 } else {
@@ -188,14 +182,14 @@ fun MediaCard(
                 }
                 val glowAlpha = if (media.hasActiveSession && media.albumArt != null) {
                     if (media.isPlaying) {
-                        (0.08f + animatedVolume * 0.20f + audioBoost).coerceIn(0f, 0.36f)
+                        (0.22f + audioBoost).coerceIn(0f, 0.36f)
                     } else {
-                        0.06f + animatedVolume * 0.08f
+                        0.10f
                     }
                 } else {
-                    0.05f + animatedVolume * 0.04f
+                    0.07f
                 }
-                val glowRadius = size.maxDimension * (0.58f + animatedVolume * 0.20f)
+                val glowRadius = size.maxDimension * 0.72f
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
@@ -469,7 +463,6 @@ fun MediaCard(
                                 isPlaying = media.isPlaying,
                                 accentColor = ambientAccent,
                                 spectrum = audioSpectrum,
-                                volumeFraction = animatedVolume,
                                 contentDescription = artCd,
                                 modifier = Modifier.pointerInput(canOpenPlayer) {
                                     detectTapGestures(
@@ -1193,14 +1186,12 @@ private fun AlbumArtwork(
     isPlaying: Boolean,
     accentColor: Color,
     spectrum: AudioSpectrumState,
-    volumeFraction: Float,
     contentDescription: String,
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
     val cornerDp = if (size >= 140.dp) 22.dp else 16.dp
     val shape = if (visualizerStyle.isCircularArtwork) CircleShape else RoundedCornerShape(cornerDp)
-    val clampedVol = volumeFraction.coerceIn(0f, 1f)
     val peakHighlightColor = MaterialTheme.colorScheme.onSurface
     val haloContainerSize = size * if (visualizerStyle.isCircularArtwork) 1.50f else 1.28f
 
@@ -1212,7 +1203,6 @@ private fun AlbumArtwork(
         AlbumVisualizerBackdrop(
             style = visualizerStyle,
             spectrum = spectrum,
-            volumeFraction = clampedVol,
             isPlaying = isPlaying,
             accentColor = accentColor,
             peakHighlightColor = peakHighlightColor,
@@ -1228,7 +1218,7 @@ private fun AlbumArtwork(
             modifier = modifier
                 .size(size)
                 .shadow(
-                    elevation = if (isPlaying) (4.dp + 10.dp * clampedVol) else 4.dp,
+                    elevation = if (isPlaying) 12.dp else 4.dp,
                     shape = shape,
                     clip = false,
                 )
@@ -1236,7 +1226,7 @@ private fun AlbumArtwork(
                 .border(
                     width = if (visualizerStyle.isCircularArtwork) 1.dp else if (isPlaying) 1.5.dp else 1.dp,
                     color = if (isPlaying) {
-                        accentColor.copy(alpha = 0.25f + 0.40f * clampedVol)
+                        accentColor.copy(alpha = 0.58f)
                     } else {
                         autoColors.cardBorder
                     },

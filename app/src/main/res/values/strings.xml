@@ -4,11 +4,12 @@
 
     <!-- Navigation Rail -->
     <string name="cd_open_app_drawer">Open app drawer</string>
-    <string name="cd_open_settings">Open settings menu</string>
+    <string name="cd_open_settings">Open app settings</string>
     <string name="cd_dismiss_settings_menu">Dismiss settings menu</string>
     <string name="cd_return_home">Return to home dashboard</string>
     <string name="cd_open_navigation">Open navigation app</string>
     <string name="cd_open_phone">Open phone dialer</string>
+    <string name="cd_open_bluetooth_player">Open Bluetooth player</string>
     <string name="cd_toggle_mute">Toggle audio mute</string>
     <string name="cd_volume_slider">Media volume slider</string>
     <string name="cd_open_volume">Open volume control</string>
@@ -118,6 +119,15 @@
     <string name="app_settings_changelog_section">Changelog</string>
     <string name="app_settings_changelog_latest">Latest</string>
     <string name="app_settings_changelog_release_meta">%1$s · Build %2$d</string>
+    <string name="app_settings_changelog_v2_6_date">2026-12-19</string>
+    <string name="app_settings_changelog_v2_6_item_1">Kept the album-art visualizer continuously flowing smoothly in idle and paused modes across all 5 styles</string>
+    <string name="app_settings_changelog_v2_6_item_2">Fixed APK update conflicts by reusing the repository\'s consistent debug signing key (debug.keystore.base64) in the tag/release GitHub workflow and upgrading it to Java 21 without obsolete API key checks</string>
+    <string name="app_settings_changelog_v2_5_date">2026-12-19</string>
+    <string name="app_settings_changelog_v2_5_item_1">Re-hides the system status bar automatically after closing the keyboard in fullscreen mode</string>
+    <string name="app_settings_changelog_v2_5_item_2">Added a selectable Default Equalizer (EQ) app picker (with DSP detection and a System EQ shortcut) for the player EQ button</string>
+    <string name="app_settings_changelog_v2_5_item_3">Added a Bluetooth Player button to the sidebar rail/dock with its own default app picker and App Settings selector</string>
+    <string name="app_settings_changelog_v2_5_item_4">Moved System Settings inside App Settings → System so the sidebar Settings button opens App Settings directly</string>
+    <string name="app_settings_changelog_v2_5_item_5">Decoupled the album art visualizer and ambient glow from device volume so animations stay normal size on custom-volume car head units</string>
     <string name="app_settings_changelog_v2_4_date">2026-12-19</string>
     <string name="app_settings_changelog_v2_4_item_1">Optimized audio visualizer rendering with reusable band buffers, precomputed radial trig tables, a cached Silk Waves shader, and a conditional Pulse Rings animation clock</string>
     <string name="app_settings_changelog_v2_4_item_2">Filtered System Settings volume observer to volume URIs, trimmed drag-reorder and FFT allocations, and skipped redundant idle visualizer state updates</string>
@@ -191,6 +201,10 @@
     <string name="app_settings_auto_play_start_body">Start music automatically when DriveDeck launches</string>
     <string name="app_settings_music_app">Default Music Player</string>
     <string name="app_settings_music_app_none">Not selected yet</string>
+    <string name="app_settings_eq_app">Equalizer (EQ) App</string>
+    <string name="app_settings_eq_app_none">Not selected yet</string>
+    <string name="app_settings_bt_player_app">Bluetooth Player App</string>
+    <string name="app_settings_bt_player_app_none">Not selected yet</string>
     <string name="app_settings_section_player_controls">Player Controls</string>
     <string name="app_settings_section_player_controls_body">Choose which controls appear on the media player</string>
     <string name="app_settings_ctrl_seekbar">Seek Bar</string>
@@ -213,6 +227,7 @@
     <string name="rail_label_home">Home</string>
     <string name="rail_label_navigation">Navigation</string>
     <string name="rail_label_phone">Phone</string>
+    <string name="rail_label_bluetooth_player">BT Player</string>
     <string name="rail_label_volume">Volume</string>
     <string name="rail_order_always_visible">Always visible</string>
     <string name="cd_close_rail_order">Close sidebar button order</string>
@@ -231,6 +246,21 @@
     <string name="nav_picker_section_all">All Apps</string>
     <string name="cd_close_nav_picker">Close navigation app picker</string>
     <string name="cd_select_nav_app">Select %1$s as navigation app</string>
+
+    <!-- Equalizer App Picker -->
+    <string name="eq_picker_title">Choose Equalizer App</string>
+    <string name="eq_picker_subtitle">Pick your DSP or equalizer app for the EQ button</string>
+    <string name="eq_picker_section_suggested">EQ &amp; Audio Apps</string>
+    <string name="eq_picker_system_action">System EQ</string>
+    <string name="cd_close_eq_picker">Close equalizer app picker</string>
+    <string name="cd_select_eq_app">Select %1$s as equalizer app</string>
+
+    <!-- Bluetooth Player Picker -->
+    <string name="bt_player_picker_title">Choose Bluetooth Player</string>
+    <string name="bt_player_picker_subtitle">Pick the app that opens from the Bluetooth button</string>
+    <string name="bt_player_picker_section_suggested">Bluetooth &amp; Media Apps</string>
+    <string name="cd_close_bt_player_picker">Close Bluetooth player picker</string>
+    <string name="cd_select_bt_player_app">Select %1$s as Bluetooth player</string>
 
     <!-- Music Player Picker -->
     <string name="music_picker_title">Choose Music Player</string>
@@ -334,7 +364,7 @@
     <string name="cd_toggle_time_mode">Switch between remaining and total time</string>
     <string name="cd_open_playlist">Show playlist and choose tracks</string>
     <string name="media_playlist_button">Playlist</string>
-    <string name="cd_open_equalizer">Open system equalizer</string>
+    <string name="cd_open_equalizer">Open equalizer app</string>
     <string name="media_eq_button">EQ</string>
 
     <!-- Playlist Overlay -->

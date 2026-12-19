@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.SettingsApplications
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -910,11 +911,16 @@ private fun PlayerControlToggleRow(
 internal fun SystemSettingsSection(
     selectedNavigationApp: InstalledApp?,
     selectedDefaultMusicApp: InstalledApp?,
+    selectedEqApp: InstalledApp?,
+    selectedBluetoothPlayerApp: InstalledApp?,
     quickAppsCount: Int,
     onChangeNavigationApp: () -> Unit,
     onChangeDefaultMusicApp: () -> Unit,
+    onChangeEqApp: () -> Unit,
+    onChangeBluetoothPlayerApp: () -> Unit,
     onManageQuickApps: () -> Unit,
     onOpenDefaultLauncherSettings: () -> Unit,
+    onOpenSystemSettings: () -> Unit,
 ) {
     SettingsGroupCard {
         SettingsRowItem(
@@ -946,6 +952,34 @@ internal fun SystemSettingsSection(
         SettingsHairlineDivider()
 
         SettingsRowItem(
+            icon = Icons.Rounded.Equalizer,
+            leadingAppIcon = selectedEqApp,
+            title = stringResource(R.string.app_settings_eq_app),
+            subtitle = selectedEqApp?.label
+                ?: stringResource(R.string.app_settings_eq_app_none),
+            onClick = onChangeEqApp,
+            testTag = "settings_change_eq_app_button",
+        ) {
+            ActionPillLabel(label = stringResource(R.string.app_settings_action_change))
+        }
+
+        SettingsHairlineDivider()
+
+        SettingsRowItem(
+            icon = Icons.Rounded.BluetoothAudio,
+            leadingAppIcon = selectedBluetoothPlayerApp,
+            title = stringResource(R.string.app_settings_bt_player_app),
+            subtitle = selectedBluetoothPlayerApp?.label
+                ?: stringResource(R.string.app_settings_bt_player_app_none),
+            onClick = onChangeBluetoothPlayerApp,
+            testTag = "settings_change_bt_player_app_button",
+        ) {
+            ActionPillLabel(label = stringResource(R.string.app_settings_action_change))
+        }
+
+        SettingsHairlineDivider()
+
+        SettingsRowItem(
             icon = Icons.Rounded.Apps,
             title = stringResource(R.string.app_settings_quick_apps),
             subtitle = stringResource(R.string.app_settings_quick_apps_count, quickAppsCount),
@@ -963,6 +997,18 @@ internal fun SystemSettingsSection(
             subtitle = stringResource(R.string.app_settings_default_launcher_body),
             onClick = onOpenDefaultLauncherSettings,
             testTag = "settings_default_launcher_button",
+        ) {
+            ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
+        }
+
+        SettingsHairlineDivider()
+
+        SettingsRowItem(
+            icon = Icons.Rounded.SettingsApplications,
+            title = stringResource(R.string.settings_menu_system),
+            subtitle = stringResource(R.string.settings_menu_system_sub),
+            onClick = onOpenSystemSettings,
+            testTag = "settings_open_system_settings_button",
         ) {
             ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
         }

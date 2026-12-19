@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -47,10 +48,21 @@ class MainActivity : ComponentActivity() {
 
     private val launcherViewModel: LauncherViewModel by viewModels()
     private var currentFullscreenEnabled: Boolean = true
+    private var currentDarkTheme: Boolean = true
+    private var wasImeVisible: Boolean = false
+    private val rehideSystemBarsRunnable = Runnable {
+        if (currentFullscreenEnabled) {
+            applySystemBarsAppearance(
+                isDarkTheme = currentDarkTheme,
+                fullscreenEnabled = true,
+            )
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        installImeFullscreenListener()
 
         setContent {
             val uiState by launcherViewModel.uiState.collectAsStateWithLifecycle()
@@ -64,6 +76,7 @@ class MainActivity : ComponentActivity() {
 
             val fullscreenEnabled = uiState.settings.fullscreenEnabled
             LaunchedEffect(isDarkTheme, fullscreenEnabled) {
+                currentDarkTheme = isDarkTheme
                 currentFullscreenEnabled = fullscreenEnabled
                 applySystemBarsAppearance(
                     isDarkTheme = isDarkTheme,
@@ -171,6 +184,20 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onCloseNavigationAppPicker = launcherViewModel::closeNavigationAppPicker,
+                    onOpenBluetoothPlayer = {
+                        val btApp = launcherViewModel.resolveBluetoothPlayerOrOpenPicker()
+                        if (btApp != null && !launchInstalledApp(btApp)) {
+                            showMessage(getString(R.string.error_launch_app_failed, btApp.label))
+                        }
+                    },
+                    onChangeBluetoothPlayerApp = launcherViewModel::openBluetoothPlayerPickerFromSettings,
+                    onSelectBluetoothPlayerApp = { app ->
+                        val shouldLaunch = launcherViewModel.selectBluetoothPlayerApp(app)
+                        if (shouldLaunch && !launchInstalledApp(app)) {
+                            showMessage(getString(R.string.error_launch_app_failed, app.label))
+                        }
+                    },
+                    onCloseBluetoothPlayerPicker = launcherViewModel::closeBluetoothPlayerPicker,
                     onOpenPhone = {
                         if (!launchExternalIntent(Intent(Intent.ACTION_DIAL))) {
                             showMessage(getString(R.string.error_no_dialer_app))
@@ -258,6 +285,19 @@ class MainActivity : ComponentActivity() {
                         launcherViewModel.toggleDefaultMusicApp(app.packageName)
                     },
                     onOpenEqualizer = {
+                        val eqApp = launcherViewModel.resolveEqAppOrOpenPicker()
+                        if (eqApp != null && !launchInstalledApp(eqApp)) {
+                            showMessage(getString(R.string.error_launch_app_failed, eqApp.label))
+                        }
+                    },
+                    onChangeEqApp = launcherViewModel::openEqAppPickerFromSettings,
+                    onSelectEqApp = { app ->
+                        val shouldLaunch = launcherViewModel.selectEqApp(app)
+                        if (shouldLaunch && !launchInstalledApp(app)) {
+                            showMessage(getString(R.string.error_launch_app_failed, app.label))
+                        }
+                    },
+                    onOpenSystemEqualizer = {
                         val eqIntent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
                             putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
                             putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
@@ -268,6 +308,7 @@ class MainActivity : ComponentActivity() {
                             showMessage(getString(R.string.error_no_eq_app))
                         }
                     },
+                    onCloseEqAppPicker = launcherViewModel::closeEqAppPicker,
                     onOpenPlaylist = launcherViewModel::openPlaylist,
                     onClosePlaylist = launcherViewModel::closePlaylist,
                     onOpenQuickAppsPicker = launcherViewModel::openQuickAppsPicker,
@@ -347,10 +388,39 @@ class MainActivity : ComponentActivity() {
                 weather = state.weather,
                 systemDark = systemDark,
             )
+            currentDarkTheme = isDark
             applySystemBarsAppearance(
                 isDarkTheme = isDark,
                 fullscreenEnabled = currentFullscreenEnabled,
             )
+        }
+    }
+
+    override fun onDestroy() {
+        window.decorView.removeCallbacks(rehideSystemBarsRunnable)
+        super.onDestroy()
+    }
+
+    /**
+     * Car head-unit SystemUI often leaves the status bar visible after closing the keyboard
+     * without re-firing onWindowFocusChanged. Watch IME visibility transitions and re-hide
+     * system bars immediately and after the closing animation settles.
+     */
+    private fun installImeFullscreenListener() {
+        val decorView = window.decorView
+        ViewCompat.setOnApplyWindowInsetsListener(decorView) { view, insets ->
+            val isImeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            val statusVisible = insets.isVisible(WindowInsetsCompat.Type.statusBars())
+            if (wasImeVisible && !isImeVisible && currentFullscreenEnabled) {
+                view.removeCallbacks(rehideSystemBarsRunnable)
+                view.post(rehideSystemBarsRunnable)
+                view.postDelayed(rehideSystemBarsRunnable, IME_REHIDE_DELAY_MS)
+            } else if (!isImeVisible && statusVisible && currentFullscreenEnabled) {
+                view.removeCallbacks(rehideSystemBarsRunnable)
+                view.postDelayed(rehideSystemBarsRunnable, STATUS_BAR_STUCK_REHIDE_DELAY_MS)
+            }
+            wasImeVisible = isImeVisible
+            ViewCompat.onApplyWindowInsets(view, insets)
         }
     }
 
@@ -377,6 +447,11 @@ class MainActivity : ComponentActivity() {
         } else {
             controller.show(WindowInsetsCompat.Type.systemBars())
         }
+    }
+
+    companion object {
+        private const val IME_REHIDE_DELAY_MS = 220L
+        private const val STATUS_BAR_STUCK_REHIDE_DELAY_MS = 2_600L
     }
 
     override fun onNewIntent(intent: Intent) {

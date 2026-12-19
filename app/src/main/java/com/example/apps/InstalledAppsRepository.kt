@@ -28,6 +28,8 @@ data class InstalledApp(
     val icon: ImageBitmap?,
     val isMediaApp: Boolean = false,
     val isNavigationApp: Boolean = false,
+    val isEqApp: Boolean = false,
+    val isBluetoothPlayerApp: Boolean = false,
 ) {
     val id: String get() = "$packageName/$activityName"
 }
@@ -114,6 +116,7 @@ class InstalledAppsRepository(
         val resolveInfos = queryActivities(launcherIntent)
         val mediaPackages = queryMediaPackageNames()
         val navigationPackages = queryNavigationPackageNames()
+        val eqPackages = queryEqualizerPackageNames()
 
         val selfPackage = appContext.packageName
         return resolveInfos
@@ -132,6 +135,8 @@ class InstalledAppsRepository(
                 }.getOrNull()
                 val isMedia = isLikelyMediaApp(pkg, label, mediaPackages)
                 val isNav = isLikelyNavigationApp(pkg, label, navigationPackages)
+                val isEq = isLikelyEqApp(pkg, label, eqPackages)
+                val isBtPlayer = isLikelyBluetoothPlayerApp(pkg, label, info.activityInfo.name, isMedia)
                 InstalledApp(
                     label = label,
                     packageName = pkg,
@@ -139,6 +144,8 @@ class InstalledAppsRepository(
                     icon = icon,
                     isMediaApp = isMedia,
                     isNavigationApp = isNav,
+                    isEqApp = isEq,
+                    isBluetoothPlayerApp = isBtPlayer,
                 )
             }
             .sortedBy { it.label.lowercase() }
@@ -153,6 +160,15 @@ class InstalledAppsRepository(
         }
         val navIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=0,0"))
         queryActivities(navIntent).forEach { info ->
+            info.activityInfo?.packageName?.let { result.add(it) }
+        }
+        return result
+    }
+
+    private fun queryEqualizerPackageNames(): Set<String> {
+        val result = HashSet<String>()
+        val eqIntent = Intent(android.media.audiofx.AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL)
+        queryActivities(eqIntent).forEach { info ->
             info.activityInfo?.packageName?.let { result.add(it) }
         }
         return result
@@ -229,6 +245,17 @@ class InstalledAppsRepository(
             "organic", "magic", "yandex", "2gis", "petal",
         )
 
+        private val EQ_KEYWORDS = listOf(
+            "dsp", "equalizer", "eq", "sound", "audio", "bass", "dolby", "atmos",
+            "viper", "jamesdsp", "wavelet", "mixer", "amp", "booster", "effect",
+            "musicfx", "dirac", "dts", "hifi", "hi-fi",
+        )
+
+        private val BLUETOOTH_PLAYER_KEYWORDS = listOf(
+            "bluetooth", "btmusic", "btaudio", "btplayer", "bt_music", "bt_audio",
+            "a2dp", "carbt", "bt ", " bt",
+        )
+
         fun isLikelyMediaApp(
             packageName: String,
             label: String,
@@ -253,6 +280,42 @@ class InstalledAppsRepository(
             return NAVIGATION_KEYWORDS.any { keyword ->
                 lowerPkg.contains(keyword) || lowerLabel.contains(keyword)
             }
+        }
+
+        fun isLikelyEqApp(
+            packageName: String,
+            label: String,
+            systemEqPackages: Set<String>,
+        ): Boolean {
+            if (packageName in systemEqPackages) return true
+            val lowerPkg = packageName.lowercase()
+            val lowerLabel = label.lowercase()
+            return EQ_KEYWORDS.any { keyword ->
+                if (keyword == "eq") {
+                    lowerLabel == "eq" || lowerLabel.contains(" eq") || lowerLabel.contains("eq ") ||
+                        lowerPkg.endsWith(".eq") || lowerPkg.contains(".eq.")
+                } else {
+                    lowerPkg.contains(keyword) || lowerLabel.contains(keyword)
+                }
+            }
+        }
+
+        fun isLikelyBluetoothPlayerApp(
+            packageName: String,
+            label: String,
+            activityName: String,
+            isMediaApp: Boolean,
+        ): Boolean {
+            val lowerPkg = packageName.lowercase()
+            val lowerLabel = label.lowercase()
+            val lowerActivity = activityName.lowercase()
+            if (BLUETOOTH_PLAYER_KEYWORDS.any { keyword ->
+                    lowerPkg.contains(keyword) || lowerLabel.contains(keyword) || lowerActivity.contains(keyword)
+                }
+            ) {
+                return true
+            }
+            return isMediaApp && (lowerLabel.contains("bt") || lowerActivity.contains("bluetooth"))
         }
     }
 }

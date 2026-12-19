@@ -65,6 +65,7 @@ enum class RailButtonId {
     HOME,
     NAVIGATION,
     PHONE,
+    BLUETOOTH_PLAYER,
     VOLUME;
 
     companion object {
@@ -75,6 +76,7 @@ enum class RailButtonId {
             HOME,
             NAVIGATION,
             PHONE,
+            BLUETOOTH_PLAYER,
             VOLUME,
         )
     }
@@ -89,6 +91,8 @@ data class LauncherSettings(
     val hasCustomizedQuickApps: Boolean = false,
     val navigationAppPackage: String = "",
     val defaultMusicAppPackage: String = "",
+    val eqAppId: String = "",
+    val bluetoothPlayerAppId: String = "",
     val fullscreenEnabled: Boolean = true,
     val railButtonOrder: List<RailButtonId> = RailButtonId.DEFAULT_ORDER,
     val hiddenRailButtons: Set<RailButtonId> = emptySet(),
@@ -128,6 +132,8 @@ class LauncherPreferences(private val context: Context) {
         val QUICK_APPS_CUSTOMIZED = booleanPreferencesKey("quick_apps_customized")
         val NAVIGATION_APP = stringPreferencesKey("navigation_app_package")
         val DEFAULT_MUSIC_APP = stringPreferencesKey("default_music_app_package")
+        val EQ_APP = stringPreferencesKey("eq_app_id")
+        val BLUETOOTH_PLAYER_APP = stringPreferencesKey("bluetooth_player_app_id")
         val FULLSCREEN_ENABLED = booleanPreferencesKey("fullscreen_enabled")
         val RAIL_BUTTON_ORDER = stringPreferencesKey("rail_button_order")
         val HIDDEN_RAIL_BUTTONS = stringPreferencesKey("hidden_rail_buttons")
@@ -169,6 +175,8 @@ class LauncherPreferences(private val context: Context) {
         val customized = prefs[Keys.QUICK_APPS_CUSTOMIZED] ?: false
         val navApp = prefs[Keys.NAVIGATION_APP].orEmpty()
         val defaultMusicApp = prefs[Keys.DEFAULT_MUSIC_APP].orEmpty()
+        val eqApp = prefs[Keys.EQ_APP].orEmpty()
+        val btPlayerApp = prefs[Keys.BLUETOOTH_PLAYER_APP].orEmpty()
         val fullscreen = prefs[Keys.FULLSCREEN_ENABLED] ?: true
         val railOrder = decodeRailOrder(prefs[Keys.RAIL_BUTTON_ORDER].orEmpty())
         val hiddenRailButtons = decodeHiddenRailButtons(prefs[Keys.HIDDEN_RAIL_BUTTONS].orEmpty())
@@ -191,6 +199,8 @@ class LauncherPreferences(private val context: Context) {
             hasCustomizedQuickApps = customized,
             navigationAppPackage = navApp,
             defaultMusicAppPackage = defaultMusicApp,
+            eqAppId = eqApp,
+            bluetoothPlayerAppId = btPlayerApp,
             fullscreenEnabled = fullscreen,
             railButtonOrder = railOrder,
             hiddenRailButtons = hiddenRailButtons,
@@ -264,6 +274,18 @@ class LauncherPreferences(private val context: Context) {
     suspend fun setDefaultMusicAppPackage(packageName: String) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.DEFAULT_MUSIC_APP] = packageName.trim()
+        }
+    }
+
+    suspend fun setEqAppId(appId: String) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.EQ_APP] = appId.trim()
+        }
+    }
+
+    suspend fun setBluetoothPlayerAppId(appId: String) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.BLUETOOTH_PLAYER_APP] = appId.trim()
         }
     }
 

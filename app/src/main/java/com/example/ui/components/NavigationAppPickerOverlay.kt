@@ -31,13 +31,17 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -49,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -74,6 +79,122 @@ fun NavigationAppPickerOverlay(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    DefaultAppPickerOverlay(
+        title = stringResource(R.string.nav_picker_title),
+        subtitle = stringResource(R.string.nav_picker_subtitle),
+        suggestedLabel = stringResource(R.string.nav_picker_section_suggested),
+        allAppsLabel = stringResource(R.string.nav_picker_section_all),
+        closeCd = stringResource(R.string.cd_close_nav_picker),
+        icon = Icons.Rounded.Navigation,
+        allApps = allApps,
+        selectedKey = selectedPackage,
+        matchByExactId = false,
+        isSuggested = { it.isNavigationApp },
+        overlayTestTag = "nav_app_picker_overlay",
+        closeTestTag = "nav_app_picker_close_button",
+        searchTestTag = "nav_app_picker_search_input",
+        gridTestTag = "nav_app_picker_grid",
+        tileTagPrefix = "nav_picker_tile",
+        selectCdRes = R.string.cd_select_nav_app,
+        onSelectApp = onSelectApp,
+        onDismiss = onDismiss,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun EqAppPickerOverlay(
+    allApps: List<InstalledApp>,
+    selectedAppId: String,
+    onSelectApp: (InstalledApp) -> Unit,
+    onOpenSystemEq: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    DefaultAppPickerOverlay(
+        title = stringResource(R.string.eq_picker_title),
+        subtitle = stringResource(R.string.eq_picker_subtitle),
+        suggestedLabel = stringResource(R.string.eq_picker_section_suggested),
+        allAppsLabel = stringResource(R.string.nav_picker_section_all),
+        closeCd = stringResource(R.string.cd_close_eq_picker),
+        icon = Icons.Rounded.Equalizer,
+        allApps = allApps,
+        selectedKey = selectedAppId,
+        matchByExactId = true,
+        isSuggested = { it.isEqApp },
+        overlayTestTag = "eq_app_picker_overlay",
+        closeTestTag = "eq_app_picker_close_button",
+        searchTestTag = "eq_app_picker_search_input",
+        gridTestTag = "eq_app_picker_grid",
+        tileTagPrefix = "eq_picker_tile",
+        selectCdRes = R.string.cd_select_eq_app,
+        secondaryActionLabel = stringResource(R.string.eq_picker_system_action),
+        secondaryActionIcon = Icons.Rounded.Settings,
+        secondaryActionTestTag = "eq_picker_system_button",
+        onSecondaryAction = onOpenSystemEq,
+        onSelectApp = onSelectApp,
+        onDismiss = onDismiss,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun BluetoothPlayerPickerOverlay(
+    allApps: List<InstalledApp>,
+    selectedAppId: String,
+    onSelectApp: (InstalledApp) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    DefaultAppPickerOverlay(
+        title = stringResource(R.string.bt_player_picker_title),
+        subtitle = stringResource(R.string.bt_player_picker_subtitle),
+        suggestedLabel = stringResource(R.string.bt_player_picker_section_suggested),
+        allAppsLabel = stringResource(R.string.nav_picker_section_all),
+        closeCd = stringResource(R.string.cd_close_bt_player_picker),
+        icon = Icons.Rounded.BluetoothAudio,
+        allApps = allApps,
+        selectedKey = selectedAppId,
+        matchByExactId = true,
+        isSuggested = { it.isBluetoothPlayerApp || it.isMediaApp },
+        overlayTestTag = "bt_player_picker_overlay",
+        closeTestTag = "bt_player_picker_close_button",
+        searchTestTag = "bt_player_picker_search_input",
+        gridTestTag = "bt_player_picker_grid",
+        tileTagPrefix = "bt_player_picker_tile",
+        selectCdRes = R.string.cd_select_bt_player_app,
+        onSelectApp = onSelectApp,
+        onDismiss = onDismiss,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun DefaultAppPickerOverlay(
+    title: String,
+    subtitle: String,
+    suggestedLabel: String,
+    allAppsLabel: String,
+    closeCd: String,
+    icon: ImageVector,
+    allApps: List<InstalledApp>,
+    selectedKey: String,
+    matchByExactId: Boolean,
+    isSuggested: (InstalledApp) -> Boolean,
+    overlayTestTag: String,
+    closeTestTag: String,
+    searchTestTag: String,
+    gridTestTag: String,
+    tileTagPrefix: String,
+    selectCdRes: Int,
+    onSelectApp: (InstalledApp) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    secondaryActionLabel: String? = null,
+    secondaryActionIcon: ImageVector? = null,
+    secondaryActionTestTag: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
+) {
     BackHandler(enabled = true, onBack = onDismiss)
 
     val autoColors = DriveDeckTheme.colors
@@ -82,7 +203,16 @@ fun NavigationAppPickerOverlay(
     val cardInteraction = remember { MutableInteractionSource() }
     var searchQuery by remember { mutableStateOf("") }
 
-    val (suggestedApps, otherApps) = remember(allApps, searchQuery) {
+    fun matchesSelected(app: InstalledApp): Boolean {
+        if (selectedKey.isBlank()) return false
+        return if (matchByExactId) {
+            if ('/' in selectedKey) app.id == selectedKey else app.packageName == selectedKey
+        } else {
+            app.packageName == selectedKey
+        }
+    }
+
+    val (suggestedApps, otherApps) = remember(allApps, searchQuery, selectedKey, matchByExactId) {
         val trimmed = searchQuery.trim()
         val matches = if (trimmed.isEmpty()) {
             allApps
@@ -92,7 +222,7 @@ fun NavigationAppPickerOverlay(
                     app.packageName.contains(trimmed, ignoreCase = true)
             }
         }
-        matches.partition { it.isNavigationApp }
+        matches.partition { isSuggested(it) || matchesSelected(it) }
     }
 
     val panelShape = RoundedCornerShape(24.dp)
@@ -110,7 +240,7 @@ fun NavigationAppPickerOverlay(
                 },
             )
             .padding(18.dp)
-            .testTag("nav_app_picker_overlay"),
+            .testTag(overlayTestTag),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -133,23 +263,24 @@ fun NavigationAppPickerOverlay(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Navigation,
+                    imageVector = icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(24.dp),
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.nav_picker_title),
+                        text = title,
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontFamily = DisplayFontFamily,
                             fontWeight = FontWeight.SemiBold,
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = stringResource(R.string.nav_picker_subtitle),
+                        text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -157,16 +288,47 @@ fun NavigationAppPickerOverlay(
                     )
                 }
 
+                if (secondaryActionLabel != null && onSecondaryAction != null) {
+                    OutlinedButton(
+                        onClick = {
+                            keyboardController?.hide()
+                            onSecondaryAction()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .then(
+                                if (secondaryActionTestTag != null) Modifier.testTag(secondaryActionTestTag)
+                                else Modifier,
+                            ),
+                    ) {
+                        if (secondaryActionIcon != null) {
+                            Icon(
+                                imageVector = secondaryActionIcon,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = secondaryActionLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
                 IconButton(
                     onClick = {
                         keyboardController?.hide()
                         onDismiss()
                     },
-                    modifier = Modifier.testTag("nav_app_picker_close_button"),
+                    modifier = Modifier.testTag(closeTestTag),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.cd_close_nav_picker),
+                        contentDescription = closeCd,
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(24.dp),
                     )
@@ -217,7 +379,7 @@ fun NavigationAppPickerOverlay(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("nav_app_picker_search_input"),
+                            .testTag(searchTestTag),
                     )
                 }
                 if (searchQuery.isNotEmpty()) {
@@ -253,7 +415,7 @@ fun NavigationAppPickerOverlay(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .testTag("nav_app_picker_grid"),
+                        .testTag(gridTestTag),
                     contentPadding = PaddingValues(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -261,7 +423,7 @@ fun NavigationAppPickerOverlay(
                     if (suggestedApps.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "header_suggested") {
                             Text(
-                                text = stringResource(R.string.nav_picker_section_suggested),
+                                text = suggestedLabel,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.SemiBold,
                                 ),
@@ -270,9 +432,11 @@ fun NavigationAppPickerOverlay(
                             )
                         }
                         items(items = suggestedApps, key = { "sug_${it.id}" }) { app ->
-                            NavPickerTile(
+                            AppPickerTile(
                                 app = app,
-                                isSelected = app.packageName == selectedPackage,
+                                isSelected = matchesSelected(app),
+                                selectCdRes = selectCdRes,
+                                tileTagPrefix = tileTagPrefix,
                                 onClick = {
                                     keyboardController?.hide()
                                     onSelectApp(app)
@@ -284,7 +448,7 @@ fun NavigationAppPickerOverlay(
                     if (otherApps.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "header_all") {
                             Text(
-                                text = stringResource(R.string.nav_picker_section_all),
+                                text = allAppsLabel,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.SemiBold,
                                 ),
@@ -293,9 +457,11 @@ fun NavigationAppPickerOverlay(
                             )
                         }
                         items(items = otherApps, key = { "all_${it.id}" }) { app ->
-                            NavPickerTile(
+                            AppPickerTile(
                                 app = app,
-                                isSelected = app.packageName == selectedPackage,
+                                isSelected = matchesSelected(app),
+                                selectCdRes = selectCdRes,
+                                tileTagPrefix = tileTagPrefix,
                                 onClick = {
                                     keyboardController?.hide()
                                     onSelectApp(app)
@@ -310,15 +476,17 @@ fun NavigationAppPickerOverlay(
 }
 
 @Composable
-private fun NavPickerTile(
+private fun AppPickerTile(
     app: InstalledApp,
     isSelected: Boolean,
+    selectCdRes: Int,
+    tileTagPrefix: String,
     onClick: () -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
     val tileShape = RoundedCornerShape(16.dp)
     val iconShape = RoundedCornerShape(14.dp)
-    val cd = stringResource(R.string.cd_select_nav_app, app.label)
+    val cd = stringResource(selectCdRes, app.label)
     val interaction = remember { MutableInteractionSource() }
 
     Column(
@@ -342,7 +510,7 @@ private fun NavPickerTile(
             )
             .padding(horizontal = 8.dp, vertical = 10.dp)
             .semantics(mergeDescendants = true) { contentDescription = cd }
-            .testTag("nav_picker_tile_${app.packageName}"),
+            .testTag("${tileTagPrefix}_${app.id}"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

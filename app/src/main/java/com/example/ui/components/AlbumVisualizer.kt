@@ -43,6 +43,8 @@ private const val SILK_SEGMENTS = 64
 private const val PRISM_SEGMENTS = 60
 private const val DEFAULT_RADIAL_BARS = 44
 private const val BAND_COUNT = 12
+private const val NORMAL_VISUALIZER_STRENGTH = 0.85f
+private const val IDLE_VISUALIZER_STRENGTH = 0.62f
 
 private val SILK_THETA = FloatArray(SILK_SEGMENTS + 1) { s -> (s.toFloat() / SILK_SEGMENTS) * TWO_PI }
 private val SILK_COS = FloatArray(SILK_SEGMENTS + 1) { s -> cos(SILK_THETA[s]) }
@@ -93,15 +95,13 @@ private class SilkBrushCache {
 
 /**
  * Renders the selected audio-reactive visualizer frame around album artwork.
- * When live FFT capture is unavailable on restricted devices/emulators, a subtle
- * volume-scaled harmonic breath keeps the selected visualizer style visibly alive
- * during playback while settling completely calm when paused or muted.
+ * When live FFT capture is unavailable or playback is idle/paused, a smooth
+ * harmonic flow keeps the selected visualizer style continuously alive.
  */
 @Composable
 fun AlbumVisualizerBackdrop(
     style: VisualizerStyle,
     spectrum: AudioSpectrumState,
-    volumeFraction: Float,
     isPlaying: Boolean,
     accentColor: Color,
     peakHighlightColor: Color,
@@ -110,37 +110,25 @@ fun AlbumVisualizerBackdrop(
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
-    val clampedVol = volumeFraction.coerceIn(0f, 1f)
-    val shouldAnimatePhase = isPlaying && clampedVol > 0.01f
+    val infinite = rememberInfiniteTransition(label = "visualizer_clock")
 
-    val infinite = if (shouldAnimatePhase) {
-        rememberInfiniteTransition(label = "visualizer_clock")
-    } else {
-        null
-    }
-
-    val phase = if (infinite != null) {
-        val animatedPhase by infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = TWO_PI,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "visualizer_phase_angle",
-        )
-        animatedPhase
-    } else {
-        0f
-    }
+    val phase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = TWO_PI,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "visualizer_phase_angle",
+    )
 
     // Only animate pulsePhase when the Pulse Rings style is active
-    val pulsePhase = if (infinite != null && style == VisualizerStyle.DUAL_PULSE) {
+    val pulsePhase = if (style == VisualizerStyle.DUAL_PULSE) {
         val animatedPulse by infinite.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1900, easing = LinearEasing),
+                animation = tween(durationMillis = 2200, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
             label = "visualizer_pulse_progress",
@@ -150,7 +138,8 @@ fun AlbumVisualizerBackdrop(
         0f
     }
 
-    val liveActive = isPlaying && spectrum.isLiveActive && clampedVol > 0.01f
+    val liveActive = isPlaying && spectrum.isLiveActive
+    val strength = if (isPlaying) NORMAL_VISUALIZER_STRENGTH else IDLE_VISUALIZER_STRENGTH
     val pathCache = remember { Path() }
     val bandBuffer = remember { FloatArray(BAND_COUNT) }
     val silkBrushCache = remember { SilkBrushCache() }
@@ -165,36 +154,35 @@ fun AlbumVisualizerBackdrop(
             liveActive = liveActive,
             isPlaying = isPlaying,
             phase = phase,
-            volume = clampedVol,
         )
         val effectiveBands = bandBuffer
         val energy = if (liveActive) {
             spectrum.overallEnergy
-        } else if (isPlaying && clampedVol > 0.01f) {
+        } else if (isPlaying) {
             0.42f + 0.28f * sin(phase * 2.5f)
         } else {
-            0f
+            0.30f + 0.16f * sin(phase * 1.5f)
         }
         val bass = if (liveActive) {
             spectrum.bassEnergy
-        } else if (isPlaying && clampedVol > 0.01f) {
+        } else if (isPlaying) {
             0.48f + 0.34f * sin(phase * 2f)
         } else {
-            0f
+            0.34f + 0.20f * sin(phase * 1.5f)
         }
         val mid = if (liveActive) {
             spectrum.midEnergy
-        } else if (isPlaying && clampedVol > 0.01f) {
+        } else if (isPlaying) {
             0.42f + 0.30f * sin(phase * 3f + 1.2f)
         } else {
-            0f
+            0.30f + 0.18f * sin(phase * 2f + 1.2f)
         }
         val treble = if (liveActive) {
             spectrum.trebleEnergy
-        } else if (isPlaying && clampedVol > 0.01f) {
+        } else if (isPlaying) {
             0.36f + 0.28f * sin(phase * 4f + 2.4f)
         } else {
-            0f
+            0.26f + 0.16f * sin(phase * 2.5f + 2.4f)
         }
 
         val maxOutset = ((size.minDimension / 2f) - artRadius - 2.dp.toPx()).coerceAtLeast(4.dp.toPx())
@@ -206,7 +194,7 @@ fun AlbumVisualizerBackdrop(
                 maxOutset = maxOutset,
                 bands = effectiveBands,
                 phase = phase,
-                volume = clampedVol,
+                volume = strength,
                 isPlaying = isPlaying,
                 colors = autoColors,
                 path = pathCache,
@@ -221,7 +209,7 @@ fun AlbumVisualizerBackdrop(
                 mid = mid,
                 treble = treble,
                 phase = phase,
-                volume = clampedVol,
+                volume = strength,
                 isPlaying = isPlaying,
                 colors = autoColors,
                 path = pathCache,
@@ -233,7 +221,7 @@ fun AlbumVisualizerBackdrop(
                 baseRadius = artRadius,
                 maxOutset = maxOutset,
                 bands = effectiveBands,
-                volume = clampedVol,
+                volume = strength,
                 isPlaying = isPlaying,
                 accentColor = accentColor,
                 colors = autoColors,
@@ -248,7 +236,7 @@ fun AlbumVisualizerBackdrop(
                 bassEnergy = bass,
                 accentColor = accentColor,
                 peakHighlightColor = peakHighlightColor,
-                volume = clampedVol,
+                volume = strength,
                 isPlaying = isPlaying,
                 liveActive = liveActive,
             )
@@ -261,7 +249,7 @@ fun AlbumVisualizerBackdrop(
                 pulseProgress = pulsePhase,
                 phase = phase,
                 bass = bass,
-                volume = clampedVol,
+                volume = strength,
                 isPlaying = isPlaying,
                 accentColor = accentColor,
                 colors = autoColors,
@@ -391,7 +379,6 @@ private fun fillBandsInto(
     liveActive: Boolean,
     isPlaying: Boolean,
     phase: Float,
-    volume: Float,
 ) {
     if (liveActive && spectrum.bands.isNotEmpty()) {
         val src = spectrum.bands
@@ -401,20 +388,21 @@ private fun fillBandsInto(
         }
         return
     }
-    if (!isPlaying || volume <= 0.01f) {
-        out.fill(0f)
-        return
-    }
-    // Rhythmic harmonic ripple scaled by real volume when live Visualizer capture is unavailable
+    // Smooth harmonic flow both during playback without live FFT and in idle/paused mode
     val beat = 0.5f + 0.5f * sin(phase * 2f)
     val countFloat = out.size.toFloat()
+    val base = if (isPlaying) 0.24f else 0.18f
+    val beatAmp = if (isPlaying) 0.28f else 0.18f
+    val sinAmp = if (isPlaying) 0.22f else 0.16f
+    val cosAmp = if (isPlaying) 0.16f else 0.12f
+    val maxBand = if (isPlaying) 0.94f else 0.70f
     for (i in out.indices) {
         val angle = (i / countFloat) * TWO_PI
-        val wave = 0.24f +
-            0.28f * beat +
-            0.22f * sin(angle * 2f + phase * 1.8f) +
-            0.16f * cos(angle * 3f - phase * 2.4f)
-        out[i] = wave.coerceIn(0.08f, 0.94f)
+        val wave = base +
+            beatAmp * beat +
+            sinAmp * sin(angle * 2f + phase * 1.8f) +
+            cosAmp * cos(angle * 3f - phase * 2.4f)
+        out[i] = wave.coerceIn(0.08f, maxBand)
     }
 }
 
@@ -432,7 +420,7 @@ private fun DrawScope.drawSilkWaves(
     layerCount: Int = 12,
     strokeWidthPx: Float = 1.15.dp.toPx(),
 ) {
-    val activeFactor = if (isPlaying) volume else volume * 0.22f
+    val activeFactor = volume
     val rawMaxReach = baseRadius * (0.14f + 0.58f * activeFactor)
     // Guarantee outermost silk contour stays strictly within canvas bounds (3dp offset + 0.56*reach + 0.76*1.1*reach)
     val safeMaxReach = ((maxOutset - 3.dp.toPx() - strokeWidthPx).coerceAtLeast(2f)) / 1.42f
@@ -518,7 +506,7 @@ private fun DrawScope.drawPrismRgb(
     highlightColor: Color,
     ringThicknessPx: Float = 9.dp.toPx(),
 ) {
-    val activeFactor = if (isPlaying) volume else volume * 0.25f
+    val activeFactor = volume
     val effectiveThickness = ringThicknessPx.coerceAtMost((maxOutset * 0.36f).coerceAtLeast(3.dp.toPx()))
     val rawMaxDeform = baseRadius * (0.06f + 0.24f * activeFactor)
     // Peak extent: ringThickness*0.38 + amp*0.72 + amp*0.28 + ringThickness*0.5 <= maxOutset (amp <= 1.43*maxDeform)
@@ -598,7 +586,7 @@ private fun DrawScope.drawRadialBars(
     colors: AutomotiveColors,
     barCount: Int = DEFAULT_RADIAL_BARS,
 ) {
-    val activeFactor = if (isPlaying) volume else volume * 0.22f
+    val activeFactor = volume
     val innerGap = 5.dp.toPx().coerceAtMost(maxOutset * 0.25f)
     val startR = baseRadius + innerGap
     val barWidth = (2.dp.toPx() * (if (barCount < 30) 1.0f else 1.3f))
@@ -662,7 +650,7 @@ private fun DrawScope.drawAmbientGlowHalo(
     isPlaying: Boolean,
     liveActive: Boolean,
 ) {
-    val volStrength = if (isPlaying) volume else volume * 0.25f
+    val volStrength = volume
     if (volStrength <= 0.01f) return
 
     val left = (size.width - artSizePx) / 2f
@@ -672,8 +660,8 @@ private fun DrawScope.drawAmbientGlowHalo(
         .coerceAtMost(maxOutset.coerceAtLeast(4.dp.toPx()))
     val dynamicSpread = (maxGlowLength * (0.12f + 0.56f * volStrength + overallEnergy * 0.52f * volStrength))
         .coerceAtMost(maxOutset)
-    val baseAlpha = ((0.08f + 0.30f * volStrength + bassEnergy * 0.24f * volStrength) *
-        if (isPlaying) 1f else 0.45f).coerceIn(0f, 0.68f)
+    val baseAlpha = (0.08f + 0.30f * volStrength + bassEnergy * 0.24f * volStrength)
+        .coerceIn(0f, 0.68f)
 
     for (idx in 0 until AMBIENT_GLOW_LAYERS.size step 2) {
         val outset = dynamicSpread * AMBIENT_GLOW_LAYERS[idx]
@@ -686,7 +674,7 @@ private fun DrawScope.drawAmbientGlowHalo(
         )
     }
 
-    if (isPlaying && bands.isNotEmpty() && (liveActive || volStrength > 0.05f)) {
+    if (bands.isNotEmpty() && (liveActive || volStrength > 0.05f)) {
         val bandCount = bands.size
         val plumeBaseReach = maxGlowLength * (0.34f + 0.40f * volume)
         val plumeDynamicReach = maxGlowLength * (0.82f * volume)
@@ -738,7 +726,7 @@ private fun DrawScope.drawPulseRings(
     accentColor: Color,
     colors: AutomotiveColors,
 ) {
-    val activeFactor = if (isPlaying) volume else volume * 0.22f
+    val activeFactor = volume
     val rawMaxExpansion = baseRadius * (0.20f + 0.48f * activeFactor)
     val safeMaxExpansion = ((maxOutset - 5.dp.toPx()).coerceAtLeast(2f)) / 1.12f
     val maxExpansion = minOf(rawMaxExpansion, safeMaxExpansion)

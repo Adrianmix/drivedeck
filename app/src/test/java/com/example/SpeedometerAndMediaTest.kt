@@ -517,4 +517,83 @@ class SpeedometerAndMediaTest {
             LauncherPreferences.decodePackageList(encodedHidden).toSet(),
         )
     }
+
+    @Test
+    fun detectsEqAndBluetoothPlayersAndResolvesByKey() {
+        assertTrue(RailButtonId.BLUETOOTH_PLAYER in RailButtonId.DEFAULT_ORDER)
+
+        assertTrue(
+            InstalledAppsRepository.isLikelyEqApp(
+                packageName = "com.car.dsp",
+                label = "DSP",
+                systemEqPackages = emptySet(),
+            ),
+        )
+        assertTrue(
+            InstalledAppsRepository.isLikelyEqApp(
+                packageName = "com.example.custom",
+                label = "Audio Console",
+                systemEqPackages = setOf("com.example.custom"),
+            ),
+        )
+        assertTrue(
+            InstalledAppsRepository.isLikelyEqApp(
+                packageName = "com.vendor.tool",
+                label = "Car EQ",
+                systemEqPackages = emptySet(),
+            ),
+        )
+        assertFalse(
+            InstalledAppsRepository.isLikelyEqApp(
+                packageName = "com.android.calculator2",
+                label = "Calculator",
+                systemEqPackages = emptySet(),
+            ),
+        )
+
+        assertTrue(
+            InstalledAppsRepository.isLikelyBluetoothPlayerApp(
+                packageName = "com.syu.btmusic",
+                label = "BT Music",
+                activityName = "com.syu.btmusic.MainActivity",
+                isMediaApp = true,
+            ),
+        )
+        assertTrue(
+            InstalledAppsRepository.isLikelyBluetoothPlayerApp(
+                packageName = "com.car.suite",
+                label = "Music",
+                activityName = "com.car.suite.BluetoothAudioActivity",
+                isMediaApp = true,
+            ),
+        )
+        assertFalse(
+            InstalledAppsRepository.isLikelyBluetoothPlayerApp(
+                packageName = "com.android.calculator2",
+                label = "Calculator",
+                activityName = "com.android.calculator2.Calculator",
+                isMediaApp = false,
+            ),
+        )
+
+        val dspApp = InstalledApp(
+            label = "DSP",
+            packageName = "com.car.audio",
+            activityName = "com.car.audio.DspActivity",
+            icon = null,
+            isEqApp = true,
+        )
+        val btApp = InstalledApp(
+            label = "BT Music",
+            packageName = "com.car.audio",
+            activityName = "com.car.audio.BtMusicActivity",
+            icon = null,
+            isBluetoothPlayerApp = true,
+        )
+        val apps = listOf(dspApp, btApp)
+
+        assertEquals(btApp, LauncherViewModel.resolveAppByKey(btApp.id, apps))
+        assertEquals(dspApp, LauncherViewModel.resolveAppByKey("com.car.audio", apps))
+        assertEquals(null, LauncherViewModel.resolveAppByKey("   ", apps))
+    }
 }

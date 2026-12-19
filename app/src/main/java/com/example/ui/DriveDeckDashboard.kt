@@ -64,7 +64,9 @@ import com.example.system.WeatherTracker
 import kotlinx.coroutines.flow.StateFlow
 import com.example.ui.components.AppDrawerOverlay
 import com.example.ui.components.AppSettingsOverlay
+import com.example.ui.components.BluetoothPlayerPickerOverlay
 import com.example.ui.components.DriveJournalOverlay
+import com.example.ui.components.EqAppPickerOverlay
 import com.example.ui.components.MediaCard
 import com.example.ui.components.MediaSourcesCard
 import com.example.ui.components.MusicPlayerPickerOverlay
@@ -75,7 +77,6 @@ import com.example.ui.components.NightClockOverlay
 import com.example.ui.components.PlaylistOverlay
 import com.example.ui.components.QuickAppsPickerOverlay
 import com.example.ui.components.RailOrderOverlay
-import com.example.ui.components.SettingsMenuPopover
 import com.example.ui.components.SpeedometerCard
 import com.example.ui.components.TopStatusBar
 import com.example.ui.components.VolumeSliderPopover
@@ -103,6 +104,10 @@ fun DriveDeckDashboard(
     onChangeNavigationApp: () -> Unit,
     onSelectNavigationApp: (InstalledApp) -> Unit,
     onCloseNavigationAppPicker: () -> Unit,
+    onOpenBluetoothPlayer: () -> Unit,
+    onChangeBluetoothPlayerApp: () -> Unit,
+    onSelectBluetoothPlayerApp: (InstalledApp) -> Unit,
+    onCloseBluetoothPlayerPicker: () -> Unit,
     onOpenPhone: () -> Unit,
     onVolumeChange: (Int, Boolean) -> Unit,
     onRefreshVolume: () -> Unit,
@@ -145,6 +150,10 @@ fun DriveDeckDashboard(
     onLaunchMusicPlayerApp: (InstalledApp) -> Unit,
     onToggleDefaultMusicApp: (InstalledApp) -> Unit,
     onOpenEqualizer: () -> Unit,
+    onChangeEqApp: () -> Unit,
+    onSelectEqApp: (InstalledApp) -> Unit,
+    onOpenSystemEqualizer: () -> Unit,
+    onCloseEqAppPicker: () -> Unit,
     onOpenPlaylist: () -> Unit,
     onClosePlaylist: () -> Unit,
     onOpenQuickAppsPicker: () -> Unit,
@@ -173,7 +182,6 @@ fun DriveDeckDashboard(
     modifier: Modifier = Modifier,
 ) {
     var isVolumeOpen by remember { mutableStateOf(false) }
-    var isSettingsMenuOpen by remember { mutableStateOf(false) }
     val autoColors = DriveDeckTheme.colors
 
     val rootInsets = if (state.settings.fullscreenEnabled) {
@@ -219,14 +227,6 @@ fun DriveDeckDashboard(
                 railButtonOrder.filter { it !in hiddenRailButtons || it == RailButtonId.SETTINGS }
             }
             val railCount = visibleRailOrder.size
-            val totalRailHeight = buttonSize * railCount + railItemGap * (railCount - 1).coerceAtLeast(0)
-            val railStartOffset = ((availableHeight - totalRailHeight) / 2f).coerceAtLeast(6.dp)
-            val settingsIndex = visibleRailOrder.indexOf(RailButtonId.SETTINGS).coerceAtLeast(0)
-            val settingsRawTop = railStartOffset + (buttonSize + railItemGap) * settingsIndex
-            val settingsMenuTopOffset = settingsRawTop.coerceIn(
-                minimumValue = cardGap,
-                maximumValue = (availableHeight - 130.dp).coerceAtLeast(cardGap),
-            )
             val volumeIndex = visibleRailOrder.indexOf(RailButtonId.VOLUME).coerceAtLeast(0)
             val volumeAnchorTop = volumeIndex < railCount / 2
 
@@ -237,35 +237,33 @@ fun DriveDeckDashboard(
 
             val onRailOpenNightClock: () -> Unit = {
                 isVolumeOpen = false
-                isSettingsMenuOpen = false
                 onOpenNightClock()
             }
             val onRailToggleApps: () -> Unit = {
                 isVolumeOpen = false
-                isSettingsMenuOpen = false
                 onToggleAppDrawer()
             }
             val onRailToggleSettings: () -> Unit = {
                 isVolumeOpen = false
-                isSettingsMenuOpen = !isSettingsMenuOpen
+                if (state.isAppSettingsOpen) onCloseAppSettings() else onOpenAppSettings()
             }
             val onRailReturnHome: () -> Unit = {
                 isVolumeOpen = false
-                isSettingsMenuOpen = false
                 onReturnHome()
             }
             val onRailOpenNav: () -> Unit = {
                 isVolumeOpen = false
-                isSettingsMenuOpen = false
                 onOpenNavigation()
             }
             val onRailOpenPhone: () -> Unit = {
                 isVolumeOpen = false
-                isSettingsMenuOpen = false
                 onOpenPhone()
             }
+            val onRailOpenBluetoothPlayer: () -> Unit = {
+                isVolumeOpen = false
+                onOpenBluetoothPlayer()
+            }
             val onRailToggleVolume: () -> Unit = {
-                isSettingsMenuOpen = false
                 val opening = !isVolumeOpen
                 if (opening) onRefreshVolume()
                 isVolumeOpen = opening
@@ -277,7 +275,6 @@ fun DriveDeckDashboard(
                 ReactiveMediaCard(
                     media = state.media,
                     audioSpectrumFlow = audioSpectrumFlow,
-                    volumeFraction = state.systemStatus.volumeFraction,
                     visualizerStyle = state.settings.visualizerStyle,
                     onTogglePlayPause = onTogglePlayPause,
                     onSkipPrevious = onSkipPrevious,
@@ -291,14 +288,15 @@ fun DriveDeckDashboard(
                     onOpenActivePlayer = onOpenActivePlayer,
                     onOpenMusicPlayerPicker = {
                         isVolumeOpen = false
-                        isSettingsMenuOpen = false
                         onOpenMusicPlayerPicker()
                     },
-                    onOpenEqualizer = onOpenEqualizer,
+                    onOpenEqualizer = {
+                        isVolumeOpen = false
+                        onOpenEqualizer()
+                    },
                     isPlaylistOpen = state.isPlaylistOpen,
                     onTogglePlaylist = {
                         isVolumeOpen = false
-                        isSettingsMenuOpen = false
                         if (state.isPlaylistOpen) onClosePlaylist() else onOpenPlaylist()
                     },
                     onOpenNotificationAccess = onOpenNotificationAccess,
@@ -324,7 +322,6 @@ fun DriveDeckDashboard(
                     onSwitchTrip = onSwitchActiveTrip,
                     onOpenJournal = {
                         isVolumeOpen = false
-                        isSettingsMenuOpen = false
                         onOpenJournal()
                     },
                     onResetTrip = onResetTrip,
@@ -343,7 +340,6 @@ fun DriveDeckDashboard(
                     onLaunchApp = onLaunchApp,
                     onAddQuickAppClick = {
                         isVolumeOpen = false
-                        isSettingsMenuOpen = false
                         onOpenQuickAppsPicker()
                     },
                     onOpenNavigationNotification = onOpenNavigation,
@@ -381,7 +377,7 @@ fun DriveDeckDashboard(
                     buttonOrder = railButtonOrder,
                     hiddenButtons = hiddenRailButtons,
                     isAppDrawerOpen = state.isAppDrawerOpen,
-                    isSettingsActive = isSettingsMenuOpen || state.isAppSettingsOpen,
+                    isSettingsActive = state.isAppSettingsOpen,
                     isNightClockOpen = state.isNightClockOpen,
                     isVolumeOpen = isVolumeOpen,
                     volume = state.systemStatus.volume,
@@ -394,11 +390,11 @@ fun DriveDeckDashboard(
                     onReturnHome = onRailReturnHome,
                     onOpenNavigation = onRailOpenNav,
                     onOpenPhone = onRailOpenPhone,
+                    onOpenBluetoothPlayer = onRailOpenBluetoothPlayer,
                     onToggleVolume = onRailToggleVolume,
                     onReorderButtons = onReorderRailButtons,
                     onDragReorderStart = {
                         isVolumeOpen = false
-                        isSettingsMenuOpen = false
                     },
                     railWidth = railWidth,
                 )
@@ -743,6 +739,8 @@ fun DriveDeckDashboard(
                             journalEntryCount = state.journalEntries.size,
                             selectedNavigationApp = state.selectedNavigationApp,
                             selectedDefaultMusicApp = state.selectedDefaultMusicApp,
+                            selectedEqApp = state.selectedEqApp,
+                            selectedBluetoothPlayerApp = state.selectedBluetoothPlayerApp,
                             quickAppsCount = state.quickApps.size,
                             hasNotificationAccess = state.media.hasNotificationAccess,
                             showMediaSeekBar = state.settings.showMediaSeekBar,
@@ -782,9 +780,12 @@ fun DriveDeckDashboard(
                             onCustomizeRailOrder = onOpenRailOrder,
                             onChangeNavigationApp = onChangeNavigationApp,
                             onChangeDefaultMusicApp = onOpenMusicPlayerPicker,
+                            onChangeEqApp = onChangeEqApp,
+                            onChangeBluetoothPlayerApp = onChangeBluetoothPlayerApp,
                             onManageQuickApps = onOpenQuickAppsPicker,
                             onOpenNotificationAccess = onOpenNotificationAccess,
                             onOpenDefaultLauncherSettings = onOpenDefaultLauncherSettings,
+                            onOpenSystemSettings = onOpenSystemSettings,
                             onContactSupport = onContactSupport,
                             onCopySupportEmail = onCopySupportEmail,
                             onDismiss = onCloseAppSettings,
@@ -877,101 +878,37 @@ fun DriveDeckDashboard(
                         )
                     }
 
-                    // Tap-outside backdrop for the 2-option Settings menu popover
-                    if (isSettingsMenuOpen) {
-                        BackHandler { isSettingsMenuOpen = false }
-                        val dismissCd = stringResource(R.string.cd_dismiss_settings_menu)
-                        val dismissInteraction = remember { MutableInteractionSource() }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clickable(
-                                    interactionSource = dismissInteraction,
-                                    indication = null,
-                                    onClick = { isSettingsMenuOpen = false },
-                                )
-                                .semantics { contentDescription = dismissCd },
+                    // Equalizer / DSP app picker overlay (opened from EQ button or App Settings)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.isEqAppPickerOpen,
+                        enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
+                        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        EqAppPickerOverlay(
+                            allApps = state.installedApps,
+                            selectedAppId = state.settings.eqAppId,
+                            onSelectApp = onSelectEqApp,
+                            onOpenSystemEq = {
+                                onCloseEqAppPicker()
+                                onOpenSystemEqualizer()
+                            },
+                            onDismiss = onCloseEqAppPicker,
                         )
                     }
 
-                    val settingsEnter = when {
-                        isBottomDock -> fadeIn(tween(140)) +
-                            slideInVertically(tween(160)) { it / 3 } +
-                            scaleIn(
-                                initialScale = 0.92f,
-                                transformOrigin = TransformOrigin(0.5f, 1f),
-                                animationSpec = tween(160),
-                            )
-                        isRightRail -> fadeIn(tween(140)) +
-                            slideInHorizontally(tween(160)) { it / 3 } +
-                            scaleIn(
-                                initialScale = 0.92f,
-                                transformOrigin = TransformOrigin(1f, 0f),
-                                animationSpec = tween(160),
-                            )
-                        else -> fadeIn(tween(140)) +
-                            slideInHorizontally(tween(160)) { -it / 3 } +
-                            scaleIn(
-                                initialScale = 0.92f,
-                                transformOrigin = TransformOrigin(0f, 0f),
-                                animationSpec = tween(160),
-                            )
-                    }
-                    val settingsExit = when {
-                        isBottomDock -> fadeOut(tween(110)) +
-                            slideOutVertically(tween(110)) { it / 4 } +
-                            scaleOut(
-                                targetScale = 0.94f,
-                                transformOrigin = TransformOrigin(0.5f, 1f),
-                                animationSpec = tween(110),
-                            )
-                        isRightRail -> fadeOut(tween(110)) +
-                            slideOutHorizontally(tween(110)) { it / 4 } +
-                            scaleOut(
-                                targetScale = 0.94f,
-                                transformOrigin = TransformOrigin(1f, 0f),
-                                animationSpec = tween(110),
-                            )
-                        else -> fadeOut(tween(110)) +
-                            slideOutHorizontally(tween(110)) { -it / 4 } +
-                            scaleOut(
-                                targetScale = 0.94f,
-                                transformOrigin = TransformOrigin(0f, 0f),
-                                animationSpec = tween(110),
-                            )
-                    }
-                    val settingsMod = when {
-                        isBottomDock -> Modifier
-                            .align(if (settingsIndex < railCount / 2) Alignment.BottomStart else Alignment.BottomEnd)
-                            .padding(
-                                start = if (settingsIndex < railCount / 2) cardGap else 0.dp,
-                                end = if (settingsIndex < railCount / 2) 0.dp else cardGap,
-                                bottom = cardGap,
-                            )
-                        isRightRail -> Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(end = cardGap, top = settingsMenuTopOffset)
-                        else -> Modifier
-                            .align(Alignment.TopStart)
-                            .padding(start = cardGap, top = settingsMenuTopOffset)
-                    }
-
+                    // Bluetooth Player picker overlay (opened from rail/dock or App Settings)
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = isSettingsMenuOpen,
-                        enter = settingsEnter,
-                        exit = settingsExit,
-                        modifier = settingsMod,
+                        visible = state.isBluetoothPlayerPickerOpen,
+                        enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
+                        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)),
+                        modifier = Modifier.fillMaxSize(),
                     ) {
-                        SettingsMenuPopover(
-                            onOpenSystemSettings = {
-                                isSettingsMenuOpen = false
-                                onOpenSystemSettings()
-                            },
-                            onOpenAppSettings = {
-                                isSettingsMenuOpen = false
-                                onOpenAppSettings()
-                            },
-                            modifier = Modifier.width(268.dp),
+                        BluetoothPlayerPickerOverlay(
+                            allApps = state.installedApps,
+                            selectedAppId = state.settings.bluetoothPlayerAppId,
+                            onSelectApp = onSelectBluetoothPlayerApp,
+                            onDismiss = onCloseBluetoothPlayerPicker,
                         )
                     }
 
@@ -1100,7 +1037,7 @@ fun DriveDeckDashboard(
                             buttonOrder = railButtonOrder,
                             hiddenButtons = hiddenRailButtons,
                             isAppDrawerOpen = state.isAppDrawerOpen,
-                            isSettingsActive = isSettingsMenuOpen || state.isAppSettingsOpen,
+                            isSettingsActive = state.isAppSettingsOpen,
                             isNightClockOpen = state.isNightClockOpen,
                             isVolumeOpen = isVolumeOpen,
                             volume = state.systemStatus.volume,
@@ -1113,6 +1050,7 @@ fun DriveDeckDashboard(
                             onReturnHome = onRailReturnHome,
                             onOpenNavigation = onRailOpenNav,
                             onOpenPhone = onRailOpenPhone,
+                            onOpenBluetoothPlayer = onRailOpenBluetoothPlayer,
                             onToggleVolume = onRailToggleVolume,
                             dockHeight = dockHeight,
                         )
@@ -1181,7 +1119,6 @@ fun DriveDeckDashboard(
 private fun ReactiveMediaCard(
     media: MediaPlaybackState,
     audioSpectrumFlow: StateFlow<AudioSpectrumState>,
-    volumeFraction: Float,
     visualizerStyle: VisualizerStyle,
     onTogglePlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -1212,7 +1149,6 @@ private fun ReactiveMediaCard(
     MediaCard(
         media = media,
         audioSpectrum = audioSpectrum,
-        volumeFraction = volumeFraction,
         visualizerStyle = visualizerStyle,
         onTogglePlayPause = onTogglePlayPause,
         onSkipPrevious = onSkipPrevious,
