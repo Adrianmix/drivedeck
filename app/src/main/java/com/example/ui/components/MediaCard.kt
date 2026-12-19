@@ -1,7 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -9,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,15 +28,19 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -42,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,11 +62,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -71,32 +86,60 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.VisualizerStyle
+import com.example.media.AudioSpectrumState
 import com.example.media.MediaPlaybackState
 import com.example.media.MediaSessionHelper
+import com.example.media.MediaSessionSummary
 import com.example.media.RepeatModeState
+import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.TabularFigures
 import kotlin.math.roundToLong
 
-private val TRANSPORT_ROW_HEIGHT = 52.dp
-private val PLAY_BUTTON_SIZE = 52.dp
-private val TRANSPORT_BUTTON_SIZE = 48.dp
-private val FIVE_BUTTONS_MIN_WIDTH = TRANSPORT_BUTTON_SIZE * 4 + PLAY_BUTTON_SIZE
+private val MIN_TRANSPORT_BUTTON_SIZE = 48.dp
+private val COMPACT_TRANSPORT_ROW_HEIGHT = 56.dp
+private val LARGE_TRANSPORT_ROW_HEIGHT = 68.dp
+private val SEVEN_BUTTONS_MIN_WIDTH = 368.dp
+private val FIVE_BUTTONS_MIN_WIDTH = 258.dp
 
 @Composable
 fun MediaCard(
     media: MediaPlaybackState,
+    audioSpectrum: AudioSpectrumState,
+    volumeFraction: Float,
+    visualizerStyle: VisualizerStyle,
     onTogglePlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
+    onRewind10s: () -> Unit,
+    onForward10s: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
+    onSelectSession: (String) -> Unit,
+    onOpenActivePlayer: () -> Unit,
+    isPlaylistOpen: Boolean,
+    onTogglePlaylist: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
-    val cardShape = RoundedCornerShape(20.dp)
+    val cardShape = RoundedCornerShape(24.dp)
+    val animatedVolume by animateFloatAsState(
+        targetValue = volumeFraction.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 160),
+        label = "media_volume_fraction",
+    )
+
+    val rawAccent = remember(media.artAccentColorArgb, autoColors.artFallbackAccent) {
+        media.artAccentColorArgb?.let { Color(it) } ?: autoColors.artFallbackAccent
+    }
+    val ambientAccent by animateColorAsState(
+        targetValue = rawAccent,
+        animationSpec = tween(durationMillis = 500),
+        label = "media_ambient_accent",
+    )
 
     BoxWithConstraints(
         modifier = modifier
@@ -106,38 +149,77 @@ fun MediaCard(
                     colors = listOf(autoColors.cardSurfaceTop, autoColors.cardSurfaceBottom),
                 ),
             )
+            .drawBehind {
+                // Soft ambient radial tint derived from album art + volume + live audio energy
+                val audioBoost = if (media.isPlaying && audioSpectrum.isLiveActive) {
+                    audioSpectrum.overallEnergy * 0.14f
+                } else {
+                    0f
+                }
+                val glowAlpha = if (media.hasActiveSession && media.albumArt != null) {
+                    if (media.isPlaying) {
+                        (0.08f + animatedVolume * 0.20f + audioBoost).coerceIn(0f, 0.36f)
+                    } else {
+                        0.06f + animatedVolume * 0.08f
+                    }
+                } else {
+                    0.05f + animatedVolume * 0.04f
+                }
+                val glowRadius = size.maxDimension * (0.58f + animatedVolume * 0.20f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            ambientAccent.copy(alpha = glowAlpha),
+                            ambientAccent.copy(alpha = glowAlpha * 0.32f),
+                            ambientAccent.copy(alpha = 0f),
+                        ),
+                        center = Offset(size.width * 0.24f, size.height * 0.42f),
+                        radius = glowRadius,
+                    ),
+                    radius = glowRadius,
+                    center = Offset(size.width * 0.24f, size.height * 0.42f),
+                )
+            }
             .border(1.dp, autoColors.cardBorder, cardShape)
             .testTag("media_card"),
     ) {
         if (!media.hasNotificationAccess) {
             NotificationAccessPrompt(
-                compact = maxHeight < 210.dp,
-                ultraCompact = maxHeight < 155.dp,
+                compact = maxHeight < 250.dp,
+                ultraCompact = maxHeight < 185.dp,
                 onGrantClick = onOpenNotificationAccess,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            val ultraCompact = maxHeight < 175.dp
-            val compact = maxHeight < 225.dp
+            val ultraCompact = maxHeight < 290.dp
+            val spacious = maxHeight >= 400.dp && maxWidth >= 500.dp
             val padH = when {
-                ultraCompact -> 12.dp
-                compact -> 16.dp
+                ultraCompact -> 16.dp
+                spacious -> 28.dp
                 else -> 22.dp
             }
             val padV = when {
-                ultraCompact -> 8.dp
-                compact -> 12.dp
-                else -> 18.dp
+                ultraCompact -> 10.dp
+                spacious -> 22.dp
+                else -> 16.dp
             }
+            val usableWidth = maxWidth - padH * 2
             val artSize = when {
-                ultraCompact -> 40.dp
-                compact -> (maxHeight * 0.30f).coerceIn(48.dp, 64.dp)
-                else -> (maxHeight * 0.37f).coerceIn(68.dp, 108.dp)
+                ultraCompact -> (maxHeight * 0.42f).coerceIn(76.dp, 126.dp)
+                spacious -> minOf(maxHeight * 0.48f, usableWidth * 0.40f).coerceIn(140.dp, 240.dp)
+                else -> minOf(maxHeight * 0.42f, usableWidth * 0.36f).coerceIn(100.dp, 176.dp)
             }
-            val showSecondaryControls = (maxWidth - padH * 2) >= FIVE_BUTTONS_MIN_WIDTH
+
+            val transportRowHeight = if (spacious) LARGE_TRANSPORT_ROW_HEIGHT else COMPACT_TRANSPORT_ROW_HEIGHT
+            val playButtonSize = if (spacious) 66.dp else 56.dp
+            val secondaryButtonSize = if (spacious) 52.dp else MIN_TRANSPORT_BUTTON_SIZE
+            val showSkip10 = usableWidth >= SEVEN_BUTTONS_MIN_WIDTH
+            val showSecondaryControls = usableWidth >= FIVE_BUTTONS_MIN_WIDTH
+            val hasMultipleSessions = media.activeSessions.size > 1
 
             var isScrubbing by remember { mutableStateOf(false) }
             var scrubFraction by remember { mutableFloatStateOf(0f) }
+            var showRemaining by remember { mutableStateOf(false) }
 
             val liveFraction = if (media.durationMs > 0L) {
                 (media.positionMs.toFloat() / media.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -152,40 +234,115 @@ fun MediaCard(
             }
 
             val titleText = media.title.ifBlank { stringResource(R.string.media_no_track) }
-            val subtitleText = if (media.hasActiveSession) {
+            val artistText = if (media.hasActiveSession) {
                 media.artist.ifBlank { stringResource(R.string.media_unknown_artist) }
             } else {
                 stringResource(R.string.media_idle_subtitle)
             }
-            val timeText = stringResource(
-                R.string.media_time_format,
-                MediaSessionHelper.formatDuration(displayedPositionMs),
-                MediaSessionHelper.formatDuration(media.durationMs),
-            )
+            val albumText = media.album.takeIf { media.hasActiveSession && it.isNotBlank() && it != artistText }
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = padH, vertical = padV),
             ) {
-                // Upper region adapts to leftover space so the fixed-height transport row is never shrunk
+                // Top actions: only multi-session chips (when >1 player is active) + Playlist button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = if (hasMultipleSessions) {
+                        Arrangement.SpaceBetween
+                    } else {
+                        Arrangement.End
+                    },
+                ) {
+                    if (hasMultipleSessions) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            media.activeSessions.forEach { session ->
+                                SessionChip(
+                                    session = session,
+                                    onClick = {
+                                        if (session.isSelected) {
+                                            onOpenActivePlayer()
+                                        } else {
+                                            onSelectSession(session.packageName)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+
+                    PlaylistButton(
+                        queueCount = media.queue.size,
+                        selected = isPlaylistOpen,
+                        compact = ultraCompact,
+                        onClick = onTogglePlaylist,
+                    )
+                }
+
+                // Adaptive hero center so the bottom transport bar is ALWAYS measured at fixed height
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    verticalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    // Top row: album artwork + track info
+                    // Artwork + Track Metadata
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        val artClickInteraction = remember { MutableInteractionSource() }
+                        val artCd = if (media.hasActiveSession && media.sourceAppName.isNotBlank()) {
+                            stringResource(R.string.cd_open_player, media.sourceAppName)
+                        } else {
+                            stringResource(R.string.cd_album_art)
+                        }
+                        val artSizeAdjusted = if (visualizerStyle.isCircularArtwork) {
+                            (artSize * 0.88f).coerceAtLeast(68.dp)
+                        } else {
+                            artSize
+                        }
                         AlbumArtwork(
                             bitmap = media.albumArt,
-                            size = artSize,
+                            size = artSizeAdjusted,
+                            visualizerStyle = visualizerStyle,
+                            isPlaying = media.isPlaying,
+                            accentColor = ambientAccent,
+                            spectrum = audioSpectrum,
+                            volumeFraction = animatedVolume,
+                            contentDescription = artCd,
+                            modifier = if (media.hasActiveSession && media.sourcePackage.isNotBlank()) {
+                                Modifier.clickable(
+                                    interactionSource = artClickInteraction,
+                                    indication = ripple(bounded = true),
+                                    onClick = onOpenActivePlayer,
+                                )
+                            } else {
+                                Modifier
+                            },
                         )
 
-                        Spacer(modifier = Modifier.width(if (ultraCompact) 10.dp else if (compact) 12.dp else 16.dp))
+                        Spacer(
+                            modifier = Modifier.width(
+                                when {
+                                    visualizerStyle.isCircularArtwork && spacious -> 34.dp
+                                    visualizerStyle.isCircularArtwork && ultraCompact -> 20.dp
+                                    visualizerStyle.isCircularArtwork -> 26.dp
+                                    spacious -> 26.dp
+                                    ultraCompact -> 14.dp
+                                    else -> 18.dp
+                                },
+                            ),
+                        )
 
                         Column(
                             modifier = Modifier.weight(1f),
@@ -193,94 +350,75 @@ fun MediaCard(
                         ) {
                             Text(
                                 text = titleText,
-                                style = MaterialTheme.typography.titleLarge.copy(
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontFamily = DisplayFontFamily,
                                     fontSize = when {
-                                        ultraCompact -> 14.sp
-                                        compact -> 17.sp
-                                        else -> 21.sp
+                                        ultraCompact -> 19.sp
+                                        spacious -> 32.sp
+                                        else -> 24.sp
                                     },
                                     lineHeight = when {
-                                        ultraCompact -> 18.sp
-                                        compact -> 21.sp
-                                        else -> 26.sp
+                                        ultraCompact -> 23.sp
+                                        spacious -> 38.sp
+                                        else -> 29.sp
                                     },
                                     fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = (-0.5).sp,
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
+                                maxLines = if (ultraCompact) 1 else 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.testTag("media_title"),
                             )
-                            Spacer(modifier = Modifier.height(if (ultraCompact) 1.dp else 2.dp))
-                            if (ultraCompact) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        text = subtitleText,
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontSize = 11.sp,
-                                            lineHeight = 14.sp,
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("media_artist"),
-                                    )
-                                    Text(
-                                        text = timeText,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 11.sp,
-                                            lineHeight = 14.sp,
-                                            fontFeatureSettings = TabularFigures,
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        modifier = Modifier.testTag("media_time"),
-                                    )
-                                }
-                            } else {
+
+                            Spacer(modifier = Modifier.height(if (ultraCompact) 3.dp else if (spacious) 8.dp else 5.dp))
+
+                            Text(
+                                text = artistText,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = when {
+                                        ultraCompact -> 13.sp
+                                        spacious -> 19.sp
+                                        else -> 16.sp
+                                    },
+                                    lineHeight = when {
+                                        ultraCompact -> 17.sp
+                                        spacious -> 24.sp
+                                        else -> 20.sp
+                                    },
+                                    fontWeight = FontWeight.Normal,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("media_artist"),
+                            )
+
+                            if (albumText != null && !ultraCompact) {
+                                Spacer(modifier = Modifier.height(if (spacious) 5.dp else 3.dp))
                                 Text(
-                                    text = subtitleText,
-                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                        fontSize = if (compact) 13.sp else 15.sp,
-                                        lineHeight = if (compact) 17.sp else 20.sp,
+                                    text = albumText,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = if (spacious) 14.sp else 12.sp,
                                     ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("media_artist"),
-                                )
-                                Spacer(modifier = Modifier.height(if (compact) 4.dp else 8.dp))
-                                Text(
-                                    text = timeText,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = if (compact) 12.sp else 13.sp,
-                                        fontFeatureSettings = TabularFigures,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    modifier = Modifier.testTag("media_time"),
+                                    modifier = Modifier.testTag("media_album"),
                                 )
                             }
                         }
                     }
 
-                    // Middle: interactive seek/progress bar
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
+                    // Full-width seek bar + elapsed / remaining timestamps
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         MediaSeekBar(
                             fraction = displayedFraction,
                             enabled = media.canSeek && media.durationMs > 0L,
                             isScrubbing = isScrubbing,
+                            accentColor = ambientAccent,
                             onScrubStart = { frac ->
                                 isScrubbing = true
                                 scrubFraction = frac
@@ -296,23 +434,62 @@ fun MediaCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .then(
-                                    if (ultraCompact) {
-                                        Modifier.heightIn(max = 48.dp).fillMaxSize()
-                                    } else {
-                                        Modifier.height(48.dp)
-                                    },
-                                )
+                                .heightIn(max = if (ultraCompact) 36.dp else 48.dp)
+                                .height(if (ultraCompact) 32.dp else 42.dp)
                                 .testTag("media_seek_bar"),
                         )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = MediaSessionHelper.formatDuration(displayedPositionMs),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = if (spacious) 13.sp else 11.sp,
+                                    fontFeatureSettings = TabularFigures,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("media_time_elapsed"),
+                            )
+
+                            val timeToggleCd = stringResource(R.string.cd_toggle_time_mode)
+                            val rightTime = if (showRemaining && media.durationMs > 0L) {
+                                MediaSessionHelper.formatRemaining(displayedPositionMs, media.durationMs)
+                            } else {
+                                MediaSessionHelper.formatDuration(media.durationMs)
+                            }
+                            Text(
+                                text = rightTime,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = if (spacious) 13.sp else 11.sp,
+                                    fontFeatureSettings = TabularFigures,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { showRemaining = !showRemaining }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    .semantics { contentDescription = timeToggleCd }
+                                    .testTag("media_time"),
+                            )
+                        }
                     }
                 }
 
-                // Bottom row: fixed-height playback transport buttons (always measured first)
+                // Bottom playback transport bar (fixed height, never squished on small screens)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(TRANSPORT_ROW_HEIGHT),
+                        .height(transportRowHeight),
                     horizontalArrangement = if (showSecondaryControls) {
                         Arrangement.SpaceBetween
                     } else {
@@ -325,18 +502,18 @@ fun MediaCard(
                             onClick = onToggleShuffle,
                             enabled = media.hasActiveSession,
                             modifier = Modifier
-                                .size(TRANSPORT_BUTTON_SIZE)
+                                .size(secondaryButtonSize)
                                 .testTag("media_shuffle_button"),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Shuffle,
                                 contentDescription = stringResource(R.string.cd_shuffle),
                                 tint = when {
-                                    !media.hasActiveSession -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                    !media.hasActiveSession -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
                                     media.isShuffleEnabled -> MaterialTheme.colorScheme.primary
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(if (spacious) 24.dp else 22.dp),
                             )
                         }
                     }
@@ -344,21 +521,43 @@ fun MediaCard(
                     IconButton(
                         onClick = onSkipPrevious,
                         modifier = Modifier
-                            .size(TRANSPORT_BUTTON_SIZE)
+                            .size(secondaryButtonSize)
                             .testTag("media_prev_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.SkipPrevious,
                             contentDescription = stringResource(R.string.cd_previous_track),
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(if (spacious) 34.dp else 30.dp),
                         )
+                    }
+
+                    if (showSkip10) {
+                        IconButton(
+                            onClick = onRewind10s,
+                            enabled = media.canSeek && media.durationMs > 0L,
+                            modifier = Modifier
+                                .size(secondaryButtonSize)
+                                .testTag("media_rewind_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Replay10,
+                                contentDescription = stringResource(R.string.cd_rewind_10s),
+                                tint = if (media.canSeek && media.durationMs > 0L) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
+                                },
+                                modifier = Modifier.size(if (spacious) 28.dp else 24.dp),
+                            )
+                        }
                     }
 
                     val playInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
-                            .size(PLAY_BUTTON_SIZE)
+                            .size(playButtonSize)
+                            .shadow(elevation = if (media.isPlaying) 12.dp else 4.dp, shape = CircleShape, clip = false)
                             .clip(CircleShape)
                             .background(autoColors.playButtonContainer)
                             .clickable(
@@ -375,21 +574,42 @@ fun MediaCard(
                                 if (media.isPlaying) R.string.cd_pause else R.string.cd_play,
                             ),
                             tint = autoColors.playButtonContent,
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(if (spacious) 38.dp else 32.dp),
                         )
+                    }
+
+                    if (showSkip10) {
+                        IconButton(
+                            onClick = onForward10s,
+                            enabled = media.canSeek && media.durationMs > 0L,
+                            modifier = Modifier
+                                .size(secondaryButtonSize)
+                                .testTag("media_forward_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Forward10,
+                                contentDescription = stringResource(R.string.cd_forward_10s),
+                                tint = if (media.canSeek && media.durationMs > 0L) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
+                                },
+                                modifier = Modifier.size(if (spacious) 28.dp else 24.dp),
+                            )
+                        }
                     }
 
                     IconButton(
                         onClick = onSkipNext,
                         modifier = Modifier
-                            .size(TRANSPORT_BUTTON_SIZE)
+                            .size(secondaryButtonSize)
                             .testTag("media_next_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.SkipNext,
                             contentDescription = stringResource(R.string.cd_next_track),
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(if (spacious) 34.dp else 30.dp),
                         )
                     }
 
@@ -398,7 +618,7 @@ fun MediaCard(
                             onClick = onCycleRepeat,
                             enabled = media.hasActiveSession,
                             modifier = Modifier
-                                .size(TRANSPORT_BUTTON_SIZE)
+                                .size(secondaryButtonSize)
                                 .testTag("media_repeat_button"),
                         ) {
                             val repeatIcon = if (media.repeatMode == RepeatModeState.ONE) {
@@ -410,11 +630,11 @@ fun MediaCard(
                                 imageVector = repeatIcon,
                                 contentDescription = stringResource(R.string.cd_repeat),
                                 tint = when {
-                                    !media.hasActiveSession -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                    !media.hasActiveSession -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f)
                                     media.repeatMode != RepeatModeState.NONE -> MaterialTheme.colorScheme.primary
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(if (spacious) 24.dp else 22.dp),
                             )
                         }
                     }
@@ -425,51 +645,229 @@ fun MediaCard(
 }
 
 @Composable
+private fun PlaylistButton(
+    queueCount: Int,
+    selected: Boolean,
+    compact: Boolean,
+    onClick: () -> Unit,
+) {
+    val autoColors = DriveDeckTheme.colors
+    val shape = RoundedCornerShape(50)
+    val cd = stringResource(R.string.cd_open_playlist)
+    val interaction = remember { MutableInteractionSource() }
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+        },
+        animationSpec = tween(160),
+        label = "playlist_button_bg",
+    )
+
+    Row(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(shape)
+            .background(bgColor)
+            .border(
+                width = 1.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else autoColors.cardBorder,
+                shape = shape,
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(bounded = true),
+                onClick = onClick,
+            )
+            .padding(horizontal = if (compact) 11.dp else 14.dp, vertical = if (compact) 7.dp else 9.dp)
+            .semantics(mergeDescendants = true) { contentDescription = cd }
+            .testTag("media_playlist_button"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(if (compact) 18.dp else 20.dp),
+        )
+        Text(
+            text = if (queueCount > 0) {
+                "${stringResource(R.string.media_playlist_button)} ($queueCount)"
+            } else {
+                stringResource(R.string.media_playlist_button)
+            },
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = if (compact) 12.sp else 13.sp,
+            ),
+            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun SessionChip(
+    session: MediaSessionSummary,
+    onClick: () -> Unit,
+) {
+    val autoColors = DriveDeckTheme.colors
+    val shape = RoundedCornerShape(50)
+    val bgColor by animateColorAsState(
+        targetValue = if (session.isSelected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        },
+        animationSpec = tween(180),
+        label = "session_chip_bg",
+    )
+    val cd = stringResource(R.string.cd_switch_source, session.appName)
+
+    Row(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(shape)
+            .background(bgColor)
+            .border(
+                width = 1.dp,
+                color = if (session.isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else autoColors.cardBorder,
+                shape = shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .semantics(mergeDescendants = true) { contentDescription = cd }
+            .testTag("media_session_chip_${session.packageName}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (session.appIcon != null) {
+            Image(
+                bitmap = session.appIcon,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(RoundedCornerShape(5.dp)),
+            )
+        }
+        Text(
+            text = session.appName,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (session.isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = if (session.isSelected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (session.isPlaying) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(autoColors.statusSuccess),
+            )
+        }
+    }
+}
+
+@Composable
 private fun AlbumArtwork(
     bitmap: ImageBitmap?,
     size: Dp,
+    visualizerStyle: VisualizerStyle,
+    isPlaying: Boolean,
+    accentColor: Color,
+    spectrum: AudioSpectrumState,
+    volumeFraction: Float,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
-    val shape = RoundedCornerShape(14.dp)
+    val cornerDp = if (size >= 140.dp) 22.dp else 16.dp
+    val shape = if (visualizerStyle.isCircularArtwork) CircleShape else RoundedCornerShape(cornerDp)
+    val clampedVol = volumeFraction.coerceIn(0f, 1f)
+    val peakHighlightColor = MaterialTheme.colorScheme.onSurface
+    val haloContainerSize = size * if (visualizerStyle.isCircularArtwork) 1.32f else 1.18f
 
     Box(
-        modifier = Modifier
-            .size(size)
-            .clip(shape)
-            .border(1.dp, autoColors.cardBorder, shape),
+        modifier = Modifier.size(size),
         contentAlignment = Alignment.Center,
     ) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = stringResource(R.string.cd_album_art),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(autoColors.artFallbackStart, autoColors.artFallbackEnd),
-                    ),
+        // Render visualizer behind the album art without inflating row layout height
+        AlbumVisualizerBackdrop(
+            style = visualizerStyle,
+            spectrum = spectrum,
+            volumeFraction = clampedVol,
+            isPlaying = isPlaying,
+            accentColor = accentColor,
+            peakHighlightColor = peakHighlightColor,
+            artworkSize = size,
+            cornerRadiusDp = cornerDp,
+            modifier = Modifier
+                .size(haloContainerSize)
+                .graphicsLayer { }
+                .testTag("media_album_visualizer_${visualizerStyle.name.lowercase()}"),
+        )
+
+        Box(
+            modifier = modifier
+                .size(size)
+                .shadow(
+                    elevation = if (isPlaying) (4.dp + 10.dp * clampedVol) else 4.dp,
+                    shape = shape,
+                    clip = false,
                 )
-                val center = Offset(this.size.width / 2f, this.size.height / 2f)
-                val maxR = this.size.minDimension * 0.42f
-                for (factor in listOf(0.55f, 0.78f, 1.0f)) {
-                    drawCircle(
-                        color = autoColors.artFallbackAccent.copy(alpha = 0.10f),
-                        radius = maxR * factor,
-                        center = center,
-                        style = Stroke(width = 1.dp.toPx()),
+                .clip(shape)
+                .border(
+                    width = if (visualizerStyle.isCircularArtwork) 1.dp else if (isPlaying) 1.5.dp else 1.dp,
+                    color = if (isPlaying) {
+                        accentColor.copy(alpha = 0.25f + 0.40f * clampedVol)
+                    } else {
+                        autoColors.cardBorder
+                    },
+                    shape = shape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(autoColors.artFallbackStart, autoColors.artFallbackEnd),
+                        ),
                     )
+                    val center = Offset(this.size.width / 2f, this.size.height / 2f)
+                    val maxR = this.size.minDimension * 0.42f
+                    for (factor in listOf(0.46f, 0.68f, 0.90f, 1.08f)) {
+                        drawCircle(
+                            color = autoColors.artFallbackAccent.copy(alpha = if (isPlaying) 0.16f else 0.10f),
+                            radius = maxR * factor,
+                            center = center,
+                            style = Stroke(width = 1.dp.toPx()),
+                        )
+                    }
                 }
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = contentDescription,
+                    tint = autoColors.artFallbackAccent,
+                    modifier = Modifier.size(size * 0.36f),
+                )
             }
-            Icon(
-                imageVector = Icons.Rounded.MusicNote,
-                contentDescription = stringResource(R.string.cd_album_art),
-                tint = autoColors.artFallbackAccent,
-                modifier = Modifier.size(size * 0.38f),
-            )
         }
     }
 }
@@ -479,6 +877,7 @@ private fun MediaSeekBar(
     fraction: Float,
     enabled: Boolean,
     isScrubbing: Boolean,
+    accentColor: Color,
     onScrubStart: (Float) -> Unit,
     onScrubMove: (Float) -> Unit,
     onScrubEnd: (Float) -> Unit,
@@ -487,7 +886,7 @@ private fun MediaSeekBar(
     val autoColors = DriveDeckTheme.colors
     val seekCd = stringResource(R.string.cd_media_seek)
     val thumbRadius by animateDpAsState(
-        targetValue = if (isScrubbing) 8.5.dp else 6.dp,
+        targetValue = if (isScrubbing) 9.dp else 6.5.dp,
         animationSpec = spring(),
         label = "media_seek_thumb",
     )
@@ -528,7 +927,7 @@ private fun MediaSeekBar(
         val endX = (size.width - padX).coerceAtLeast(startX + 1f)
         val clamped = fraction.coerceIn(0f, 1f)
         val thumbX = startX + (endX - startX) * clamped
-        val stroke = 3.5.dp.toPx()
+        val stroke = 4.5.dp.toPx()
 
         drawLine(
             color = autoColors.seekTrack,
@@ -540,7 +939,11 @@ private fun MediaSeekBar(
 
         if (clamped > 0f) {
             drawLine(
-                color = autoColors.seekActive,
+                brush = Brush.horizontalGradient(
+                    colors = listOf(autoColors.seekActive, accentColor),
+                    startX = startX,
+                    endX = thumbX.coerceAtLeast(startX + 1f),
+                ),
                 start = Offset(startX, centerY),
                 end = Offset(thumbX, centerY),
                 strokeWidth = stroke,
@@ -569,21 +972,21 @@ private fun NotificationAccessPrompt(
 ) {
     Column(
         modifier = modifier.padding(
-            horizontal = if (ultraCompact) 14.dp else 24.dp,
+            horizontal = if (ultraCompact) 18.dp else 32.dp,
             vertical = when {
-                ultraCompact -> 8.dp
-                compact -> 12.dp
-                else -> 20.dp
+                ultraCompact -> 10.dp
+                compact -> 16.dp
+                else -> 28.dp
             },
         ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        if (!compact) {
+        if (!ultraCompact) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .size(if (compact) 52.dp else 64.dp)
+                    .clip(RoundedCornerShape(18.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center,
             ) {
@@ -591,49 +994,53 @@ private fun NotificationAccessPrompt(
                     imageVector = Icons.Rounded.LibraryMusic,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(if (compact) 26.dp else 32.dp),
                 )
             }
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(if (compact) 12.dp else 18.dp))
         }
         Text(
             text = stringResource(R.string.media_permission_title),
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = if (ultraCompact) 14.sp else if (compact) 16.sp else 18.sp,
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontFamily = DisplayFontFamily,
+                fontSize = if (ultraCompact) 17.sp else if (compact) 20.sp else 24.sp,
                 fontWeight = FontWeight.SemiBold,
             ),
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             maxLines = 1,
         )
-        Spacer(modifier = Modifier.height(if (ultraCompact) 2.dp else 6.dp))
+        Spacer(modifier = Modifier.height(if (ultraCompact) 4.dp else 8.dp))
         Text(
             text = stringResource(R.string.media_permission_body),
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = if (ultraCompact) 11.sp else if (compact) 12.sp else 13.sp,
-                lineHeight = if (ultraCompact) 14.sp else if (compact) 16.sp else 18.sp,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = if (ultraCompact) 12.sp else if (compact) 13.sp else 15.sp,
+                lineHeight = if (ultraCompact) 16.sp else if (compact) 18.sp else 22.sp,
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            maxLines = if (ultraCompact) 1 else 2,
+            maxLines = if (ultraCompact) 2 else 3,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(modifier = Modifier.height(if (ultraCompact) 8.dp else if (compact) 12.dp else 16.dp))
+        Spacer(modifier = Modifier.height(if (ultraCompact) 10.dp else if (compact) 16.dp else 22.dp))
         Button(
             onClick = onGrantClick,
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(26.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             ),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
+            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
             modifier = Modifier
-                .height(48.dp)
+                .height(52.dp)
                 .testTag("media_grant_access_button"),
         ) {
             Text(
                 text = stringResource(R.string.media_permission_action),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                ),
             )
         }
     }

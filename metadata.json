@@ -1,6 +1,6 @@
 {
   "name": "DriveDeck",
-  "description": "Lightweight landscape home launcher for Android car head units with Neshan Maps, GPS speedometer, universal media controls, and vertical volume slider.",
+  "description": "Lightweight landscape multimedia home launcher for Android car head units with full-size Now Playing controls, source switcher, queue, quick-launch media apps, GPS speedometer, and popup volume slider.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -2,34 +2,33 @@ package com.example
 
 import android.app.Application
 import android.content.Intent
-import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.apps.InstalledApp
 import com.example.apps.InstalledAppsRepository
 import com.example.data.LauncherPreferences
 import com.example.data.LauncherSettings
+import com.example.data.RailButtonId
 import com.example.data.SpeedUnit
 import com.example.data.ThemeMode
+import com.example.data.VisualizerStyle
+import com.example.media.AudioSpectrumState
+import com.example.media.AudioVisualizerMonitor
 import com.example.media.MediaPlaybackState
 import com.example.media.MediaSessionHelper
-import com.example.navigation.GeoPoint
-import com.example.navigation.NavigationUiState
-import com.example.navigation.NeshanRoutingMath
-import com.example.navigation.NeshanServiceError
-import com.example.navigation.NeshanWebServiceClient
-import com.example.navigation.SearchPlace
-import com.example.navigation.ServiceResult
 import com.example.system.LocationSpeedState
+import com.example.system.NetworkType
 import com.example.system.SpeedometerTracker
 import com.example.system.SystemStatusMonitor
 import com.example.system.SystemStatusState
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import com.example.system.WeatherState
+import com.example.system.WeatherTracker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -37,26 +36,32 @@ import kotlinx.coroutines.launch
 data class OverlayUiState(
     val isAppDrawerOpen: Boolean = false,
     val appSearchQuery: String = "",
-    val isMapSearchExpanded: Boolean = false,
-    val mapSearchQuery: String = "",
-    val isFollowingLocation: Boolean = true,
-    val mapResetNonce: Int = 0,
+    val isPlaylistOpen: Boolean = false,
+    val isQuickAppsPickerOpen: Boolean = false,
+    val isAppSettingsOpen: Boolean = false,
+    val isNavAppPickerOpen: Boolean = false,
+    val isRailOrderOpen: Boolean = false,
+    val launchNavAfterPick: Boolean = false,
 )
 
 data class LauncherUiState(
     val systemStatus: SystemStatusState = SystemStatusState(),
     val locationSpeed: LocationSpeedState = LocationSpeedState(),
+    val weather: WeatherState = WeatherState(),
     val media: MediaPlaybackState = MediaPlaybackState(),
     val settings: LauncherSettings = LauncherSettings(),
     val installedApps: List<InstalledApp> = emptyList(),
+    val quickApps: List<InstalledApp> = emptyList(),
+    val quickAppPackages: Set<String> = emptySet(),
+    val selectedNavigationApp: InstalledApp? = null,
     val isLoadingApps: Boolean = true,
     val isAppDrawerOpen: Boolean = false,
     val appSearchQuery: String = "",
-    val isMapSearchExpanded: Boolean = false,
-    val mapSearchQuery: String = "",
-    val isFollowingLocation: Boolean = true,
-    val mapResetNonce: Int = 0,
-    val navigation: NavigationUiState = NavigationUiState(),
+    val isPlaylistOpen: Boolean = false,
+    val isQuickAppsPickerOpen: Boolean = false,
+    val isAppSettingsOpen: Boolean = false,
+    val isNavAppPickerOpen: Boolean = false,
+    val isRailOrderOpen: Boolean = false,
 )
 
 private data class AppsUiSnapshot(
@@ -64,29 +69,52 @@ private data class AppsUiSnapshot(
     val isLoading: Boolean,
 )
 
+private data class HardwareSnapshot(
+    val system: SystemStatusState,
+    val location: LocationSpeedState,
+    val weather: WeatherState,
+    val media: MediaPlaybackState,
+)
+
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
 
     private val preferences = LauncherPreferences(application)
     private val systemStatusMonitor = SystemStatusMonitor(application)
     private val speedometerTracker = SpeedometerTracker(application)
+    private val weatherTracker = WeatherTracker(application, viewModelScope)
     private val mediaSessionHelper = MediaSessionHelper(application, viewModelScope)
+    private val audioVisualizerMonitor = AudioVisualizerMonitor(application)
     private val installedAppsRepository = InstalledAppsRepository(application, viewModelScope)
-    private val navigationClient = NeshanWebServiceClient()
 
     private val overlayState = MutableStateFlow(OverlayUiState())
-    private val navigationState = MutableStateFlow(
-        NavigationUiState(isServiceKeyConfigured = navigationClient.isServiceKeyConfigured()),
-    )
-
-    private var searchJob: Job? = null
-    private var routeJob: Job? = null
-    private var lastRerouteElapsedMs: Long = 0L
 
     init {
         viewModelScope.launch {
-            speedometerTracker.state.collect { location ->
-                onLocationUpdatedForRoute(location)
-            }
+            speedometerTracker.state
+                .map { it.latitude to it.longitude }
+                .distinctUntilChanged()
+                .collect { (lat, lon) ->
+                    weatherTracker.onLocationUpdated(lat, lon)
+                }
+        }
+        viewModelScope.launch {
+            systemStatusMonitor.state
+                .map { it.networkType != NetworkType.OFFLINE }
+                .distinctUntilChanged()
+                .collect { isOnline ->
+                    if (isOnline) {
+                        val loc = speedometerTracker.state.value
+                        weatherTracker.onNetworkAvailable(loc.latitude, loc.longitude)
+                    }
+                }
+        }
+        viewModelScope.launch {
+            mediaSessionHelper.state
+                .map { it.isPlaying }
+                .distinctUntilChanged()
+                .collect { playing ->
+                    audioVisualizerMonitor.setPlaybackActive(playing)
+                }
         }
     }
 
@@ -97,12 +125,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         AppsUiSnapshot(apps = apps, isLoading = loading)
     }
 
+    val audioSpectrum: StateFlow<AudioSpectrumState> = audioVisualizerMonitor.state
+
     private val hardwareSnapshot = combine(
         systemStatusMonitor.state,
         speedometerTracker.state,
+        weatherTracker.state,
         mediaSessionHelper.state,
-    ) { system, location, media ->
-        Triple(system, location, media)
+    ) { system, location, weather, media ->
+        HardwareSnapshot(
+            system = system,
+            location = location,
+            weather = weather,
+            media = media,
+        )
     }
 
     val uiState: StateFlow<LauncherUiState> = combine(
@@ -110,22 +146,32 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         preferences.settingsFlow,
         appsSnapshot,
         overlayState,
-        navigationState,
-    ) { (system, location, media), settings, apps, overlay, navigation ->
+    ) { hardware, settings, apps, overlay ->
+        val resolvedQuickPackages = resolveQuickAppPackages(settings, apps.apps)
+        val appsByPackage = apps.apps.associateBy { it.packageName }
+        val resolvedQuickApps = resolvedQuickPackages.mapNotNull { pkg -> appsByPackage[pkg] }
+        val selectedNavApp = settings.navigationAppPackage
+            .takeIf { it.isNotBlank() }
+            ?.let { pkg -> appsByPackage[pkg] }
+
         LauncherUiState(
-            systemStatus = system,
-            locationSpeed = location,
-            media = media,
+            systemStatus = hardware.system,
+            locationSpeed = hardware.location,
+            weather = hardware.weather,
+            media = hardware.media,
             settings = settings,
             installedApps = apps.apps,
+            quickApps = resolvedQuickApps,
+            quickAppPackages = resolvedQuickPackages.toSet(),
+            selectedNavigationApp = selectedNavApp,
             isLoadingApps = apps.isLoading,
             isAppDrawerOpen = overlay.isAppDrawerOpen,
             appSearchQuery = overlay.appSearchQuery,
-            isMapSearchExpanded = overlay.isMapSearchExpanded,
-            mapSearchQuery = overlay.mapSearchQuery,
-            isFollowingLocation = overlay.isFollowingLocation,
-            mapResetNonce = overlay.mapResetNonce,
-            navigation = navigation,
+            isPlaylistOpen = overlay.isPlaylistOpen,
+            isQuickAppsPickerOpen = overlay.isQuickAppsPickerOpen,
+            isAppSettingsOpen = overlay.isAppSettingsOpen,
+            isNavAppPickerOpen = overlay.isNavAppPickerOpen,
+            isRailOrderOpen = overlay.isRailOrderOpen,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -133,41 +179,71 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         initialValue = LauncherUiState(
             systemStatus = systemStatusMonitor.state.value,
             locationSpeed = speedometerTracker.state.value,
+            weather = weatherTracker.state.value,
             media = mediaSessionHelper.state.value,
-            navigation = navigationState.value,
         ),
     )
+
+    private fun resolveQuickAppPackages(
+        settings: LauncherSettings,
+        allApps: List<InstalledApp>,
+    ): List<String> = if (settings.hasCustomizedQuickApps) {
+        settings.quickAppPackages
+    } else {
+        allApps.filter { it.isMediaApp }
+            .distinctBy { it.packageName }
+            .take(DEFAULT_QUICK_APPS_COUNT)
+            .map { it.packageName }
+    }
 
     fun onStart() {
         systemStatusMonitor.start()
         speedometerTracker.start()
         mediaSessionHelper.start()
+        audioVisualizerMonitor.start()
         installedAppsRepository.start()
     }
 
     fun onResume() {
         systemStatusMonitor.refreshAll()
         mediaSessionHelper.refreshPermissionAndSessions()
+        audioVisualizerMonitor.start()
         speedometerTracker.start()
+        val loc = speedometerTracker.state.value
+        weatherTracker.onLocationUpdated(loc.latitude, loc.longitude, force = false)
     }
 
     fun onStop() {
         systemStatusMonitor.stop()
         speedometerTracker.stop()
+        weatherTracker.cancel()
+        audioVisualizerMonitor.stop()
         mediaSessionHelper.stop()
         installedAppsRepository.stop()
     }
 
     fun onPermissionsUpdated() {
+        systemStatusMonitor.refreshNetwork()
         systemStatusMonitor.refreshBluetooth()
+        audioVisualizerMonitor.onPermissionUpdated()
         speedometerTracker.start()
+        val loc = speedometerTracker.state.value
+        weatherTracker.onLocationUpdated(loc.latitude, loc.longitude, force = false)
+    }
+
+    fun refreshWeather() {
+        val loc = speedometerTracker.state.value
+        weatherTracker.onLocationUpdated(loc.latitude, loc.longitude, force = true)
     }
 
     // Theme & unit preferences
     fun cycleThemeMode() {
-        val nextMode = uiState.value.settings.themeMode.next()
+        setThemeMode(uiState.value.settings.themeMode.next())
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
-            preferences.setThemeMode(nextMode)
+            preferences.setThemeMode(mode)
         }
     }
 
@@ -177,9 +253,188 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         } else {
             SpeedUnit.KMH
         }
+        setSpeedUnit(nextUnit)
+    }
+
+    fun setSpeedUnit(unit: SpeedUnit) {
         viewModelScope.launch {
-            preferences.setSpeedUnit(nextUnit)
+            preferences.setSpeedUnit(unit)
         }
+    }
+
+    fun setSpeedLimitValue(limit: Int) {
+        viewModelScope.launch {
+            preferences.setSpeedLimitValue(limit)
+        }
+    }
+
+    fun resetTrip() {
+        speedometerTracker.resetTrip()
+    }
+
+    fun setFullscreenEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setFullscreenEnabled(enabled)
+        }
+    }
+
+    fun setVisualizerStyle(style: VisualizerStyle) {
+        viewModelScope.launch {
+            preferences.setVisualizerStyle(style)
+        }
+    }
+
+    // Left sidebar button order
+    fun setRailButtonOrder(order: List<RailButtonId>) {
+        viewModelScope.launch {
+            preferences.setRailButtonOrder(order)
+        }
+    }
+
+    fun moveRailButton(id: RailButtonId, direction: Int) {
+        val current = uiState.value.settings.railButtonOrder.toMutableList()
+        val index = current.indexOf(id)
+        if (index == -1) return
+        val target = (index + direction).coerceIn(0, current.lastIndex)
+        if (target == index) return
+        current.removeAt(index)
+        current.add(target, id)
+        setRailButtonOrder(current)
+    }
+
+    fun resetRailButtonOrder() {
+        setRailButtonOrder(RailButtonId.DEFAULT_ORDER)
+    }
+
+    fun openRailOrderOverlay() {
+        overlayState.update {
+            it.copy(
+                isRailOrderOpen = true,
+                isNavAppPickerOpen = false,
+                isQuickAppsPickerOpen = false,
+                isPlaylistOpen = false,
+                isAppDrawerOpen = false,
+            )
+        }
+    }
+
+    fun closeRailOrderOverlay() {
+        overlayState.update { it.copy(isRailOrderOpen = false) }
+    }
+
+    // App Settings overlay
+    fun openAppSettings() {
+        overlayState.update {
+            it.copy(
+                isAppSettingsOpen = true,
+                isAppDrawerOpen = false,
+                isPlaylistOpen = false,
+                isQuickAppsPickerOpen = false,
+                isNavAppPickerOpen = false,
+                isRailOrderOpen = false,
+            )
+        }
+    }
+
+    fun closeAppSettings() {
+        overlayState.update { it.copy(isAppSettingsOpen = false) }
+    }
+
+    // Navigation app choice & launch
+    fun resolveNavigationAppOrOpenPicker(): InstalledApp? {
+        val current = uiState.value
+        val saved = current.selectedNavigationApp
+        if (saved != null) return saved
+        overlayState.update {
+            it.copy(
+                isNavAppPickerOpen = true,
+                launchNavAfterPick = true,
+                isAppDrawerOpen = false,
+                isPlaylistOpen = false,
+                isQuickAppsPickerOpen = false,
+                isAppSettingsOpen = false,
+                isRailOrderOpen = false,
+            )
+        }
+        return null
+    }
+
+    fun openNavigationAppPickerFromSettings() {
+        overlayState.update {
+            it.copy(
+                isNavAppPickerOpen = true,
+                launchNavAfterPick = false,
+                isRailOrderOpen = false,
+            )
+        }
+    }
+
+    fun closeNavigationAppPicker() {
+        overlayState.update {
+            it.copy(isNavAppPickerOpen = false, launchNavAfterPick = false)
+        }
+    }
+
+    /**
+     * Persists the chosen navigation app and returns true if it should be launched right away.
+     */
+    fun selectNavigationApp(app: InstalledApp): Boolean {
+        val shouldLaunch = overlayState.value.launchNavAfterPick
+        viewModelScope.launch {
+            preferences.setNavigationAppPackage(app.packageName)
+        }
+        overlayState.update {
+            it.copy(isNavAppPickerOpen = false, launchNavAfterPick = false)
+        }
+        return shouldLaunch
+    }
+
+    // Quick Apps pinning
+    fun toggleQuickApp(packageName: String) {
+        val currentState = uiState.value
+        val currentPackages = resolveQuickAppPackages(currentState.settings, currentState.installedApps)
+        val updated = if (packageName in currentPackages) {
+            currentPackages.filterNot { it == packageName }
+        } else {
+            currentPackages + packageName
+        }
+        viewModelScope.launch {
+            preferences.setQuickAppPackages(updated)
+        }
+    }
+
+    fun openQuickAppsPicker() {
+        overlayState.update {
+            it.copy(
+                isQuickAppsPickerOpen = true,
+                isPlaylistOpen = false,
+                isAppDrawerOpen = false,
+                isNavAppPickerOpen = false,
+                isRailOrderOpen = false,
+            )
+        }
+    }
+
+    fun closeQuickAppsPicker() {
+        overlayState.update { it.copy(isQuickAppsPickerOpen = false) }
+    }
+
+    // Playlist overlay
+    fun openPlaylist() {
+        overlayState.update {
+            it.copy(
+                isPlaylistOpen = true,
+                isQuickAppsPickerOpen = false,
+                isAppDrawerOpen = false,
+                isAppSettingsOpen = false,
+                isNavAppPickerOpen = false,
+                isRailOrderOpen = false,
+            )
+        }
+    }
+
+    fun closePlaylist() {
+        overlayState.update { it.copy(isPlaylistOpen = false) }
     }
 
     // Volume controls
@@ -191,14 +446,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         systemStatusMonitor.toggleMute()
     }
 
-    // Navigation & overlays
+    // App drawer & Home
     fun toggleAppDrawer() {
         overlayState.update { current ->
             val opening = !current.isAppDrawerOpen
             current.copy(
                 isAppDrawerOpen = opening,
                 appSearchQuery = if (opening) "" else current.appSearchQuery,
-                isMapSearchExpanded = if (opening) false else current.isMapSearchExpanded,
+                isPlaylistOpen = false,
+                isQuickAppsPickerOpen = false,
+                isAppSettingsOpen = false,
+                isNavAppPickerOpen = false,
+                isRailOrderOpen = false,
             )
         }
     }
@@ -214,21 +473,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun returnHome() {
-        searchJob?.cancel()
-        navigationState.update {
-            it.copy(
-                isSearching = false,
-                searchResults = emptyList(),
-                hasSearched = false,
-                searchError = null,
-            )
-        }
         overlayState.update {
             it.copy(
                 isAppDrawerOpen = false,
                 appSearchQuery = "",
-                isMapSearchExpanded = false,
-                mapSearchQuery = "",
+                isPlaylistOpen = false,
+                isQuickAppsPickerOpen = false,
+                isAppSettingsOpen = false,
+                isNavAppPickerOpen = false,
+                isRailOrderOpen = false,
+                launchNavAfterPick = false,
             )
         }
     }
@@ -236,259 +490,33 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun buildAppLaunchIntent(app: InstalledApp): Intent =
         installedAppsRepository.buildLaunchIntent(app)
 
-    // Map search, in-map routing & camera follow
-    fun setMapSearchExpanded(expanded: Boolean) {
-        if (!expanded) {
-            searchJob?.cancel()
-            navigationState.update {
-                it.copy(
-                    isSearching = false,
-                    searchResults = emptyList(),
-                    hasSearched = false,
-                    searchError = null,
-                )
-            }
-        }
-        overlayState.update {
-            it.copy(
-                isMapSearchExpanded = expanded,
-                mapSearchQuery = if (expanded) it.mapSearchQuery else "",
-            )
-        }
-    }
+    fun buildActivePlayerLaunchIntent(): Intent? =
+        installedAppsRepository.buildLaunchIntentForPackage(mediaSessionHelper.state.value.sourcePackage)
 
-    fun updateMapSearchQuery(query: String) {
-        overlayState.update { it.copy(mapSearchQuery = query) }
-        schedulePlaceSearch(query = query, immediate = false)
-    }
-
-    fun submitMapSearch(query: String): Boolean {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) return true
-        if (!navigationState.value.isServiceKeyConfigured) {
-            setMapSearchExpanded(false)
-            return false
-        }
-        val existingTop = navigationState.value.searchResults.firstOrNull()
-        if (existingTop != null && !navigationState.value.isSearching) {
-            selectSearchPlace(existingTop)
-        } else {
-            schedulePlaceSearch(query = trimmed, immediate = true)
-        }
-        return true
-    }
-
-    private fun schedulePlaceSearch(query: String, immediate: Boolean) {
-        searchJob?.cancel()
-        val trimmed = query.trim()
-        if (!navigationState.value.isServiceKeyConfigured || trimmed.length < 2) {
-            navigationState.update {
-                it.copy(
-                    isSearching = false,
-                    searchResults = emptyList(),
-                    hasSearched = false,
-                    searchError = null,
-                )
-            }
-            return
-        }
-
-        navigationState.update { it.copy(isSearching = true, searchError = null) }
-        val loc = speedometerTracker.state.value
-        val biasLat = loc.latitude ?: DEFAULT_BIAS_LAT
-        val biasLng = loc.longitude ?: DEFAULT_BIAS_LNG
-
-        searchJob = viewModelScope.launch {
-            if (!immediate) delay(SEARCH_DEBOUNCE_MS)
-            when (val result = navigationClient.searchPlaces(trimmed, biasLat, biasLng)) {
-                is ServiceResult.Success -> {
-                    navigationState.update {
-                        it.copy(
-                            isSearching = false,
-                            searchResults = result.data,
-                            hasSearched = true,
-                            searchError = null,
-                        )
-                    }
-                }
-                is ServiceResult.Failure -> {
-                    navigationState.update {
-                        it.copy(
-                            isSearching = false,
-                            searchResults = emptyList(),
-                            hasSearched = true,
-                            searchError = result.error,
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    fun selectSearchPlace(place: SearchPlace) {
-        searchJob?.cancel()
-        overlayState.update {
-            it.copy(isMapSearchExpanded = false, mapSearchQuery = "")
-        }
-
-        val loc = speedometerTracker.state.value
-        val lat = loc.latitude
-        val lng = loc.longitude
-        if (!loc.hasFix || lat == null || lng == null) {
-            navigationState.update {
-                it.copy(
-                    isSearching = false,
-                    searchResults = emptyList(),
-                    hasSearched = false,
-                    searchError = null,
-                    pendingDestination = place,
-                    routeError = NeshanServiceError.NoGpsFix,
-                )
-            }
-            return
-        }
-
-        requestRoute(
-            origin = GeoPoint(lat, lng),
-            destination = place,
-            isReroute = false,
-        )
-    }
-
-    private fun requestRoute(
-        origin: GeoPoint,
-        destination: SearchPlace,
-        isReroute: Boolean,
-    ) {
-        routeJob?.cancel()
-        if (isReroute) {
-            lastRerouteElapsedMs = SystemClock.elapsedRealtime()
-            navigationState.update { it.copy(isRerouting = true, routeError = null) }
-        } else {
-            navigationState.update {
-                it.copy(
-                    isSearching = false,
-                    searchResults = emptyList(),
-                    hasSearched = false,
-                    searchError = null,
-                    isCalculatingRoute = true,
-                    isRerouting = false,
-                    routeError = null,
-                    pendingDestination = destination,
-                )
-            }
-        }
-
-        routeJob = viewModelScope.launch {
-            when (val result = navigationClient.fetchDrivingRoute(origin, destination)) {
-                is ServiceResult.Success -> {
-                    val route = result.data
-                    val initial = NeshanRoutingMath.initialProgress(route)
-                    navigationState.update { current ->
-                        val keepDriving = isReroute && current.isNavigating
-                        current.copy(
-                            isCalculatingRoute = false,
-                            isRerouting = false,
-                            routeError = null,
-                            pendingDestination = null,
-                            activeRoute = route,
-                            progress = initial,
-                            isNavigating = keepDriving,
-                            routeFitNonce = if (keepDriving) current.routeFitNonce else current.routeFitNonce + 1,
-                        )
-                    }
-                    if (!isReroute) {
-                        overlayState.update { it.copy(isFollowingLocation = false) }
-                    }
-                }
-                is ServiceResult.Failure -> {
-                    navigationState.update {
-                        it.copy(
-                            isCalculatingRoute = false,
-                            isRerouting = false,
-                            routeError = if (isReroute) null else result.error,
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    fun startNavigation() {
-        if (navigationState.value.activeRoute == null) return
-        navigationState.update { it.copy(isNavigating = true, routeError = null) }
-        overlayState.update { it.copy(isFollowingLocation = true) }
-    }
-
-    fun clearRoute() {
-        routeJob?.cancel()
-        navigationState.update {
-            it.copy(
-                isCalculatingRoute = false,
-                isRerouting = false,
-                routeError = null,
-                pendingDestination = null,
-                activeRoute = null,
-                progress = null,
-                isNavigating = false,
-            )
-        }
-        overlayState.update { it.copy(isFollowingLocation = true) }
-    }
-
-    fun dismissRouteError() {
-        navigationState.update { it.copy(routeError = null, pendingDestination = null) }
-    }
-
-    private fun onLocationUpdatedForRoute(location: LocationSpeedState) {
-        val currentNav = navigationState.value
-        val route = currentNav.activeRoute ?: return
-        val lat = location.latitude ?: return
-        val lng = location.longitude ?: return
-        if (!location.hasFix) return
-
-        val here = GeoPoint(lat, lng)
-        val prevSegment = currentNav.progress?.activeSegmentIndex ?: 0
-        val nextProgress = NeshanRoutingMath.computeProgress(route, here, prevSegment)
-        navigationState.update { it.copy(progress = nextProgress) }
-
-        if (currentNav.isNavigating &&
-            location.isMoving &&
-            !currentNav.isRerouting &&
-            NeshanRoutingMath.isOffRoute(nextProgress)
-        ) {
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastRerouteElapsedMs >= REROUTE_COOLDOWN_MS) {
-                requestRoute(origin = here, destination = route.destination, isReroute = true)
-            }
-        }
-    }
-
-    fun setFollowingLocation(following: Boolean) {
-        overlayState.update { it.copy(isFollowingLocation = following) }
-    }
-
-    fun recenterMapAndResetNorth() {
-        overlayState.update {
-            it.copy(
-                isFollowingLocation = true,
-                mapResetNonce = it.mapResetNonce + 1,
-            )
-        }
-    }
-
-    // Media transport controls
+    // Media transport & source controls
     fun togglePlayPause() = mediaSessionHelper.togglePlayPause()
 
     fun skipToNext() = mediaSessionHelper.skipToNext()
 
     fun skipToPrevious() = mediaSessionHelper.skipToPrevious()
 
+    fun rewind10s() = mediaSessionHelper.rewindBy()
+
+    fun forward10s() = mediaSessionHelper.fastForwardBy()
+
     fun seekTo(positionMs: Long) = mediaSessionHelper.seekTo(positionMs)
+
+    fun skipToQueueItem(queueId: Long) = mediaSessionHelper.skipToQueueItem(queueId)
+
+    fun playAllFromQueue() = mediaSessionHelper.playAllFromQueue()
+
+    fun shuffleAndPlayQueue() = mediaSessionHelper.shuffleAndPlayQueue()
 
     fun toggleShuffle() = mediaSessionHelper.toggleShuffle()
 
     fun cycleRepeatMode() = mediaSessionHelper.cycleRepeatMode()
+
+    fun selectMediaSession(packageName: String) = mediaSessionHelper.selectSession(packageName)
 
     override fun onCleared() {
         onStop()
@@ -496,9 +524,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     companion object {
-        private const val DEFAULT_BIAS_LAT = 35.6892
-        private const val DEFAULT_BIAS_LNG = 51.3890
-        private const val SEARCH_DEBOUNCE_MS = 350L
-        private const val REROUTE_COOLDOWN_MS = 15_000L
+        private const val DEFAULT_QUICK_APPS_COUNT = 4
     }
 }

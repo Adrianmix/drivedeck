@@ -15,14 +15,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.BluetoothDisabled
-import androidx.compose.material.icons.rounded.BrightnessAuto
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.Grain
+import androidx.compose.material.icons.rounded.LocationOff
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.SettingsEthernet
 import androidx.compose.material.icons.rounded.SignalCellularOff
+import androidx.compose.material.icons.rounded.Thunderstorm
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WbCloudy
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,28 +46,37 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.data.ThemeMode
+import com.example.data.SpeedUnit
 import com.example.system.BluetoothStatus
+import com.example.system.GpsStatus
 import com.example.system.NetworkType
+import com.example.system.WeatherCondition
+import com.example.system.WeatherState
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.TabularFigures
 
 @Composable
 fun TopStatusBar(
     formattedTime: String,
+    weather: WeatherState,
+    speedUnit: SpeedUnit,
+    gpsStatus: GpsStatus,
     networkType: NetworkType,
+    wifiName: String,
     signalBars: Int,
     bluetoothStatus: BluetoothStatus,
-    themeMode: ThemeMode,
-    onToggleTheme: () -> Unit,
+    bluetoothDeviceName: String,
+    onWeatherClick: () -> Unit,
     onRequestBluetoothPermission: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -67,98 +84,221 @@ fun TopStatusBar(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .padding(start = 4.dp, end = 0.dp),
+            .padding(start = 4.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(
-            text = formattedTime,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 0.2.sp,
-                fontFeatureSettings = TabularFigures,
-            ),
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            modifier = Modifier.testTag("status_bar_clock"),
-        )
+        Row(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = formattedTime,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.2.sp,
+                    fontFeatureSettings = TabularFigures,
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                modifier = Modifier.testTag("status_bar_clock"),
+            )
+
+            WeatherChip(
+                weather = weather,
+                useFahrenheit = speedUnit == SpeedUnit.MPH,
+                gpsStatus = gpsStatus,
+                networkType = networkType,
+                onClick = onWeatherClick,
+            )
+        }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             NetworkStatusCluster(
                 networkType = networkType,
+                wifiName = wifiName,
                 signalBars = signalBars,
             )
 
             BluetoothStatusIndicator(
                 status = bluetoothStatus,
+                deviceName = bluetoothDeviceName,
                 onRequestPermission = onRequestBluetoothPermission,
             )
-
-            val themeIcon = when (themeMode) {
-                ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
-                ThemeMode.LIGHT -> Icons.Rounded.LightMode
-                ThemeMode.DARK -> Icons.Rounded.DarkMode
-            }
-            val themeLabel = stringResource(
-                when (themeMode) {
-                    ThemeMode.SYSTEM -> R.string.theme_label_auto
-                    ThemeMode.LIGHT -> R.string.theme_label_light
-                    ThemeMode.DARK -> R.string.theme_label_dark
-                },
-            )
-            val themeCd = stringResource(
-                when (themeMode) {
-                    ThemeMode.SYSTEM -> R.string.cd_theme_mode_auto
-                    ThemeMode.LIGHT -> R.string.cd_theme_mode_light
-                    ThemeMode.DARK -> R.string.cd_theme_mode_dark
-                },
-            )
-            val themeInteraction = remember { MutableInteractionSource() }
-            Row(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .widthIn(min = 48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(
-                        interactionSource = themeInteraction,
-                        indication = ripple(bounded = true),
-                        onClick = onToggleTheme,
-                    )
-                    .padding(horizontal = 8.dp)
-                    .semantics(mergeDescendants = true) { contentDescription = themeCd }
-                    .testTag("status_bar_theme_toggle"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Icon(
-                    imageVector = themeIcon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = themeLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
         }
     }
 }
 
 @Composable
+private fun WeatherChip(
+    weather: WeatherState,
+    useFahrenheit: Boolean,
+    gpsStatus: GpsStatus,
+    networkType: NetworkType,
+    onClick: () -> Unit,
+) {
+    val autoColors = DriveDeckTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val temperature = weather.temperatureIn(useFahrenheit)
+
+    val needsLocationPermission = !weather.hasData && gpsStatus == GpsStatus.PERMISSION_DENIED
+    val icon: ImageVector
+    val iconTint: Color
+    val primaryText: String?
+    val statusText: String
+    val cdText: String
+
+    when {
+        temperature != null -> {
+            val conditionLabel = weatherConditionLabel(weather.condition)
+            icon = weatherConditionIcon(weather.condition, weather.isDay)
+            iconTint = when (weather.condition) {
+                WeatherCondition.CLEAR -> if (weather.isDay) autoColors.statusWarning else MaterialTheme.colorScheme.primary
+                WeatherCondition.RAIN,
+                WeatherCondition.DRIZZLE,
+                WeatherCondition.THUNDERSTORM,
+                -> MaterialTheme.colorScheme.primary
+                WeatherCondition.SNOW -> MaterialTheme.colorScheme.onBackground
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            primaryText = "$temperature°"
+            statusText = if (weather.cityName.isNotBlank()) {
+                "$conditionLabel · ${weather.cityName}"
+            } else {
+                conditionLabel
+            }
+            cdText = if (weather.cityName.isNotBlank()) {
+                stringResource(R.string.cd_weather_status_city, weather.cityName, temperature, conditionLabel)
+            } else {
+                stringResource(R.string.cd_weather_status, temperature, conditionLabel)
+            }
+        }
+
+        needsLocationPermission -> {
+            icon = Icons.Rounded.LocationOff
+            iconTint = autoColors.statusWarning
+            primaryText = null
+            statusText = stringResource(R.string.weather_enable_location)
+            cdText = stringResource(R.string.cd_weather_permission)
+        }
+
+        weather.isLoading -> {
+            icon = Icons.Rounded.CloudQueue
+            iconTint = MaterialTheme.colorScheme.onSurfaceVariant
+            primaryText = null
+            statusText = stringResource(R.string.weather_loading)
+            cdText = stringResource(R.string.cd_weather_refresh)
+        }
+
+        networkType == NetworkType.OFFLINE || weather.hasError -> {
+            icon = Icons.Rounded.CloudOff
+            iconTint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+            primaryText = null
+            statusText = stringResource(R.string.weather_unavailable)
+            cdText = stringResource(R.string.cd_weather_refresh)
+        }
+
+        else -> {
+            icon = Icons.Rounded.CloudQueue
+            iconTint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+            primaryText = null
+            statusText = stringResource(R.string.weather_unknown)
+            cdText = stringResource(R.string.cd_weather_refresh)
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(bounded = true),
+                onClick = onClick,
+            )
+            .padding(horizontal = 8.dp)
+            .semantics(mergeDescendants = true) { contentDescription = cdText }
+            .testTag("status_bar_weather"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(18.dp),
+        )
+        if (primaryText != null) {
+            Text(
+                text = primaryText,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = TabularFigures,
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+            )
+        }
+        Text(
+            text = statusText,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Normal,
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun weatherConditionIcon(condition: WeatherCondition, isDay: Boolean): ImageVector =
+    when (condition) {
+        WeatherCondition.CLEAR -> if (isDay) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay
+        WeatherCondition.PARTLY_CLOUDY -> Icons.Rounded.WbCloudy
+        WeatherCondition.CLOUDY -> Icons.Rounded.Cloud
+        WeatherCondition.FOG -> Icons.Rounded.CloudQueue
+        WeatherCondition.DRIZZLE -> Icons.Rounded.Grain
+        WeatherCondition.RAIN -> Icons.Rounded.WaterDrop
+        WeatherCondition.SNOW -> Icons.Rounded.AcUnit
+        WeatherCondition.THUNDERSTORM -> Icons.Rounded.Thunderstorm
+        WeatherCondition.UNKNOWN -> Icons.Rounded.CloudQueue
+    }
+
+@Composable
+private fun weatherConditionLabel(condition: WeatherCondition): String = stringResource(
+    when (condition) {
+        WeatherCondition.CLEAR -> R.string.weather_clear
+        WeatherCondition.PARTLY_CLOUDY -> R.string.weather_partly_cloudy
+        WeatherCondition.CLOUDY -> R.string.weather_cloudy
+        WeatherCondition.FOG -> R.string.weather_fog
+        WeatherCondition.DRIZZLE -> R.string.weather_drizzle
+        WeatherCondition.RAIN -> R.string.weather_rain
+        WeatherCondition.SNOW -> R.string.weather_snow
+        WeatherCondition.THUNDERSTORM -> R.string.weather_thunderstorm
+        WeatherCondition.UNKNOWN -> R.string.weather_unknown
+    },
+)
+
+@Composable
 private fun NetworkStatusCluster(
     networkType: NetworkType,
+    wifiName: String,
     signalBars: Int,
 ) {
     val activeColor = MaterialTheme.colorScheme.onBackground
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-    val networkCd = stringResource(R.string.cd_network_status)
+    val networkCd = if (networkType == NetworkType.WIFI && wifiName.isNotBlank()) {
+        stringResource(R.string.cd_network_wifi_name, wifiName)
+    } else {
+        stringResource(R.string.cd_network_status)
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -176,10 +316,19 @@ private fun NetworkStatusCluster(
                     modifier = Modifier.size(19.dp),
                 )
                 Text(
-                    text = stringResource(R.string.network_wifi),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = wifiName.ifBlank { stringResource(R.string.network_wifi) },
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = if (wifiName.isNotBlank()) FontWeight.Medium else FontWeight.Normal,
+                    ),
+                    color = if (wifiName.isNotBlank()) {
+                        MaterialTheme.colorScheme.onBackground
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 128.dp),
                 )
             }
 
@@ -258,6 +407,7 @@ private fun SignalBarsGlyph(
 @Composable
 private fun BluetoothStatusIndicator(
     status: BluetoothStatus,
+    deviceName: String,
     onRequestPermission: () -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
@@ -282,14 +432,40 @@ private fun BluetoothStatusIndicator(
         }
 
         BluetoothStatus.CONNECTED -> {
-            Icon(
-                imageVector = Icons.Rounded.BluetoothConnected,
-                contentDescription = stringResource(R.string.cd_bluetooth_active),
-                tint = MaterialTheme.colorScheme.primary,
+            val cd = if (deviceName.isNotBlank()) {
+                stringResource(R.string.cd_bluetooth_connected_device, deviceName)
+            } else {
+                stringResource(R.string.cd_bluetooth_active)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier
-                    .size(20.dp)
+                    .semantics(mergeDescendants = true) { contentDescription = cd }
                     .testTag("status_bar_bluetooth"),
-            )
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.BluetoothConnected,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                if (deviceName.isNotBlank()) {
+                    Text(
+                        text = deviceName,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .widthIn(max = 148.dp)
+                            .testTag("status_bar_bluetooth_name"),
+                    )
+                }
+            }
         }
 
         BluetoothStatus.ON -> {

@@ -2,7 +2,10 @@ package com.example.system
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
@@ -15,6 +18,8 @@ import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -46,13 +51,23 @@ enum class BluetoothStatus {
 data class SystemStatusState(
     val formattedTime: String = "",
     val networkType: NetworkType = NetworkType.OFFLINE,
+    val wifiName: String = "",
     val signalBars: Int = 0,
     val bluetoothStatus: BluetoothStatus = BluetoothStatus.OFF,
+    val bluetoothDeviceName: String = "",
     val volume: Int = 0,
     val minVolume: Int = 0,
     val maxVolume: Int = 15,
     val isMuted: Boolean = false,
-)
+) {
+    val volumeFraction: Float
+        get() = SystemStatusMonitor.computeVolumeFraction(
+            volume = volume,
+            minVolume = minVolume,
+            maxVolume = maxVolume,
+            isMuted = isMuted,
+        )
+}
 
 class SystemStatusMonitor(context: Context) {
 
@@ -61,17 +76,41 @@ class SystemStatusMonitor(context: Context) {
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val connectivityManager =
         appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    private val wifiManager =
+        appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
     private val bluetoothManager =
         appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
 
     private val timeFormatter: DateTimeFormatter =
         DateTimeFormatter.ofPattern("hh:mm a", Locale.getDefault())
 
+    private var a2dpProxy: BluetoothA2dp? = null
+    private var headsetProxy: BluetoothHeadset? = null
+    private var lastIntentBluetoothName: String = ""
+
     private val _state = MutableStateFlow(readInitialState())
     val state: StateFlow<SystemStatusState> = _state.asStateFlow()
 
     private var isStarted = false
     private var lastNonZeroVolume: Int = (_state.value.volume).coerceAtLeast(1)
+
+    private val profileListener = object : BluetoothProfile.ServiceListener {
+        override fun onServiceConnected(profile: Int, proxy: BluetoothProfile?) {
+            when (profile) {
+                BluetoothProfile.A2DP -> a2dpProxy = proxy as? BluetoothA2dp
+                BluetoothProfile.HEADSET -> headsetProxy = proxy as? BluetoothHeadset
+            }
+            refreshBluetooth()
+        }
+
+        override fun onServiceDisconnected(profile: Int) {
+            when (profile) {
+                BluetoothProfile.A2DP -> a2dpProxy = null
+                BluetoothProfile.HEADSET -> headsetProxy = null
+            }
+            refreshBluetooth()
+        }
+    }
 
     private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -83,6 +122,43 @@ class SystemStatusMonitor(context: Context) {
 
                 ACTION_VOLUME_CHANGED,
                 ACTION_STREAM_MUTE_CHANGED -> refreshVolume()
+
+                @Suppress("DEPRECATION")
+                WifiManager.NETWORK_STATE_CHANGED_ACTION -> refreshNetwork()
+
+                BluetoothDevice.ACTION_ACL_CONNECTED -> {
+                    val deviceName = extractDeviceName(intent)
+                    if (deviceName.isNotBlank()) {
+                        lastIntentBluetoothName = deviceName
+                    }
+                    refreshBluetooth()
+                }
+
+                BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                    val deviceName = extractDeviceName(intent)
+                    if (deviceName.isNotBlank() && deviceName == lastIntentBluetoothName) {
+                        lastIntentBluetoothName = ""
+                    }
+                    refreshBluetooth()
+                }
+
+                BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED,
+                BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED -> {
+                    val state = intent.getIntExtra(
+                        BluetoothProfile.EXTRA_STATE,
+                        BluetoothProfile.STATE_DISCONNECTED,
+                    )
+                    val deviceName = extractDeviceName(intent)
+                    if (state == BluetoothProfile.STATE_CONNECTED && deviceName.isNotBlank()) {
+                        lastIntentBluetoothName = deviceName
+                    } else if (state == BluetoothProfile.STATE_DISCONNECTED &&
+                        deviceName.isNotBlank() &&
+                        deviceName == lastIntentBluetoothName
+                    ) {
+                        lastIntentBluetoothName = ""
+                    }
+                    refreshBluetooth()
+                }
 
                 BluetoothAdapter.ACTION_STATE_CHANGED,
                 BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED -> refreshBluetooth()
@@ -96,27 +172,36 @@ class SystemStatusMonitor(context: Context) {
         }
     }
 
-    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            refreshNetwork()
+    private val networkCallback: ConnectivityManager.NetworkCallback =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
+                override fun onAvailable(network: Network) = refreshNetwork()
+                override fun onLost(network: Network) = refreshNetwork()
+                override fun onCapabilitiesChanged(
+                    network: Network,
+                    networkCapabilities: NetworkCapabilities,
+                ) {
+                    updateNetworkFromCapabilities(networkCapabilities)
+                }
+            }
+        } else {
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = refreshNetwork()
+                override fun onLost(network: Network) = refreshNetwork()
+                override fun onCapabilitiesChanged(
+                    network: Network,
+                    networkCapabilities: NetworkCapabilities,
+                ) {
+                    updateNetworkFromCapabilities(networkCapabilities)
+                }
+            }
         }
-
-        override fun onLost(network: Network) {
-            refreshNetwork()
-        }
-
-        override fun onCapabilitiesChanged(
-            network: Network,
-            networkCapabilities: NetworkCapabilities,
-        ) {
-            updateNetworkFromCapabilities(networkCapabilities)
-        }
-    }
 
     fun start() {
         if (isStarted) return
         isStarted = true
 
+        connectBluetoothProxies()
         refreshAll()
 
         val filter = IntentFilter().apply {
@@ -126,8 +211,14 @@ class SystemStatusMonitor(context: Context) {
             addAction(Intent.ACTION_LOCALE_CHANGED)
             addAction(ACTION_VOLUME_CHANGED)
             addAction(ACTION_STREAM_MUTE_CHANGED)
+            @Suppress("DEPRECATION")
+            addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION)
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
             addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
         }
         ContextCompat.registerReceiver(
             appContext,
@@ -151,6 +242,7 @@ class SystemStatusMonitor(context: Context) {
         if (!isStarted) return
         isStarted = false
 
+        disconnectBluetoothProxies()
         runCatching { appContext.unregisterReceiver(systemReceiver) }
         runCatching { appContext.contentResolver.unregisterContentObserver(volumeContentObserver) }
         runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
@@ -163,9 +255,26 @@ class SystemStatusMonitor(context: Context) {
         refreshBluetooth()
     }
 
+    fun refreshNetwork() {
+        val snapshot = readNetworkSnapshot()
+        _state.update {
+            it.copy(
+                networkType = snapshot.first,
+                signalBars = snapshot.second,
+                wifiName = snapshot.third,
+            )
+        }
+    }
+
     fun refreshBluetooth() {
-        val status = readBluetoothStatus()
-        _state.update { it.copy(bluetoothStatus = status) }
+        connectBluetoothProxies()
+        val (status, deviceName) = readBluetoothInfo()
+        _state.update {
+            it.copy(
+                bluetoothStatus = status,
+                bluetoothDeviceName = deviceName,
+            )
+        }
     }
 
     fun setVolume(targetVolume: Int) {
@@ -209,17 +318,45 @@ class SystemStatusMonitor(context: Context) {
         }
     }
 
+    private fun connectBluetoothProxies() {
+        val adapter = bluetoothManager?.adapter ?: return
+        if (!hasBluetoothConnectPermission()) return
+        try {
+            if (a2dpProxy == null && adapter.isEnabled) {
+                adapter.getProfileProxy(appContext, profileListener, BluetoothProfile.A2DP)
+            }
+            if (headsetProxy == null && adapter.isEnabled) {
+                adapter.getProfileProxy(appContext, profileListener, BluetoothProfile.HEADSET)
+            }
+        } catch (_: SecurityException) {
+            // Permission revoked mid-session
+        }
+    }
+
+    private fun disconnectBluetoothProxies() {
+        val adapter = bluetoothManager?.adapter ?: return
+        runCatching {
+            a2dpProxy?.let { adapter.closeProfileProxy(BluetoothProfile.A2DP, it) }
+            headsetProxy?.let { adapter.closeProfileProxy(BluetoothProfile.HEADSET, it) }
+        }
+        a2dpProxy = null
+        headsetProxy = null
+    }
+
     private fun readInitialState(): SystemStatusState {
         val minVol = readMinVolume()
         val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val vol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(minVol, maxVol)
         val muted = audioManager.isStreamMute(AudioManager.STREAM_MUSIC) || vol <= minVol
-        val (netType, bars) = readNetworkPair()
+        val (netType, bars, wifiName) = readNetworkSnapshot()
+        val (btStatus, btName) = readBluetoothInfo()
         return SystemStatusState(
             formattedTime = formatNow(),
             networkType = netType,
+            wifiName = wifiName,
             signalBars = bars,
-            bluetoothStatus = readBluetoothStatus(),
+            bluetoothStatus = btStatus,
+            bluetoothDeviceName = btName,
             volume = if (muted) minVol else vol,
             minVolume = minVol,
             maxVolume = maxVol,
@@ -234,7 +371,8 @@ class SystemStatusMonitor(context: Context) {
             0
         }
 
-    private fun formatNow(): String = LocalTime.now().format(timeFormatter).uppercase(Locale.getDefault())
+    private fun formatNow(): String =
+        LocalTime.now().format(timeFormatter).uppercase(Locale.getDefault())
 
     private fun refreshTime() {
         _state.update { it.copy(formattedTime = formatNow()) }
@@ -258,28 +396,23 @@ class SystemStatusMonitor(context: Context) {
         }
     }
 
-    private fun refreshNetwork() {
-        val (type, bars) = readNetworkPair()
-        _state.update { it.copy(networkType = type, signalBars = bars) }
-    }
-
-    private fun readNetworkPair(): Pair<NetworkType, Int> {
+    private fun readNetworkSnapshot(): Triple<NetworkType, Int, String> {
         val activeNetwork = runCatching { connectivityManager.activeNetwork }.getOrNull()
-            ?: return NetworkType.OFFLINE to 0
+            ?: return Triple(NetworkType.OFFLINE, 0, "")
         val capabilities = runCatching {
             connectivityManager.getNetworkCapabilities(activeNetwork)
-        }.getOrNull() ?: return NetworkType.OFFLINE to 0
+        }.getOrNull() ?: return Triple(NetworkType.OFFLINE, 0, "")
         return parseCapabilities(capabilities)
     }
 
     private fun updateNetworkFromCapabilities(capabilities: NetworkCapabilities) {
-        val (type, bars) = parseCapabilities(capabilities)
-        _state.update { it.copy(networkType = type, signalBars = bars) }
+        val (type, bars, wifiName) = parseCapabilities(capabilities)
+        _state.update { it.copy(networkType = type, signalBars = bars, wifiName = wifiName) }
     }
 
-    private fun parseCapabilities(capabilities: NetworkCapabilities): Pair<NetworkType, Int> {
+    private fun parseCapabilities(capabilities: NetworkCapabilities): Triple<NetworkType, Int, String> {
         val hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        if (!hasInternet) return NetworkType.OFFLINE to 0
+        if (!hasInternet) return Triple(NetworkType.OFFLINE, 0, "")
 
         val type = when {
             capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> NetworkType.WIFI
@@ -287,7 +420,7 @@ class SystemStatusMonitor(context: Context) {
             capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> NetworkType.ETHERNET
             else -> NetworkType.OFFLINE
         }
-        if (type == NetworkType.OFFLINE) return type to 0
+        if (type == NetworkType.OFFLINE) return Triple(type, 0, "")
 
         val bars = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val rssi = capabilities.signalStrength
@@ -304,43 +437,120 @@ class SystemStatusMonitor(context: Context) {
         } else {
             4
         }
-        return type to bars
+
+        val ssid = if (type == NetworkType.WIFI) {
+            readWifiSsid(capabilities)
+        } else {
+            ""
+        }
+        return Triple(type, bars, ssid)
     }
 
-    @SuppressLint("MissingPermission")
-    private fun readBluetoothStatus(): BluetoothStatus {
+    @Suppress("DEPRECATION")
+    private fun readWifiSsid(capabilities: NetworkCapabilities): String {
+        val infoFromCaps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            capabilities.transportInfo as? WifiInfo
+        } else {
+            null
+        }
+        val fromCaps = cleanWifiSsid(infoFromCaps?.ssid)
+        if (fromCaps.isNotBlank()) return fromCaps
+
+        return runCatching {
+            cleanWifiSsid(wifiManager?.connectionInfo?.ssid)
+        }.getOrDefault("")
+    }
+
+    private fun hasBluetoothConnectPermission(): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val granted = ContextCompat.checkSelfPermission(
+            ContextCompat.checkSelfPermission(
                 appContext,
                 Manifest.permission.BLUETOOTH_CONNECT,
             ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) return BluetoothStatus.NO_PERMISSION
+        } else {
+            true
         }
 
-        val adapter = bluetoothManager?.adapter ?: return BluetoothStatus.UNAVAILABLE
+    @SuppressLint("MissingPermission")
+    private fun extractDeviceName(intent: Intent): String {
+        if (!hasBluetoothConnectPermission()) return ""
+        val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+        } ?: return ""
+        return readDeviceLabel(device)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun readDeviceLabel(device: BluetoothDevice): String = try {
+        val alias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) device.alias else null
+        alias?.takeIf { it.isNotBlank() } ?: device.name.orEmpty().trim()
+    } catch (_: SecurityException) {
+        ""
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun readBluetoothInfo(): Pair<BluetoothStatus, String> {
+        if (!hasBluetoothConnectPermission()) return BluetoothStatus.NO_PERMISSION to ""
+
+        val adapter = bluetoothManager?.adapter ?: return BluetoothStatus.UNAVAILABLE to ""
         return try {
             if (!adapter.isEnabled) {
-                BluetoothStatus.OFF
+                lastIntentBluetoothName = ""
+                BluetoothStatus.OFF to ""
             } else {
+                val a2dpDevice = a2dpProxy?.connectedDevices?.firstOrNull()
+                val headsetDevice = headsetProxy?.connectedDevices?.firstOrNull()
+                val proxyConnectedName = (a2dpDevice ?: headsetDevice)?.let(::readDeviceLabel).orEmpty()
+
                 val a2dpConnected =
-                    adapter.getProfileConnectionState(BluetoothProfile.A2DP) ==
+                    a2dpDevice != null ||
+                        adapter.getProfileConnectionState(BluetoothProfile.A2DP) ==
                         BluetoothProfile.STATE_CONNECTED
                 val headsetConnected =
-                    adapter.getProfileConnectionState(BluetoothProfile.HEADSET) ==
+                    headsetDevice != null ||
+                        adapter.getProfileConnectionState(BluetoothProfile.HEADSET) ==
                         BluetoothProfile.STATE_CONNECTED
+
                 if (a2dpConnected || headsetConnected) {
-                    BluetoothStatus.CONNECTED
+                    val resolvedName = proxyConnectedName.ifBlank { lastIntentBluetoothName }
+                    BluetoothStatus.CONNECTED to resolvedName
                 } else {
-                    BluetoothStatus.ON
+                    lastIntentBluetoothName = ""
+                    BluetoothStatus.ON to ""
                 }
             }
         } catch (_: SecurityException) {
-            BluetoothStatus.NO_PERMISSION
+            BluetoothStatus.NO_PERMISSION to ""
         }
     }
 
     companion object {
         private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
         private const val ACTION_STREAM_MUTE_CHANGED = "android.media.STREAM_MUTE_CHANGED_ACTION"
+
+        fun cleanWifiSsid(rawSsid: String?): String {
+            if (rawSsid.isNullOrBlank()) return ""
+            val trimmed = rawSsid.trim().removePrefix("\"").removeSuffix("\"").trim()
+            if (trimmed.isEmpty()) return ""
+            val lower = trimmed.lowercase(Locale.US)
+            if (lower == "<unknown ssid>" || lower == "unknown ssid" || lower == "0x") {
+                return ""
+            }
+            return trimmed
+        }
+
+        fun computeVolumeFraction(
+            volume: Int,
+            minVolume: Int,
+            maxVolume: Int,
+            isMuted: Boolean,
+        ): Float {
+            if (isMuted) return 0f
+            val span = (maxVolume - minVolume).coerceAtLeast(1)
+            return ((volume - minVolume).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+        }
     }
 }

@@ -1,8 +1,20 @@
 package com.example
 
+import com.example.apps.InstalledAppsRepository
+import com.example.data.LauncherPreferences
+import com.example.data.RailButtonId
+import com.example.data.VisualizerStyle
+import com.example.media.AudioVisualizerMonitor
 import com.example.media.MediaSessionHelper
+import com.example.system.SpeedLimitAlert
 import com.example.system.SpeedometerTracker
+import com.example.system.SystemStatusMonitor
+import com.example.system.WeatherCondition
+import com.example.system.WeatherState
+import com.example.system.WeatherTracker
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SpeedometerAndMediaTest {
@@ -30,5 +42,264 @@ class SpeedometerAndMediaTest {
         assertEquals("1:45", MediaSessionHelper.formatDuration(105_000L))
         assertEquals("3:42", MediaSessionHelper.formatDuration(222_000L))
         assertEquals("1:02:05", MediaSessionHelper.formatDuration(3_725_000L))
+    }
+
+    @Test
+    fun mediaRemainingFormatsCorrectly() {
+        assertEquals("0:00", MediaSessionHelper.formatRemaining(10_000L, 0L))
+        assertEquals("-2:00", MediaSessionHelper.formatRemaining(60_000L, 180_000L))
+        assertEquals("-0:00", MediaSessionHelper.formatRemaining(200_000L, 180_000L))
+        assertEquals("-1:00:00", MediaSessionHelper.formatRemaining(125_000L, 3_725_000L))
+    }
+
+    @Test
+    fun detectsLikelyMediaAppsAccurately() {
+        assertTrue(
+            InstalledAppsRepository.isLikelyMediaApp(
+                packageName = "com.example.custom",
+                label = "Drive Tunes",
+                systemMediaPackages = setOf("com.example.custom"),
+            ),
+        )
+        assertTrue(
+            InstalledAppsRepository.isLikelyMediaApp(
+                packageName = "com.spotify.music",
+                label = "Spotify",
+                systemMediaPackages = emptySet(),
+            ),
+        )
+        assertTrue(
+            InstalledAppsRepository.isLikelyMediaApp(
+                packageName = "com.vendor.app",
+                label = "FM Radio",
+                systemMediaPackages = emptySet(),
+            ),
+        )
+        assertFalse(
+            InstalledAppsRepository.isLikelyMediaApp(
+                packageName = "com.android.calculator2",
+                label = "Calculator",
+                systemMediaPackages = emptySet(),
+            ),
+        )
+    }
+
+    @Test
+    fun quickAppsPackageListRoundTrips() {
+        val encoded = LauncherPreferences.encodePackageList(
+            listOf("com.spotify.music", " ", "com.spotify.music", "org.videolan.vlc"),
+        )
+        assertEquals("com.spotify.music,org.videolan.vlc", encoded)
+        assertEquals(
+            listOf("com.spotify.music", "org.videolan.vlc"),
+            LauncherPreferences.decodePackageList(encoded),
+        )
+        assertEquals(emptyList<String>(), LauncherPreferences.decodePackageList("   "))
+    }
+
+    @Test
+    fun detectsLikelyNavigationAppsAccurately() {
+        assertTrue(
+            InstalledAppsRepository.isLikelyNavigationApp(
+                packageName = "org.rajman.neshan.traffic.tehran.navigator",
+                label = "Neshan",
+                systemNavigationPackages = emptySet(),
+            ),
+        )
+        assertTrue(
+            InstalledAppsRepository.isLikelyNavigationApp(
+                packageName = "com.custom.drive",
+                label = "Drive",
+                systemNavigationPackages = setOf("com.custom.drive"),
+            ),
+        )
+        assertTrue(
+            InstalledAppsRepository.isLikelyNavigationApp(
+                packageName = "com.waze",
+                label = "Waze",
+                systemNavigationPackages = emptySet(),
+            ),
+        )
+        assertFalse(
+            InstalledAppsRepository.isLikelyNavigationApp(
+                packageName = "com.android.calculator2",
+                label = "Calculator",
+                systemNavigationPackages = emptySet(),
+            ),
+        )
+    }
+
+    @Test
+    fun mapsWmoWeatherCodesAndConvertsUnits() {
+        assertEquals(WeatherCondition.CLEAR, WeatherTracker.mapWmoCode(0))
+        assertEquals(WeatherCondition.PARTLY_CLOUDY, WeatherTracker.mapWmoCode(2))
+        assertEquals(WeatherCondition.CLOUDY, WeatherTracker.mapWmoCode(3))
+        assertEquals(WeatherCondition.FOG, WeatherTracker.mapWmoCode(45))
+        assertEquals(WeatherCondition.DRIZZLE, WeatherTracker.mapWmoCode(53))
+        assertEquals(WeatherCondition.RAIN, WeatherTracker.mapWmoCode(61))
+        assertEquals(WeatherCondition.SNOW, WeatherTracker.mapWmoCode(73))
+        assertEquals(WeatherCondition.THUNDERSTORM, WeatherTracker.mapWmoCode(95))
+        assertEquals(WeatherCondition.UNKNOWN, WeatherTracker.mapWmoCode(999))
+        assertEquals(32.0, WeatherTracker.celsiusToFahrenheit(0.0), 0.01)
+        assertEquals(68.0, WeatherTracker.celsiusToFahrenheit(20.0), 0.01)
+    }
+
+    @Test
+    fun weatherRefreshThrottlingWorks() {
+        val fresh = WeatherState(
+            temperatureCelsius = 21.5,
+            condition = WeatherCondition.PARTLY_CLOUDY,
+            lastUpdatedMs = 1_000_000L,
+            lastLatitude = 35.6892,
+            lastLongitude = 51.3890,
+        )
+        // Same location, within 15 min -> no refresh
+        assertFalse(WeatherTracker.shouldRefresh(fresh, 35.6895, 51.3893, 1_060_000L))
+        // After 15 min -> refresh
+        assertTrue(WeatherTracker.shouldRefresh(fresh, 35.6892, 51.3890, 1_000_000L + WeatherTracker.REFRESH_INTERVAL_MS))
+        // Moved more than 2 km -> refresh
+        assertTrue(WeatherTracker.shouldRefresh(fresh, 35.7200, 51.3890, 1_060_000L))
+        // Empty state -> always refresh
+        assertTrue(WeatherTracker.shouldRefresh(WeatherState(), 35.6892, 51.3890, 1_000L))
+    }
+
+    @Test
+    fun railButtonOrderNormalizesAndRoundTrips() {
+        val partial = "VOLUME,APPS,UNKNOWN,APPS"
+        val decoded = LauncherPreferences.decodeRailOrder(partial)
+        assertEquals(RailButtonId.DEFAULT_ORDER.size, decoded.size)
+        assertEquals(RailButtonId.VOLUME, decoded[0])
+        assertEquals(RailButtonId.APPS, decoded[1])
+        assertTrue(decoded.containsAll(RailButtonId.DEFAULT_ORDER))
+
+        val reencoded = LauncherPreferences.encodeRailOrder(decoded)
+        assertEquals(decoded, LauncherPreferences.decodeRailOrder(reencoded))
+        assertEquals(RailButtonId.DEFAULT_ORDER, LauncherPreferences.decodeRailOrder("   "))
+    }
+
+    @Test
+    fun selectsBestAvailableCityName() {
+        assertEquals(
+            "Tehran",
+            WeatherTracker.selectBestCityName(" Tehran ", "District 6", "Tehran Province"),
+        )
+        assertEquals(
+            "Shiraz",
+            WeatherTracker.selectBestCityName("  ", "Shiraz", "Fars"),
+        )
+        assertEquals(
+            "California",
+            WeatherTracker.selectBestCityName(null, "", "California"),
+        )
+        assertEquals(
+            "",
+            WeatherTracker.selectBestCityName(null, " ", ""),
+        )
+    }
+
+    @Test
+    fun formatsCompassDistanceDurationAndSpeedLimit() {
+        assertEquals("N", SpeedometerTracker.bearingToCardinal(0f))
+        assertEquals("N", SpeedometerTracker.bearingToCardinal(355f))
+        assertEquals("NE", SpeedometerTracker.bearingToCardinal(45f))
+        assertEquals("E", SpeedometerTracker.bearingToCardinal(90f))
+        assertEquals("SW", SpeedometerTracker.bearingToCardinal(225f))
+        assertEquals("W", SpeedometerTracker.bearingToCardinal(-90f))
+
+        assertEquals("12.4", SpeedometerTracker.formatDistanceValue(12_400.0, useMiles = false))
+        assertEquals("1.0", SpeedometerTracker.formatDistanceValue(1609.344, useMiles = true))
+        assertEquals("0:00", SpeedometerTracker.formatTripDuration(45_000L))
+        assertEquals("1:25", SpeedometerTracker.formatTripDuration((85 * 60_000L)))
+
+        assertEquals(SpeedLimitAlert.NONE, SpeedometerTracker.evaluateSpeedLimitAlert(80, 0))
+        assertEquals(SpeedLimitAlert.NONE, SpeedometerTracker.evaluateSpeedLimitAlert(0, 20))
+        assertEquals(SpeedLimitAlert.NONE, SpeedometerTracker.evaluateSpeedLimitAlert(39, 60))
+        assertEquals(SpeedLimitAlert.APPROACHING, SpeedometerTracker.evaluateSpeedLimitAlert(40, 60))
+        assertEquals(SpeedLimitAlert.APPROACHING, SpeedometerTracker.evaluateSpeedLimitAlert(55, 60))
+        assertEquals(SpeedLimitAlert.APPROACHING, SpeedometerTracker.evaluateSpeedLimitAlert(60, 60))
+        assertEquals(SpeedLimitAlert.EXCEEDED, SpeedometerTracker.evaluateSpeedLimitAlert(61, 60))
+
+        // Imperial equivalent (~20 km/h = 12 mph)
+        assertEquals(SpeedLimitAlert.NONE, SpeedometerTracker.evaluateSpeedLimitAlert(37, 50, useImperial = true))
+        assertEquals(SpeedLimitAlert.APPROACHING, SpeedometerTracker.evaluateSpeedLimitAlert(38, 50, useImperial = true))
+        assertEquals(SpeedLimitAlert.EXCEEDED, SpeedometerTracker.evaluateSpeedLimitAlert(51, 50, useImperial = true))
+
+        assertEquals(0f, SpeedometerTracker.speedLimitProximityFraction(30, 60), 0.01f)
+        assertEquals(0.5f, SpeedometerTracker.speedLimitProximityFraction(50, 60), 0.01f)
+        assertEquals(1f, SpeedometerTracker.speedLimitProximityFraction(65, 60), 0.01f)
+
+        assertFalse(SpeedometerTracker.isOverSpeedLimit(80, 0))
+        assertFalse(SpeedometerTracker.isOverSpeedLimit(80, 80))
+        assertTrue(SpeedometerTracker.isOverSpeedLimit(81, 80))
+
+        assertEquals(
+            "Valiasr St",
+            WeatherTracker.selectBestStreetName("Valiasr St", "Vanak", "Tehran"),
+        )
+        assertEquals(
+            "Vanak",
+            WeatherTracker.selectBestStreetName("", "Vanak", "Tehran"),
+        )
+    }
+
+    @Test
+    fun cleansWifiSsidAndComputesVolumeFraction() {
+        assertEquals("HomeNet", SystemStatusMonitor.cleanWifiSsid("\"HomeNet\""))
+        assertEquals("Car Hotspot", SystemStatusMonitor.cleanWifiSsid("  Car Hotspot  "))
+        assertEquals("", SystemStatusMonitor.cleanWifiSsid("<unknown ssid>"))
+        assertEquals("", SystemStatusMonitor.cleanWifiSsid("\"0x\""))
+        assertEquals("", SystemStatusMonitor.cleanWifiSsid(null))
+        assertEquals("", SystemStatusMonitor.cleanWifiSsid("   "))
+
+        assertEquals(0f, SystemStatusMonitor.computeVolumeFraction(10, 0, 15, isMuted = true), 0.001f)
+        assertEquals(0f, SystemStatusMonitor.computeVolumeFraction(0, 0, 15, isMuted = false), 0.001f)
+        assertEquals(0.5f, SystemStatusMonitor.computeVolumeFraction(5, 0, 10, isMuted = false), 0.001f)
+        assertEquals(1f, SystemStatusMonitor.computeVolumeFraction(15, 0, 15, isMuted = false), 0.001f)
+    }
+
+    @Test
+    fun extractsNormalizedFftEqualizerBandsAndWaveformEnergy() {
+        val silent = ByteArray(128) { 0 }
+        val silentBands = AudioVisualizerMonitor.extractFftBands(silent, bandCount = 12)
+        assertEquals(12, silentBands.size)
+        assertTrue(silentBands.all { it == 0f })
+
+        // Tiny quantization noise below gate stays at 0
+        val noise = ByteArray(128) { 0 }
+        noise[2] = 1
+        assertTrue(AudioVisualizerMonitor.extractFftBands(noise, bandCount = 12).all { it == 0f })
+
+        val sample = ByteArray(128) { 0 }
+        // Realistic moderate low-frequency energy into bin 1 (indices 2, 3)
+        sample[2] = 16
+        sample[3] = 8
+        // Moderate high-frequency energy near top bin
+        sample[100] = 20
+        sample[101] = 10
+        val activeBands = AudioVisualizerMonitor.extractFftBands(sample, bandCount = 12)
+        assertEquals(12, activeBands.size)
+        assertTrue(activeBands.first() > 0.45f)
+        assertTrue(activeBands.last() > 0.45f)
+        assertTrue(activeBands.all { it in 0f..1f })
+
+        // Unsigned 8-bit PCM waveform centered at 128
+        val silentWave = ByteArray(64) { 128.toByte() }
+        assertEquals(0f, AudioVisualizerMonitor.computeWaveformEnergy(silentWave), 0.001f)
+        val loudWave = ByteArray(64) { idx -> if (idx % 2 == 0) 200.toByte() else 56.toByte() }
+        assertTrue(AudioVisualizerMonitor.computeWaveformEnergy(loudWave) > 0.7f)
+    }
+
+    @Test
+    fun decodesAllFiveVisualizerStylesSafely() {
+        assertEquals(5, VisualizerStyle.entries.size)
+        assertEquals(VisualizerStyle.SILK_WAVES, LauncherPreferences.decodeVisualizerStyle(null))
+        assertEquals(VisualizerStyle.SILK_WAVES, LauncherPreferences.decodeVisualizerStyle("UNKNOWN"))
+        assertEquals(VisualizerStyle.PRISM_RGB, LauncherPreferences.decodeVisualizerStyle("PRISM_RGB"))
+        assertEquals(VisualizerStyle.RADIAL_BARS, LauncherPreferences.decodeVisualizerStyle("RADIAL_BARS"))
+        assertEquals(VisualizerStyle.AMBIENT_GLOW, LauncherPreferences.decodeVisualizerStyle("AMBIENT_GLOW"))
+        assertEquals(VisualizerStyle.DUAL_PULSE, LauncherPreferences.decodeVisualizerStyle("DUAL_PULSE"))
+        assertTrue(VisualizerStyle.SILK_WAVES.isCircularArtwork)
+        assertTrue(VisualizerStyle.PRISM_RGB.isCircularArtwork)
+        assertFalse(VisualizerStyle.AMBIENT_GLOW.isCircularArtwork)
     }
 }

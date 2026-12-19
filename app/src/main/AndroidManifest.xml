@@ -2,11 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Network & Neshan Maps -->
-    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Network connectivity status indicator, Wi-Fi SSID, and live weather -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Real-time GPS speedometer and map camera tracking -->
+    <!-- Live audio frequency spectrum capture for album art visualizer glow -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- Real-time GPS speedometer and location-based weather -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
@@ -21,21 +26,29 @@
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="s" />
 
-    <!-- Explicit package visibility for the App Drawer, Dialer, and Maps navigation -->
+    <!-- Explicit package visibility for the App Drawer, media apps, and Phone Dialer -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
-        <package android:name="org.rajman.neshan.traffic.tehran.navigator" />
-        <package android:name="com.google.android.apps.maps" />
         <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="google.navigation" />
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_MUSIC" />
+        </intent>
+        <intent>
+            <action android:name="android.media.browse.MediaBrowserService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MEDIA_BUTTON" />
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="geo" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="google.navigation" />
         </intent>
         <intent>
             <action android:name="android.intent.action.DIAL" />
@@ -51,11 +64,6 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.DriveDeck">
-
-        <!-- Neshan MapLibre API key injected from .env / .env.example via Secrets Gradle Plugin -->
-        <meta-data
-            android:name="org.maplibre.android.API_KEY"
-            android:value="${NESHAN_API_KEY}" />
 
         <activity
             android:name=".MainActivity"

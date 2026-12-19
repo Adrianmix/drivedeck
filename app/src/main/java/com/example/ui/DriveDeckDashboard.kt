@@ -1,7 +1,6 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -9,7 +8,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -44,17 +42,27 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.LauncherUiState
 import com.example.R
 import com.example.apps.InstalledApp
+import com.example.data.RailButtonId
 import com.example.data.SpeedUnit
-import com.example.navigation.GeoPoint
-import com.example.navigation.SearchPlace
+import com.example.data.ThemeMode
+import com.example.data.VisualizerStyle
+import com.example.media.AudioSpectrumState
+import com.example.media.MediaPlaybackState
+import kotlinx.coroutines.flow.StateFlow
 import com.example.ui.components.AppDrawerOverlay
-import com.example.ui.components.MapCard
+import com.example.ui.components.AppSettingsOverlay
 import com.example.ui.components.MediaCard
+import com.example.ui.components.MediaSourcesCard
+import com.example.ui.components.NavigationAppPickerOverlay
 import com.example.ui.components.NavigationRailBar
-import com.example.ui.components.RouteGuidanceCard
+import com.example.ui.components.PlaylistOverlay
+import com.example.ui.components.QuickAppsPickerOverlay
+import com.example.ui.components.RailOrderOverlay
+import com.example.ui.components.SettingsMenuPopover
 import com.example.ui.components.SpeedometerCard
 import com.example.ui.components.TopStatusBar
 import com.example.ui.components.VolumeSliderPopover
@@ -63,47 +71,61 @@ import com.example.ui.theme.DriveDeckTheme
 @Composable
 fun DriveDeckDashboard(
     state: LauncherUiState,
-    isDarkTheme: Boolean,
+    audioSpectrumFlow: StateFlow<AudioSpectrumState>,
     snackbarHostState: SnackbarHostState,
-    onToggleTheme: () -> Unit,
+    onSelectThemeMode: (ThemeMode) -> Unit,
     onToggleAppDrawer: () -> Unit,
     onCloseAppDrawer: () -> Unit,
     onAppSearchQueryChange: (String) -> Unit,
     onLaunchApp: (InstalledApp) -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenSystemSettings: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+    onCloseAppSettings: () -> Unit,
+    onOpenDefaultLauncherSettings: () -> Unit,
     onReturnHome: () -> Unit,
+    onOpenNavigation: () -> Unit,
+    onChangeNavigationApp: () -> Unit,
+    onSelectNavigationApp: (InstalledApp) -> Unit,
+    onCloseNavigationAppPicker: () -> Unit,
     onOpenPhone: () -> Unit,
     onVolumeChange: (Int) -> Unit,
     onToggleMute: () -> Unit,
-    onMapSearchExpandedChange: (Boolean) -> Unit,
-    onMapSearchQueryChange: (String) -> Unit,
-    onSubmitMapSearch: (String) -> Unit,
-    onSelectSearchPlace: (SearchPlace) -> Unit,
-    onStartNavigation: () -> Unit,
-    onClearRoute: () -> Unit,
-    onDismissRouteError: () -> Unit,
-    onOpenExternalNavigation: (String, GeoPoint?) -> Unit,
-    onUserDraggedMap: () -> Unit,
-    onCompassClick: () -> Unit,
     onToggleSpeedUnit: () -> Unit,
+    onSelectSpeedUnit: (SpeedUnit) -> Unit,
+    onSetSpeedLimit: (Int) -> Unit,
+    onSelectVisualizerStyle: (VisualizerStyle) -> Unit,
+    onResetTrip: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
+    onRewind10s: () -> Unit,
+    onForward10s: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onSkipQueueItem: (Long) -> Unit,
+    onPlayAllQueue: () -> Unit,
+    onShuffleQueue: () -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
+    onSelectMediaSession: (String) -> Unit,
+    onOpenActivePlayer: () -> Unit,
+    onOpenPlaylist: () -> Unit,
+    onClosePlaylist: () -> Unit,
+    onOpenQuickAppsPicker: () -> Unit,
+    onCloseQuickAppsPicker: () -> Unit,
+    onToggleQuickApp: (String) -> Unit,
     onOpenNotificationAccess: () -> Unit,
-    onRequestLocationPermission: () -> Unit,
     onRequestBluetoothPermission: () -> Unit,
+    onWeatherClick: () -> Unit,
+    onToggleFullscreen: (Boolean) -> Unit,
+    onReorderRailButtons: (List<RailButtonId>) -> Unit,
+    onOpenRailOrder: () -> Unit,
+    onCloseRailOrder: () -> Unit,
+    onMoveRailButton: (RailButtonId, Int) -> Unit,
+    onResetRailOrder: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var isVolumeOpen by remember { mutableStateOf(false) }
-
-    // Collapse inline map search pill on hardware Back press
-    BackHandler(enabled = state.isMapSearchExpanded && !state.isAppDrawerOpen && !isVolumeOpen) {
-        onMapSearchExpandedChange(false)
-    }
-
+    var isSettingsMenuOpen by remember { mutableStateOf(false) }
     val autoColors = DriveDeckTheme.colors
 
     Box(
@@ -128,12 +150,33 @@ fun DriveDeckDashboard(
                 else -> 82.dp
             }
             val topPad = if (veryCompactHeight) 0.dp else 4.dp
-            val speedWeight = if (veryCompactHeight) 0.48f else 0.50f
-            val mediaWeight = if (veryCompactHeight) 0.52f else 0.50f
+            val heroWeight = if (maxWidth >= 960.dp) 0.56f else 0.55f
+            val sideWeight = 1f - heroWeight
+            val buttonSize = if (availableHeight < 520.dp) 48.dp else 54.dp
+            val railItemGap = when {
+                availableHeight < 370.dp -> 4.dp
+                availableHeight < 440.dp -> 6.dp
+                availableHeight < 520.dp -> 10.dp
+                else -> 12.dp
+            }
+            val railButtonOrder = state.settings.railButtonOrder
+            val railCount = railButtonOrder.size
+            val totalRailHeight = buttonSize * railCount + railItemGap * (railCount - 1).coerceAtLeast(0)
+            val railStartOffset = ((availableHeight - totalRailHeight) / 2f).coerceAtLeast(6.dp)
+            val settingsIndex = railButtonOrder.indexOf(RailButtonId.SETTINGS).coerceAtLeast(0)
+            val settingsRawTop = railStartOffset + (buttonSize + railItemGap) * settingsIndex
+            val settingsMenuTopOffset = settingsRawTop.coerceIn(
+                minimumValue = cardGap,
+                maximumValue = (availableHeight - 130.dp).coerceAtLeast(cardGap),
+            )
+            val volumeIndex = railButtonOrder.indexOf(RailButtonId.VOLUME).coerceAtLeast(0)
+            val volumeAnchorTop = volumeIndex < railCount / 2
 
             Row(modifier = Modifier.fillMaxSize()) {
                 NavigationRailBar(
+                    buttonOrder = railButtonOrder,
                     isAppDrawerOpen = state.isAppDrawerOpen,
+                    isSettingsActive = isSettingsMenuOpen || state.isAppSettingsOpen,
                     isVolumeOpen = isVolumeOpen,
                     volume = state.systemStatus.volume,
                     minVolume = state.systemStatus.minVolume,
@@ -141,21 +184,37 @@ fun DriveDeckDashboard(
                     isMuted = state.systemStatus.isMuted,
                     onToggleAppDrawer = {
                         isVolumeOpen = false
+                        isSettingsMenuOpen = false
                         onToggleAppDrawer()
                     },
-                    onOpenSettings = {
+                    onToggleSettingsMenu = {
                         isVolumeOpen = false
-                        onOpenSettings()
+                        isSettingsMenuOpen = !isSettingsMenuOpen
                     },
                     onReturnHome = {
                         isVolumeOpen = false
+                        isSettingsMenuOpen = false
                         onReturnHome()
+                    },
+                    onOpenNavigation = {
+                        isVolumeOpen = false
+                        isSettingsMenuOpen = false
+                        onOpenNavigation()
                     },
                     onOpenPhone = {
                         isVolumeOpen = false
+                        isSettingsMenuOpen = false
                         onOpenPhone()
                     },
-                    onToggleVolume = { isVolumeOpen = !isVolumeOpen },
+                    onToggleVolume = {
+                        isSettingsMenuOpen = false
+                        isVolumeOpen = !isVolumeOpen
+                    },
+                    onReorderButtons = onReorderRailButtons,
+                    onDragReorderStart = {
+                        isVolumeOpen = false
+                        isSettingsMenuOpen = false
+                    },
                     railWidth = railWidth,
                 )
 
@@ -181,11 +240,15 @@ fun DriveDeckDashboard(
                     ) {
                         TopStatusBar(
                             formattedTime = state.systemStatus.formattedTime,
+                            weather = state.weather,
+                            speedUnit = state.settings.speedUnit,
+                            gpsStatus = state.locationSpeed.gpsStatus,
                             networkType = state.systemStatus.networkType,
+                            wifiName = state.systemStatus.wifiName,
                             signalBars = state.systemStatus.signalBars,
                             bluetoothStatus = state.systemStatus.bluetoothStatus,
-                            themeMode = state.settings.themeMode,
-                            onToggleTheme = onToggleTheme,
+                            bluetoothDeviceName = state.systemStatus.bluetoothDeviceName,
+                            onWeatherClick = onWeatherClick,
                             onRequestBluetoothPermission = onRequestBluetoothPermission,
                         )
 
@@ -198,62 +261,93 @@ fun DriveDeckDashboard(
                                     .fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(cardGap),
                             ) {
-                                MapCard(
-                                    locationSpeed = state.locationSpeed,
-                                    isDarkTheme = isDarkTheme,
-                                    isSearchExpanded = state.isMapSearchExpanded,
-                                    searchQuery = state.mapSearchQuery,
-                                    isFollowingLocation = state.isFollowingLocation,
-                                    mapResetNonce = state.mapResetNonce,
-                                    navigation = state.navigation,
-                                    speedUnit = state.settings.speedUnit,
-                                    onSearchExpandedChange = { expanded ->
-                                        if (expanded) isVolumeOpen = false
-                                        onMapSearchExpandedChange(expanded)
+                                // Primary Hero: full-height Now Playing multimedia console
+                                ReactiveMediaCard(
+                                    media = state.media,
+                                    audioSpectrumFlow = audioSpectrumFlow,
+                                    volumeFraction = state.systemStatus.volumeFraction,
+                                    visualizerStyle = state.settings.visualizerStyle,
+                                    onTogglePlayPause = onTogglePlayPause,
+                                    onSkipPrevious = onSkipPrevious,
+                                    onSkipNext = onSkipNext,
+                                    onRewind10s = onRewind10s,
+                                    onForward10s = onForward10s,
+                                    onSeekTo = onSeekTo,
+                                    onToggleShuffle = onToggleShuffle,
+                                    onCycleRepeat = onCycleRepeat,
+                                    onSelectSession = onSelectMediaSession,
+                                    onOpenActivePlayer = onOpenActivePlayer,
+                                    isPlaylistOpen = state.isPlaylistOpen,
+                                    onTogglePlaylist = {
+                                        isVolumeOpen = false
+                                        isSettingsMenuOpen = false
+                                        if (state.isPlaylistOpen) onClosePlaylist() else onOpenPlaylist()
                                     },
-                                    onSearchQueryChange = onMapSearchQueryChange,
-                                    onSubmitSearch = onSubmitMapSearch,
-                                    onSelectSearchPlace = onSelectSearchPlace,
-                                    onDismissRouteError = onDismissRouteError,
-                                    onOpenExternalNavigation = onOpenExternalNavigation,
-                                    onUserDraggedMap = onUserDraggedMap,
-                                    onCompassClick = onCompassClick,
-                                    onRequestLocationPermission = onRequestLocationPermission,
+                                    onOpenNotificationAccess = onOpenNotificationAccess,
                                     modifier = Modifier
-                                        .weight(0.55f)
+                                        .weight(heroWeight)
                                         .fillMaxHeight(),
                                 )
 
-                                Column(
+                                // Secondary Column: Speedometer + Quick Apps (covered by Playlist panel when open)
+                                Box(
                                     modifier = Modifier
-                                        .weight(0.45f)
+                                        .weight(sideWeight)
                                         .fillMaxHeight(),
-                                    verticalArrangement = Arrangement.spacedBy(cardGap),
                                 ) {
-                                    SpeedometerOrGuidanceCard(
-                                        state = state,
-                                        onToggleSpeedUnit = onToggleSpeedUnit,
-                                        onStartNavigation = onStartNavigation,
-                                        onClearRoute = onClearRoute,
-                                        onOpenExternalNavigation = onOpenExternalNavigation,
-                                        modifier = Modifier
-                                            .weight(speedWeight)
-                                            .fillMaxWidth(),
-                                    )
+                                    Column(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalArrangement = Arrangement.spacedBy(cardGap),
+                                    ) {
+                                        SpeedometerCard(
+                                            locationSpeed = state.locationSpeed,
+                                            speedUnit = state.settings.speedUnit,
+                                            speedLimitValue = state.settings.speedLimitValue,
+                                            streetName = state.weather.streetName,
+                                            onToggleUnit = onToggleSpeedUnit,
+                                            onResetTrip = onResetTrip,
+                                            modifier = Modifier
+                                                .weight(0.58f)
+                                                .fillMaxWidth(),
+                                        )
 
-                                    MediaCard(
-                                        media = state.media,
-                                        onTogglePlayPause = onTogglePlayPause,
-                                        onSkipPrevious = onSkipPrevious,
-                                        onSkipNext = onSkipNext,
-                                        onSeekTo = onSeekTo,
-                                        onToggleShuffle = onToggleShuffle,
-                                        onCycleRepeat = onCycleRepeat,
-                                        onOpenNotificationAccess = onOpenNotificationAccess,
-                                        modifier = Modifier
-                                            .weight(mediaWeight)
-                                            .fillMaxWidth(),
-                                    )
+                                        MediaSourcesCard(
+                                            quickApps = state.quickApps,
+                                            activeSourcePackage = state.media.sourcePackage,
+                                            isPlaying = state.media.isPlaying,
+                                            onLaunchApp = onLaunchApp,
+                                            onAddQuickAppClick = {
+                                                isVolumeOpen = false
+                                                isSettingsMenuOpen = false
+                                                onOpenQuickAppsPicker()
+                                            },
+                                            modifier = Modifier
+                                                .weight(0.42f)
+                                                .fillMaxWidth(),
+                                        )
+                                    }
+
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = state.isPlaylistOpen,
+                                        enter = fadeIn(tween(160)) +
+                                            slideInHorizontally(tween(190)) { it / 4 },
+                                        exit = fadeOut(tween(130)) +
+                                            slideOutHorizontally(tween(140)) { it / 5 },
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) {
+                                        PlaylistOverlay(
+                                            queue = state.media.queue,
+                                            sourceAppName = state.media.sourceAppName,
+                                            hasActiveSession = state.media.hasActiveSession,
+                                            isPlaying = state.media.isPlaying,
+                                            isShuffleEnabled = state.media.isShuffleEnabled,
+                                            onPlayAll = onPlayAllQueue,
+                                            onShuffleAll = onShuffleQueue,
+                                            onSelectTrack = onSkipQueueItem,
+                                            onOpenPlayer = onOpenActivePlayer,
+                                            onDismiss = onClosePlaylist,
+                                        )
+                                    }
                                 }
                             }
                         } else {
@@ -264,61 +358,95 @@ fun DriveDeckDashboard(
                                     .fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(cardGap),
                             ) {
-                                MapCard(
-                                    locationSpeed = state.locationSpeed,
-                                    isDarkTheme = isDarkTheme,
-                                    isSearchExpanded = state.isMapSearchExpanded,
-                                    searchQuery = state.mapSearchQuery,
-                                    isFollowingLocation = state.isFollowingLocation,
-                                    mapResetNonce = state.mapResetNonce,
-                                    navigation = state.navigation,
-                                    speedUnit = state.settings.speedUnit,
-                                    onSearchExpandedChange = { expanded ->
-                                        if (expanded) isVolumeOpen = false
-                                        onMapSearchExpandedChange(expanded)
-                                    },
-                                    onSearchQueryChange = onMapSearchQueryChange,
-                                    onSubmitSearch = onSubmitMapSearch,
-                                    onSelectSearchPlace = onSelectSearchPlace,
-                                    onDismissRouteError = onDismissRouteError,
-                                    onOpenExternalNavigation = onOpenExternalNavigation,
-                                    onUserDraggedMap = onUserDraggedMap,
-                                    onCompassClick = onCompassClick,
-                                    onRequestLocationPermission = onRequestLocationPermission,
-                                    modifier = Modifier
-                                        .weight(0.40f)
-                                        .fillMaxWidth(),
-                                )
-
-                                SpeedometerOrGuidanceCard(
-                                    state = state,
-                                    onToggleSpeedUnit = onToggleSpeedUnit,
-                                    onStartNavigation = onStartNavigation,
-                                    onClearRoute = onClearRoute,
-                                    onOpenExternalNavigation = onOpenExternalNavigation,
-                                    modifier = Modifier
-                                        .weight(0.28f)
-                                        .fillMaxWidth(),
-                                )
-
-                                MediaCard(
+                                ReactiveMediaCard(
                                     media = state.media,
+                                    audioSpectrumFlow = audioSpectrumFlow,
+                                    volumeFraction = state.systemStatus.volumeFraction,
+                                    visualizerStyle = state.settings.visualizerStyle,
                                     onTogglePlayPause = onTogglePlayPause,
                                     onSkipPrevious = onSkipPrevious,
                                     onSkipNext = onSkipNext,
+                                    onRewind10s = onRewind10s,
+                                    onForward10s = onForward10s,
                                     onSeekTo = onSeekTo,
                                     onToggleShuffle = onToggleShuffle,
                                     onCycleRepeat = onCycleRepeat,
+                                    onSelectSession = onSelectMediaSession,
+                                    onOpenActivePlayer = onOpenActivePlayer,
+                                    isPlaylistOpen = state.isPlaylistOpen,
+                                    onTogglePlaylist = {
+                                        isVolumeOpen = false
+                                        isSettingsMenuOpen = false
+                                        if (state.isPlaylistOpen) onClosePlaylist() else onOpenPlaylist()
+                                    },
                                     onOpenNotificationAccess = onOpenNotificationAccess,
                                     modifier = Modifier
-                                        .weight(0.32f)
+                                        .weight(0.50f)
                                         .fillMaxWidth(),
                                 )
+
+                                Box(
+                                    modifier = Modifier
+                                        .weight(0.50f)
+                                        .fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalArrangement = Arrangement.spacedBy(cardGap),
+                                    ) {
+                                        SpeedometerCard(
+                                            locationSpeed = state.locationSpeed,
+                                            speedUnit = state.settings.speedUnit,
+                                            speedLimitValue = state.settings.speedLimitValue,
+                                            streetName = state.weather.streetName,
+                                            onToggleUnit = onToggleSpeedUnit,
+                                            onResetTrip = onResetTrip,
+                                            modifier = Modifier
+                                                .weight(0.56f)
+                                                .fillMaxWidth(),
+                                        )
+
+                                        MediaSourcesCard(
+                                            quickApps = state.quickApps,
+                                            activeSourcePackage = state.media.sourcePackage,
+                                            isPlaying = state.media.isPlaying,
+                                            onLaunchApp = onLaunchApp,
+                                            onAddQuickAppClick = {
+                                                isVolumeOpen = false
+                                                isSettingsMenuOpen = false
+                                                onOpenQuickAppsPicker()
+                                            },
+                                            modifier = Modifier
+                                                .weight(0.44f)
+                                                .fillMaxWidth(),
+                                        )
+                                    }
+
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = state.isPlaylistOpen,
+                                        enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.96f, animationSpec = tween(170)),
+                                        exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.97f, animationSpec = tween(120)),
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) {
+                                        PlaylistOverlay(
+                                            queue = state.media.queue,
+                                            sourceAppName = state.media.sourceAppName,
+                                            hasActiveSession = state.media.hasActiveSession,
+                                            isPlaying = state.media.isPlaying,
+                                            isShuffleEnabled = state.media.isShuffleEnabled,
+                                            onPlayAll = onPlayAllQueue,
+                                            onShuffleAll = onShuffleQueue,
+                                            onSelectTrack = onSkipQueueItem,
+                                            onOpenPlayer = onOpenActivePlayer,
+                                            onDismiss = onClosePlaylist,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
 
-                    // Overlay keeps the left Navigation Rail persistent (volume & Home stay reachable)
+                    // Overlay keeps the left Navigation Rail persistent (volume, Settings & Home stay reachable)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = state.isAppDrawerOpen,
                         enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.97f, animationSpec = tween(200)),
@@ -335,9 +463,133 @@ fun DriveDeckDashboard(
                         )
                     }
 
-                    // Tap-outside backdrop for the floating volume slider (works above map & app drawer)
+                    // DriveDeck App Settings panel
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.isAppSettingsOpen,
+                        enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
+                        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        AppSettingsOverlay(
+                            themeMode = state.settings.themeMode,
+                            speedUnit = state.settings.speedUnit,
+                            speedLimitValue = state.settings.speedLimitValue,
+                            visualizerStyle = state.settings.visualizerStyle,
+                            fullscreenEnabled = state.settings.fullscreenEnabled,
+                            selectedNavigationApp = state.selectedNavigationApp,
+                            quickAppsCount = state.quickApps.size,
+                            hasNotificationAccess = state.media.hasNotificationAccess,
+                            onSelectThemeMode = onSelectThemeMode,
+                            onSelectSpeedUnit = onSelectSpeedUnit,
+                            onSetSpeedLimit = onSetSpeedLimit,
+                            onSelectVisualizerStyle = onSelectVisualizerStyle,
+                            onToggleFullscreen = onToggleFullscreen,
+                            onCustomizeRailOrder = onOpenRailOrder,
+                            onChangeNavigationApp = onChangeNavigationApp,
+                            onManageQuickApps = onOpenQuickAppsPicker,
+                            onOpenNotificationAccess = onOpenNotificationAccess,
+                            onOpenDefaultLauncherSettings = onOpenDefaultLauncherSettings,
+                            onDismiss = onCloseAppSettings,
+                        )
+                    }
+
+                    // Sidebar button order customization overlay
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.isRailOrderOpen,
+                        enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
+                        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        RailOrderOverlay(
+                            buttonOrder = state.settings.railButtonOrder,
+                            onMoveButton = onMoveRailButton,
+                            onResetOrder = onResetRailOrder,
+                            onDismiss = onCloseRailOrder,
+                        )
+                    }
+
+                    // Quick Apps picker overlay (can be opened from dashboard or App Settings)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.isQuickAppsPickerOpen,
+                        enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
+                        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        QuickAppsPickerOverlay(
+                            allApps = state.installedApps,
+                            selectedPackages = state.quickAppPackages,
+                            onToggleApp = onToggleQuickApp,
+                            onDismiss = onCloseQuickAppsPicker,
+                        )
+                    }
+
+                    // Navigation App picker overlay (can be opened from rail or App Settings)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.isNavAppPickerOpen,
+                        enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
+                        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        NavigationAppPickerOverlay(
+                            allApps = state.installedApps,
+                            selectedPackage = state.settings.navigationAppPackage,
+                            onSelectApp = onSelectNavigationApp,
+                            onDismiss = onCloseNavigationAppPicker,
+                        )
+                    }
+
+                    // Tap-outside backdrop for the 2-option Settings menu popover
+                    if (isSettingsMenuOpen) {
+                        BackHandler { isSettingsMenuOpen = false }
+                        val dismissCd = stringResource(R.string.cd_dismiss_settings_menu)
+                        val dismissInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(
+                                    interactionSource = dismissInteraction,
+                                    indication = null,
+                                    onClick = { isSettingsMenuOpen = false },
+                                )
+                                .semantics { contentDescription = dismissCd },
+                        )
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isSettingsMenuOpen,
+                        enter = fadeIn(tween(140)) +
+                            slideInHorizontally(tween(160)) { -it / 3 } +
+                            scaleIn(
+                                initialScale = 0.92f,
+                                transformOrigin = TransformOrigin(0f, 0f),
+                                animationSpec = tween(160),
+                            ),
+                        exit = fadeOut(tween(110)) +
+                            slideOutHorizontally(tween(110)) { -it / 4 } +
+                            scaleOut(
+                                targetScale = 0.94f,
+                                transformOrigin = TransformOrigin(0f, 0f),
+                                animationSpec = tween(110),
+                            ),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = cardGap, top = settingsMenuTopOffset),
+                    ) {
+                        SettingsMenuPopover(
+                            onOpenSystemSettings = {
+                                isSettingsMenuOpen = false
+                                onOpenSystemSettings()
+                            },
+                            onOpenAppSettings = {
+                                isSettingsMenuOpen = false
+                                onOpenAppSettings()
+                            },
+                            modifier = Modifier.width(214.dp),
+                        )
+                    }
+
+                    // Tap-outside backdrop for the floating volume slider (works above all overlays)
                     if (isVolumeOpen) {
-                        // Registered when opened so Back dismisses the volume popover before the App Drawer
                         BackHandler { isVolumeOpen = false }
                         val dismissCd = stringResource(R.string.cd_dismiss_volume)
                         val dismissInteraction = remember { MutableInteractionSource() }
@@ -363,19 +615,23 @@ fun DriveDeckDashboard(
                             slideInHorizontally(tween(170)) { -it / 3 } +
                             scaleIn(
                                 initialScale = 0.92f,
-                                transformOrigin = TransformOrigin(0f, 1f),
+                                transformOrigin = TransformOrigin(0f, if (volumeAnchorTop) 0f else 1f),
                                 animationSpec = tween(170),
                             ),
                         exit = fadeOut(tween(120)) +
                             slideOutHorizontally(tween(120)) { -it / 4 } +
                             scaleOut(
                                 targetScale = 0.94f,
-                                transformOrigin = TransformOrigin(0f, 1f),
+                                transformOrigin = TransformOrigin(0f, if (volumeAnchorTop) 0f else 1f),
                                 animationSpec = tween(120),
                             ),
                         modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = cardGap, bottom = cardGap),
+                            .align(if (volumeAnchorTop) Alignment.TopStart else Alignment.BottomStart)
+                            .padding(
+                                start = cardGap,
+                                top = if (volumeAnchorTop) cardGap else 0.dp,
+                                bottom = if (volumeAnchorTop) 0.dp else cardGap,
+                            ),
                     ) {
                         VolumeSliderPopover(
                             volume = state.systemStatus.volume,
@@ -403,51 +659,45 @@ fun DriveDeckDashboard(
 }
 
 @Composable
-private fun SpeedometerOrGuidanceCard(
-    state: LauncherUiState,
-    onToggleSpeedUnit: () -> Unit,
-    onStartNavigation: () -> Unit,
-    onClearRoute: () -> Unit,
-    onOpenExternalNavigation: (String, GeoPoint?) -> Unit,
+private fun ReactiveMediaCard(
+    media: MediaPlaybackState,
+    audioSpectrumFlow: StateFlow<AudioSpectrumState>,
+    volumeFraction: Float,
+    visualizerStyle: VisualizerStyle,
+    onTogglePlayPause: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
+    onRewind10s: () -> Unit,
+    onForward10s: () -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onSelectSession: (String) -> Unit,
+    onOpenActivePlayer: () -> Unit,
+    isPlaylistOpen: Boolean,
+    onTogglePlaylist: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val showGuidance = state.navigation.activeRoute != null || state.navigation.isCalculatingRoute
-    val displaySpeed = if (state.settings.speedUnit == SpeedUnit.KMH) {
-        state.locationSpeed.speedKmh
-    } else {
-        state.locationSpeed.speedMph
-    }
-
-    AnimatedContent(
-        targetState = showGuidance,
-        transitionSpec = {
-            (fadeIn(tween(180)) + scaleIn(initialScale = 0.98f, animationSpec = tween(180)))
-                .togetherWith(fadeOut(tween(140)))
-        },
+    val audioSpectrum by audioSpectrumFlow.collectAsStateWithLifecycle()
+    MediaCard(
+        media = media,
+        audioSpectrum = audioSpectrum,
+        volumeFraction = volumeFraction,
+        visualizerStyle = visualizerStyle,
+        onTogglePlayPause = onTogglePlayPause,
+        onSkipPrevious = onSkipPrevious,
+        onSkipNext = onSkipNext,
+        onRewind10s = onRewind10s,
+        onForward10s = onForward10s,
+        onSeekTo = onSeekTo,
+        onToggleShuffle = onToggleShuffle,
+        onCycleRepeat = onCycleRepeat,
+        onSelectSession = onSelectSession,
+        onOpenActivePlayer = onOpenActivePlayer,
+        isPlaylistOpen = isPlaylistOpen,
+        onTogglePlaylist = onTogglePlaylist,
+        onOpenNotificationAccess = onOpenNotificationAccess,
         modifier = modifier,
-        label = "speedometer_or_guidance",
-    ) { guidanceVisible ->
-        if (guidanceVisible) {
-            RouteGuidanceCard(
-                navigation = state.navigation,
-                speedDisplay = displaySpeed,
-                speedUnit = state.settings.speedUnit,
-                clockTickKey = state.systemStatus.formattedTime,
-                onStartNavigation = onStartNavigation,
-                onClearRoute = onClearRoute,
-                onOpenExternal = { place -> onOpenExternalNavigation(place.title, place.location) },
-                onToggleSpeedUnit = onToggleSpeedUnit,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            SpeedometerCard(
-                speedKmh = state.locationSpeed.speedKmh,
-                speedMph = state.locationSpeed.speedMph,
-                speedUnit = state.settings.speedUnit,
-                gpsStatus = state.locationSpeed.gpsStatus,
-                onToggleUnit = onToggleSpeedUnit,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
+    )
 }

@@ -31,13 +31,25 @@ enum class GpsStatus {
     PROVIDER_DISABLED,
 }
 
+enum class SpeedLimitAlert {
+    NONE,
+    APPROACHING,
+    EXCEEDED,
+}
+
 data class LocationSpeedState(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val bearing: Float = 0f,
+    val hasBearing: Boolean = false,
+    val altitudeMeters: Double? = null,
     val speedMetersPerSecond: Float = 0f,
     val speedKmh: Int = 0,
     val speedMph: Int = 0,
+    val maxSpeedKmh: Int = 0,
+    val maxSpeedMph: Int = 0,
+    val tripDistanceMeters: Double = 0.0,
+    val tripDurationMs: Long = 0L,
     val isMoving: Boolean = false,
     val hasFix: Boolean = false,
     val gpsStatus: GpsStatus = GpsStatus.SEARCHING,
@@ -56,6 +68,8 @@ class SpeedometerTracker(context: Context) {
 
     private var isTracking = false
     private var usingFused = false
+    private var lastTripLocation: Location? = null
+    private var tripStartTimeMs: Long = System.currentTimeMillis()
 
     private val fusedCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -203,6 +217,19 @@ class SpeedometerTracker(context: Context) {
             locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
     }.getOrDefault(false)
 
+    fun resetTrip() {
+        tripStartTimeMs = System.currentTimeMillis()
+        lastTripLocation = null
+        _state.update { current ->
+            current.copy(
+                tripDistanceMeters = 0.0,
+                tripDurationMs = 0L,
+                maxSpeedKmh = current.speedKmh,
+                maxSpeedMph = current.speedMph,
+            )
+        }
+    }
+
     private fun handleLocationUpdate(location: Location, isLiveUpdate: Boolean) {
         val rawMps = if (isLiveUpdate && location.hasSpeed()) {
             location.speed.coerceAtLeast(0f)
@@ -213,6 +240,31 @@ class SpeedometerTracker(context: Context) {
         val mph = computeMph(rawMps)
         val rawKmh = rawMps * MPS_TO_KMH
         val moving = rawKmh >= MOVING_THRESHOLD_KMH
+        val nowMs = System.currentTimeMillis()
+
+        val addedMeters = if (isLiveUpdate) {
+            val prev = lastTripLocation
+            val accuracyOk = !location.hasAccuracy() || location.accuracy <= MAX_TRIP_ACCURACY_METERS
+            if (prev != null && accuracyOk) {
+                val delta = prev.distanceTo(location).toDouble()
+                if (moving && delta in MIN_STEP_METERS..MAX_STEP_METERS) {
+                    lastTripLocation = location
+                    delta
+                } else {
+                    if (delta >= MIN_STEP_METERS && delta <= MAX_STEP_METERS) {
+                        lastTripLocation = location
+                    }
+                    0.0
+                }
+            } else if (accuracyOk) {
+                lastTripLocation = location
+                0.0
+            } else {
+                0.0
+            }
+        } else {
+            0.0
+        }
 
         _state.update { current ->
             val updatedBearing = if (location.hasBearing() && moving) {
@@ -220,13 +272,27 @@ class SpeedometerTracker(context: Context) {
             } else {
                 current.bearing
             }
+            val updatedHasBearing = current.hasBearing || (location.hasBearing() && moving)
+            val updatedAltitude = if (location.hasAltitude()) {
+                location.altitude
+            } else {
+                current.altitudeMeters
+            }
+            val updatedDistance = current.tripDistanceMeters + addedMeters
+            val updatedDuration = (nowMs - tripStartTimeMs).coerceAtLeast(0L)
             current.copy(
                 latitude = location.latitude,
                 longitude = location.longitude,
                 bearing = updatedBearing,
+                hasBearing = updatedHasBearing,
+                altitudeMeters = updatedAltitude,
                 speedMetersPerSecond = if (kmh == 0) 0f else rawMps,
                 speedKmh = kmh,
                 speedMph = mph,
+                maxSpeedKmh = maxOf(current.maxSpeedKmh, kmh),
+                maxSpeedMph = maxOf(current.maxSpeedMph, mph),
+                tripDistanceMeters = updatedDistance,
+                tripDurationMs = updatedDuration,
                 isMoving = moving,
                 hasFix = true,
                 gpsStatus = GpsStatus.ACTIVE,
@@ -237,10 +303,17 @@ class SpeedometerTracker(context: Context) {
     companion object {
         const val MPS_TO_KMH = 3.6f
         const val MPS_TO_MPH = 2.2369363f
+        const val METERS_TO_FEET = 3.28084
+        const val METERS_PER_MILE = 1609.344
         const val DEADZONE_KMH = 1.5f
         const val MOVING_THRESHOLD_KMH = 5.0f
         const val MAX_GAUGE_KMH = 220f
         const val MAX_GAUGE_MPH = 140f
+        const val SPEED_LIMIT_WARNING_DELTA_KMH = 20
+        const val SPEED_LIMIT_WARNING_DELTA_MPH = 12
+        private const val MAX_TRIP_ACCURACY_METERS = 45f
+        private const val MIN_STEP_METERS = 2.0
+        private const val MAX_STEP_METERS = 250.0
 
         fun computeKmh(speedMetersPerSecond: Float): Int {
             val rawKmh = speedMetersPerSecond.coerceAtLeast(0f) * MPS_TO_KMH
@@ -255,5 +328,69 @@ class SpeedometerTracker(context: Context) {
                 (sanitizedMps * MPS_TO_MPH).roundToInt()
             }
         }
+
+        fun bearingToCardinal(bearingDegrees: Float): String {
+            val normalized = ((bearingDegrees % 360f) + 360f) % 360f
+            val directions = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+            val index = (((normalized + 22.5f) / 45f).toInt()) % directions.size
+            return directions[index]
+        }
+
+        fun formatDistanceValue(distanceMeters: Double, useMiles: Boolean): String {
+            val value = if (useMiles) {
+                (distanceMeters.coerceAtLeast(0.0) / METERS_PER_MILE)
+            } else {
+                (distanceMeters.coerceAtLeast(0.0) / 1000.0)
+            }
+            return String.format(java.util.Locale.US, "%.1f", value)
+        }
+
+        fun formatTripDuration(durationMs: Long): String {
+            val totalMinutes = (durationMs.coerceAtLeast(0L) / 60_000L)
+            val hours = totalMinutes / 60L
+            val minutes = totalMinutes % 60L
+            return String.format(java.util.Locale.US, "%d:%02d", hours, minutes)
+        }
+
+        fun evaluateSpeedLimitAlert(
+            displaySpeed: Int,
+            speedLimitValue: Int,
+            useImperial: Boolean = false,
+        ): SpeedLimitAlert {
+            if (speedLimitValue <= 0 || displaySpeed <= 0) return SpeedLimitAlert.NONE
+            if (displaySpeed > speedLimitValue) return SpeedLimitAlert.EXCEEDED
+            val warningDelta = if (useImperial) {
+                SPEED_LIMIT_WARNING_DELTA_MPH
+            } else {
+                SPEED_LIMIT_WARNING_DELTA_KMH
+            }
+            val warningThreshold = (speedLimitValue - warningDelta).coerceAtLeast(1)
+            return if (displaySpeed >= warningThreshold) {
+                SpeedLimitAlert.APPROACHING
+            } else {
+                SpeedLimitAlert.NONE
+            }
+        }
+
+        fun speedLimitProximityFraction(
+            displaySpeed: Int,
+            speedLimitValue: Int,
+            useImperial: Boolean = false,
+        ): Float {
+            if (speedLimitValue <= 0 || displaySpeed <= 0) return 0f
+            if (displaySpeed > speedLimitValue) return 1f
+            val warningDelta = if (useImperial) {
+                SPEED_LIMIT_WARNING_DELTA_MPH
+            } else {
+                SPEED_LIMIT_WARNING_DELTA_KMH
+            }
+            val warningThreshold = (speedLimitValue - warningDelta).coerceAtLeast(1)
+            if (displaySpeed < warningThreshold) return 0f
+            val span = (speedLimitValue - warningThreshold).coerceAtLeast(1)
+            return ((displaySpeed - warningThreshold).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+        }
+
+        fun isOverSpeedLimit(displaySpeed: Int, speedLimitValue: Int): Boolean =
+            evaluateSpeedLimitAlert(displaySpeed, speedLimitValue) == SpeedLimitAlert.EXCEEDED
     }
 }

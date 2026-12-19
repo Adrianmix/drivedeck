@@ -35,10 +35,24 @@ val LightAccentBlue = Color(0xFF2563EB)
 
 // Shared Semantic Tokens
 val CompassRed = Color(0xFFEF4444)
+val SpeedYellowDark = Color(0xFFFACC15)
+val SpeedYellowLight = Color(0xFFEAB308)
 val StatusGreen = Color(0xFF22C55E)
 val StatusAmber = Color(0xFFF59E0B)
 val PureWhite = Color(0xFFFFFFFF)
 val PureObsidian = Color(0xFF0D1117)
+
+// Visualizer Spectral Tokens
+val VizCyan = Color(0xFF22D3EE)
+val VizBlue = Color(0xFF3B82F6)
+val VizViolet = Color(0xFF8B5CF6)
+val VizMagenta = Color(0xFFEC4899)
+val VizRgbRed = Color(0xFFFF1744)
+val VizRgbGreen = Color(0xFF00E676)
+val VizRgbBlue = Color(0xFF2979FF)
+val VizRgbRedLight = Color(0xFFE11D48)
+val VizRgbGreenLight = Color(0xFF16A34A)
+val VizRgbBlueLight = Color(0xFF2563EB)
 
 @Immutable
 data class AutomotiveColors(
@@ -65,27 +79,24 @@ data class AutomotiveColors(
     val seekTrack: Color,
     val seekActive: Color,
     val seekThumb: Color,
-    val mapOverlaySurface: Color,
-    val mapOverlayBorder: Color,
-    val compassBackground: Color,
-    val compassNorth: Color,
-    val compassSouth: Color,
-    val navPuckBg: Color,
-    val navPuckArrow: Color,
-    val routeLineCore: Color,
-    val routeLineCasing: Color,
-    val routeDestinationPin: Color,
+    val overlaySurface: Color,
+    val overlayBorder: Color,
     val statusSuccess: Color,
     val statusWarning: Color,
-    val mapFallbackBg: Color,
-    val mapFallbackWater: Color,
-    val mapFallbackRoadMajor: Color,
-    val mapFallbackRoadMinor: Color,
-    val mapFallbackRoadAccent: Color,
+    val speedCaution: Color,
+    val speedWarning: Color,
     val artFallbackStart: Color,
     val artFallbackEnd: Color,
     val artFallbackAccent: Color,
     val drawerScrim: Color,
+    val vizCyan: Color,
+    val vizBlue: Color,
+    val vizViolet: Color,
+    val vizMagenta: Color,
+    val vizRed: Color,
+    val vizGreen: Color,
+    val vizRgbBlue: Color,
+    val isDark: Boolean,
 )
 
 val DarkAutomotiveColors = AutomotiveColors(
@@ -112,27 +123,24 @@ val DarkAutomotiveColors = AutomotiveColors(
     seekTrack = Color(0xFF303947),
     seekActive = DarkOnSurface,
     seekThumb = PureWhite,
-    mapOverlaySurface = Color(0xEB1A212B),
-    mapOverlayBorder = Color(0x1FFFFFFF),
-    compassBackground = Color(0xEB11161D),
-    compassNorth = CompassRed,
-    compassSouth = Color(0xFFCBD5E1),
-    navPuckBg = PureWhite,
-    navPuckArrow = LightAccentBlue,
-    routeLineCore = DarkAccentBlue,
-    routeLineCasing = Color(0xFF1E3A8A),
-    routeDestinationPin = CompassRed,
+    overlaySurface = Color(0xEB1A212B),
+    overlayBorder = Color(0x1FFFFFFF),
     statusSuccess = StatusGreen,
     statusWarning = StatusAmber,
-    mapFallbackBg = Color(0xFF111822),
-    mapFallbackWater = Color(0xFF0C2236),
-    mapFallbackRoadMajor = Color(0xFF243041),
-    mapFallbackRoadMinor = Color(0xFF1A2431),
-    mapFallbackRoadAccent = Color(0xFF2F4460),
+    speedCaution = SpeedYellowDark,
+    speedWarning = CompassRed,
     artFallbackStart = Color(0xFF1F2A3A),
     artFallbackEnd = Color(0xFF111822),
     artFallbackAccent = DarkAccentCyan,
     drawerScrim = Color(0xF50B0F15),
+    vizCyan = VizCyan,
+    vizBlue = VizBlue,
+    vizViolet = VizViolet,
+    vizMagenta = VizMagenta,
+    vizRed = VizRgbRed,
+    vizGreen = VizRgbGreen,
+    vizRgbBlue = VizRgbBlue,
+    isDark = true,
 )
 
 val LightAutomotiveColors = AutomotiveColors(
@@ -159,25 +167,22 @@ val LightAutomotiveColors = AutomotiveColors(
     seekTrack = Color(0xFFCBD5E1),
     seekActive = LightOnSurface,
     seekThumb = LightOnSurface,
-    mapOverlaySurface = Color(0xF2FFFFFF),
-    mapOverlayBorder = Color(0x1C0F172A),
-    compassBackground = Color(0xF2FFFFFF),
-    compassNorth = CompassRed,
-    compassSouth = Color(0xFF64748B),
-    navPuckBg = PureWhite,
-    navPuckArrow = LightAccentBlue,
-    routeLineCore = LightAccentBlue,
-    routeLineCasing = Color(0xFF1E40AF),
-    routeDestinationPin = CompassRed,
+    overlaySurface = Color(0xF2FFFFFF),
+    overlayBorder = Color(0x1C0F172A),
     statusSuccess = StatusGreen,
     statusWarning = StatusAmber,
-    mapFallbackBg = Color(0xFFE7EDF3),
-    mapFallbackWater = Color(0xFFC7DEF1),
-    mapFallbackRoadMajor = PureWhite,
-    mapFallbackRoadMinor = Color(0xFFF3F6FA),
-    mapFallbackRoadAccent = Color(0xFFD1DCE8),
+    speedCaution = SpeedYellowLight,
+    speedWarning = CompassRed,
     artFallbackStart = Color(0xFFDBEAFE),
     artFallbackEnd = Color(0xFFE0F2FE),
     artFallbackAccent = LightAccentCyan,
     drawerScrim = Color(0xF7F1F4F8),
+    vizCyan = LightAccentCyan,
+    vizBlue = LightAccentBlue,
+    vizViolet = Color(0xFF7C3AED),
+    vizMagenta = Color(0xFFDB2777),
+    vizRed = VizRgbRedLight,
+    vizGreen = VizRgbGreenLight,
+    vizRgbBlue = VizRgbBlueLight,
+    isDark = false,
 )
