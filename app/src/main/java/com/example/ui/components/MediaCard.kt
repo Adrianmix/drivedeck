@@ -71,6 +71,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -79,11 +80,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -133,7 +136,7 @@ private val FIVE_BUTTONS_MIN_WIDTH = 258.dp
 @Composable
 fun MediaCard(
     media: MediaPlaybackState,
-    audioSpectrum: AudioSpectrumState,
+    audioSpectrumFlow: StateFlow<AudioSpectrumState>,
     visualizerStyle: VisualizerStyle,
     onTogglePlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -162,6 +165,7 @@ fun MediaCard(
     visualizerScale: Float = LauncherPreferences.DEFAULT_VISUALIZER_SCALE,
     visualizerColorMode: VisualizerColorMode = VisualizerColorMode.AUTO,
     visualizerManualColorArgb: Long = LauncherPreferences.DEFAULT_VISUALIZER_MANUAL_COLOR_ARGB,
+    isHomeVisible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
@@ -183,17 +187,6 @@ fun MediaCard(
         label = "media_ambient_accent",
     )
 
-    val glowPulseTransition = rememberInfiniteTransition(label = "media_glow_pulse")
-    val idleMusicPulse by glowPulseTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "media_glow_pulse_value",
-    )
-
     BoxWithConstraints(
         modifier = modifier
             .clip(cardShape)
@@ -202,43 +195,20 @@ fun MediaCard(
                     colors = listOf(autoColors.cardSurfaceTop, autoColors.cardSurfaceBottom),
                 ),
             )
-            .drawBehind {
-                // Soft ambient radial tint driven by album art/manual color + live audio energy (or rhythmic pulse)
-                val musicEnergy = when {
-                    media.isPlaying && audioSpectrum.isLiveActive -> {
-                        (audioSpectrum.overallEnergy * 0.85f + audioSpectrum.bassEnergy * 0.35f) * safeIntensity
-                    }
-                    media.isPlaying -> {
-                        (0.28f + 0.42f * idleMusicPulse) * safeIntensity
-                    }
-                    else -> {
-                        0.08f * safeIntensity
-                    }
-                }
-                val baseAlpha = if (media.hasActiveSession && (media.albumArt != null || useManualGlow)) {
-                    if (media.isPlaying) 0.16f * safeIntensity else 0.10f * safeIntensity
-                } else {
-                    0.07f * safeIntensity
-                }
-                val glowAlpha = (baseAlpha + musicEnergy * 0.28f).coerceIn(0.05f, 0.54f)
-                val glowRadius = size.maxDimension * (0.68f + (musicEnergy * 0.14f).coerceAtMost(0.20f))
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            ambientAccent.copy(alpha = glowAlpha),
-                            ambientAccent.copy(alpha = glowAlpha * 0.38f),
-                            ambientAccent.copy(alpha = 0f),
-                        ),
-                        center = Offset(size.width * 0.24f, size.height * 0.42f),
-                        radius = glowRadius,
-                    ),
-                    radius = glowRadius,
-                    center = Offset(size.width * 0.24f, size.height * 0.42f),
-                )
-            }
             .border(autoColors.cardBorderWidth, autoColors.cardBorder, cardShape)
             .testTag("media_card"),
     ) {
+        // Isolated draw-only ambient glow layer so FFT frames never recompose MediaCard content
+        MediaAmbientGlowBackdrop(
+            audioSpectrumFlow = audioSpectrumFlow,
+            ambientAccent = ambientAccent,
+            isPlaying = media.isPlaying,
+            hasActiveSession = media.hasActiveSession,
+            hasVisualTint = media.albumArt != null || useManualGlow,
+            intensity = safeIntensity,
+            isActive = isHomeVisible,
+            modifier = Modifier.fillMaxSize(),
+        )
         if (!media.hasNotificationAccess) {
             NotificationAccessPrompt(
                 compact = maxHeight < 250.dp,
@@ -498,8 +468,9 @@ fun MediaCard(
                                 visualizerManualColorArgb = visualizerManualColorArgb,
                                 haloContainerSize = artFrameSize,
                                 isPlaying = media.isPlaying,
+                                isHomeVisible = isHomeVisible,
                                 accentColor = ambientAccent,
-                                spectrum = audioSpectrum,
+                                audioSpectrumFlow = audioSpectrumFlow,
                                 contentDescription = artCd,
                                 modifier = Modifier.pointerInput(canOpenPlayer) {
                                     detectTapGestures(
@@ -1216,6 +1187,77 @@ private fun SessionChip(
 }
 
 @Composable
+private fun MediaAmbientGlowBackdrop(
+    audioSpectrumFlow: StateFlow<AudioSpectrumState>,
+    ambientAccent: Color,
+    isPlaying: Boolean,
+    hasActiveSession: Boolean,
+    hasVisualTint: Boolean,
+    intensity: Float,
+    isActive: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val spectrumState = audioSpectrumFlow.collectAsStateWithLifecycle()
+    val staticZero = remember { mutableFloatStateOf(0f) }
+    val pulseState: State<Float> = if (isActive && isPlaying) {
+        val transition = rememberInfiniteTransition(label = "media_glow_pulse")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1600, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "media_glow_pulse_value",
+        )
+    } else {
+        staticZero
+    }
+
+    Box(
+        modifier = modifier.drawWithCache {
+            val center = Offset(size.width * 0.24f, size.height * 0.42f)
+            val baseRadius = size.maxDimension * 0.84f
+            val brush = Brush.radialGradient(
+                colors = listOf(
+                    ambientAccent,
+                    ambientAccent.copy(alpha = 0.38f),
+                    ambientAccent.copy(alpha = 0f),
+                ),
+                center = center,
+                radius = baseRadius.coerceAtLeast(1f),
+            )
+            onDrawBehind {
+                val spectrum = spectrumState.value
+                val musicEnergy = when {
+                    isPlaying && spectrum.isLiveActive -> {
+                        (spectrum.overallEnergy * 0.85f + spectrum.bassEnergy * 0.35f) * intensity
+                    }
+                    isPlaying -> {
+                        (0.28f + 0.42f * pulseState.value) * intensity
+                    }
+                    else -> {
+                        0.08f * intensity
+                    }
+                }
+                val baseAlpha = if (hasActiveSession && hasVisualTint) {
+                    if (isPlaying) 0.16f * intensity else 0.10f * intensity
+                } else {
+                    0.07f * intensity
+                }
+                val glowAlpha = (baseAlpha + musicEnergy * 0.28f).coerceIn(0.05f, 0.54f)
+                drawCircle(
+                    brush = brush,
+                    radius = baseRadius,
+                    center = center,
+                    alpha = glowAlpha,
+                )
+            }
+        },
+    )
+}
+
+@Composable
 private fun AlbumArtwork(
     bitmap: ImageBitmap?,
     size: Dp,
@@ -1226,8 +1268,9 @@ private fun AlbumArtwork(
     visualizerManualColorArgb: Long,
     haloContainerSize: Dp,
     isPlaying: Boolean,
+    isHomeVisible: Boolean,
     accentColor: Color,
-    spectrum: AudioSpectrumState,
+    audioSpectrumFlow: StateFlow<AudioSpectrumState>,
     contentDescription: String,
     modifier: Modifier = Modifier,
 ) {
@@ -1244,8 +1287,9 @@ private fun AlbumArtwork(
     ) {
         AlbumVisualizerBackdrop(
             style = visualizerStyle,
-            spectrum = spectrum,
+            audioSpectrumFlow = audioSpectrumFlow,
             isPlaying = isPlaying,
+            isActive = isHomeVisible,
             accentColor = accentColor,
             peakHighlightColor = peakHighlightColor,
             artworkSize = size,

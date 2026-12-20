@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.graphics.RectF
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -8,14 +9,14 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -25,24 +26,27 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.LauncherPreferences
 import com.example.data.VisualizerColorMode
 import com.example.data.VisualizerStyle
 import com.example.media.AudioSpectrumState
 import com.example.ui.theme.AutomotiveColors
 import com.example.ui.theme.DriveDeckTheme
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 private const val TWO_PI = (PI * 2.0).toFloat()
 private const val SILK_SEGMENTS = 64
-private const val PRISM_SEGMENTS = 96
+private const val PRISM_SEGMENTS = 72
 private const val DEFAULT_RADIAL_BARS = 44
 private const val BAND_COUNT = 12
 private const val NORMAL_VISUALIZER_STRENGTH = 0.85f
@@ -74,16 +78,34 @@ private val PREVIEW_SAMPLE_BANDS = floatArrayOf(
     0.85f, 0.45f, 0.72f, 0.92f, 0.50f, 0.78f, 0.42f, 0.88f, 0.62f, 0.76f, 0.48f, 0.82f,
 )
 
-private class SilkBrushCache {
-    private var lastCenter: Offset = Offset.Unspecified
-    private var lastColorsHash: Int = 0
+private class VisualizerDrawCache {
+    val path = Path()
+    val bandBuffer = FloatArray(BAND_COUNT)
+    val layerRect = RectF()
+
+    private var lastSweepCenter: Offset = Offset.Unspecified
+    private var lastSweepHash: Int = 0
     private var cachedSweep: Brush? = null
+
+    private var lastRadialCenter: Offset = Offset.Unspecified
+    private var lastRadialRadius: Float = -1f
+    private var lastEdgeStop: Float = -1f
+    private var lastRadialHash: Int = 0
+    private var cachedSilkRadial: Brush? = null
+
+    private var lastPlumeColor: Color = Color.Unspecified
+    private var cachedPlumeBrush: Brush? = null
+
+    private var lastSilkStrokeW: Float = -1f
+    private var cachedSilkStroke: Stroke? = null
+    private var lastCollarStrokeW: Float = -1f
+    private var cachedCollarStroke: Stroke? = null
 
     fun sweepBrush(center: Offset, colors: AutomotiveColors): Brush {
         val hash = ((colors.vizCyan.hashCode() * 31 + colors.vizBlue.hashCode()) * 31 +
             colors.vizViolet.hashCode()) * 31 + colors.vizMagenta.hashCode()
         val existing = cachedSweep
-        if (existing != null && center == lastCenter && hash == lastColorsHash) {
+        if (existing != null && center == lastSweepCenter && hash == lastSweepHash) {
             return existing
         }
         val created = Brush.sweepGradient(
@@ -94,22 +116,91 @@ private class SilkBrushCache {
             1.00f to colors.vizCyan,
             center = center,
         )
-        lastCenter = center
-        lastColorsHash = hash
+        lastSweepCenter = center
+        lastSweepHash = hash
         cachedSweep = created
         return created
+    }
+
+    fun silkRadialBrush(
+        center: Offset,
+        radius: Float,
+        edgeStop: Float,
+        colors: AutomotiveColors,
+    ): Brush {
+        val hash = ((colors.vizViolet.hashCode() * 31 + colors.vizBlue.hashCode()) * 31 +
+            colors.vizMagenta.hashCode()) * 31 + colors.vizCyan.hashCode()
+        val existing = cachedSilkRadial
+        if (existing != null &&
+            center == lastRadialCenter &&
+            radius == lastRadialRadius &&
+            edgeStop == lastEdgeStop &&
+            hash == lastRadialHash
+        ) {
+            return existing
+        }
+        val created = Brush.radialGradient(
+            0f to colors.vizViolet.copy(alpha = 0.30f),
+            edgeStop to colors.vizBlue.copy(alpha = 0.24f),
+            (edgeStop + (1f - edgeStop) * 0.55f) to colors.vizMagenta.copy(alpha = 0.11f),
+            1f to colors.vizCyan.copy(alpha = 0f),
+            center = center,
+            radius = radius,
+        )
+        lastRadialCenter = center
+        lastRadialRadius = radius
+        lastEdgeStop = edgeStop
+        lastRadialHash = hash
+        cachedSilkRadial = created
+        return created
+    }
+
+    fun unitPlumeBrush(color: Color): Brush {
+        val existing = cachedPlumeBrush
+        if (existing != null && color == lastPlumeColor) return existing
+        val created = Brush.radialGradient(
+            colors = listOf(
+                color,
+                color.copy(alpha = 0.34f),
+                color.copy(alpha = 0f),
+            ),
+            center = Offset.Zero,
+            radius = 1f,
+        )
+        lastPlumeColor = color
+        cachedPlumeBrush = created
+        return created
+    }
+
+    fun silkStroke(widthPx: Float): Stroke {
+        val existing = cachedSilkStroke
+        if (existing != null && widthPx == lastSilkStrokeW) return existing
+        return Stroke(width = widthPx).also {
+            lastSilkStrokeW = widthPx
+            cachedSilkStroke = it
+        }
+    }
+
+    fun collarStroke(widthPx: Float): Stroke {
+        val existing = cachedCollarStroke
+        if (existing != null && widthPx == lastCollarStrokeW) return existing
+        return Stroke(width = widthPx).also {
+            lastCollarStrokeW = widthPx
+            cachedCollarStroke = it
+        }
     }
 }
 
 /**
  * Renders the selected audio-reactive visualizer frame around album artwork.
- * When live FFT capture is unavailable or playback is idle/paused, a smooth
- * harmonic flow keeps the selected visualizer style continuously alive.
+ * Collects [audioSpectrumFlow] and reads animation phase inside the draw scope
+ * so the 60 fps visualizer loop never triggers parent/sibling recompositions.
+ * When [isActive] is false (hidden under a full-screen overlay), animations pause.
  */
 @Composable
 fun AlbumVisualizerBackdrop(
     style: VisualizerStyle,
-    spectrum: AudioSpectrumState,
+    audioSpectrumFlow: StateFlow<AudioSpectrumState>,
     isPlaying: Boolean,
     accentColor: Color,
     peakHighlightColor: Color,
@@ -119,35 +210,43 @@ fun AlbumVisualizerBackdrop(
     visualizerScale: Float = LauncherPreferences.DEFAULT_VISUALIZER_SCALE,
     colorMode: VisualizerColorMode = VisualizerColorMode.AUTO,
     manualColorArgb: Long = LauncherPreferences.DEFAULT_VISUALIZER_MANUAL_COLOR_ARGB,
+    isActive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
-    val infinite = rememberInfiniteTransition(label = "visualizer_clock")
+    val spectrumState = audioSpectrumFlow.collectAsStateWithLifecycle()
 
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = TWO_PI,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "visualizer_phase_angle",
-    )
+    val staticZero = remember { mutableFloatStateOf(0f) }
+    val phaseState: State<Float>
+    val pulsePhaseState: State<Float>
 
-    // Only animate pulsePhase when the Pulse Rings style is active
-    val pulsePhase = if (style == VisualizerStyle.DUAL_PULSE) {
-        val animatedPulse by infinite.animateFloat(
+    if (isActive) {
+        val infinite = rememberInfiniteTransition(label = "visualizer_clock")
+        phaseState = infinite.animateFloat(
             initialValue = 0f,
-            targetValue = 1f,
+            targetValue = TWO_PI,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2200, easing = LinearEasing),
+                animation = tween(durationMillis = 3600, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
-            label = "visualizer_pulse_progress",
+            label = "visualizer_phase_angle",
         )
-        animatedPulse
+        pulsePhaseState = if (style == VisualizerStyle.DUAL_PULSE) {
+            infinite.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 2200, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "visualizer_pulse_progress",
+            )
+        } else {
+            staticZero
+        }
     } else {
-        0f
+        phaseState = staticZero
+        pulsePhaseState = staticZero
     }
 
     val safeIntensity = LauncherPreferences.clampVisualizerIntensity(intensity)
@@ -159,17 +258,21 @@ fun AlbumVisualizerBackdrop(
     } else {
         autoColors.vizMagenta
     }
-    val liveActive = isPlaying && spectrum.isLiveActive
     val baseStrength = if (isPlaying) NORMAL_VISUALIZER_STRENGTH else IDLE_VISUALIZER_STRENGTH
     val strength = (baseStrength * safeIntensity).coerceIn(0.28f, 1.75f)
-    val pathCache = remember { Path() }
-    val bandBuffer = remember { FloatArray(BAND_COUNT) }
-    val silkBrushCache = remember { SilkBrushCache() }
+    val drawCache = remember { VisualizerDrawCache() }
 
     Canvas(modifier = modifier.graphicsLayer { }) {
+        val phase = phaseState.value
+        val pulsePhase = pulsePhaseState.value
+        val spectrum = spectrumState.value
+        val liveActive = isPlaying && spectrum.isLiveActive
+
         val center = Offset(size.width / 2f, size.height / 2f)
         val artPx = artworkSize.toPx()
         val artRadius = artPx / 2f
+        val bandBuffer = drawCache.bandBuffer
+
         fillBandsInto(
             out = bandBuffer,
             spectrum = spectrum,
@@ -178,7 +281,6 @@ fun AlbumVisualizerBackdrop(
             phase = phase,
             intensity = safeIntensity,
         )
-        val effectiveBands = bandBuffer
         val harmonics = computeVisualizerHarmonics(
             phase = phase,
             isPlaying = isPlaying,
@@ -212,13 +314,11 @@ fun AlbumVisualizerBackdrop(
                 center = center,
                 baseRadius = artRadius,
                 maxOutset = maxOutset,
-                bands = effectiveBands,
+                bands = bandBuffer,
                 phase = phase,
                 volume = strength,
-                isPlaying = isPlaying,
                 colors = autoColors,
-                path = pathCache,
-                brushCache = silkBrushCache,
+                drawCache = drawCache,
             )
 
             VisualizerStyle.PRISM_RGB -> drawPrismRgb(
@@ -230,9 +330,9 @@ fun AlbumVisualizerBackdrop(
                 treble = treble,
                 phase = phase,
                 volume = strength,
-                isPlaying = isPlaying,
                 colors = autoColors,
-                path = pathCache,
+                path = drawCache.path,
+                layerRect = drawCache.layerRect,
                 ringThicknessPx = (maxOutset * 0.26f * (0.85f + 0.15f * safeScale))
                     .coerceIn(4.dp.toPx(), 10.dp.toPx()),
             )
@@ -241,41 +341,41 @@ fun AlbumVisualizerBackdrop(
                 center = center,
                 baseRadius = artRadius,
                 maxOutset = maxOutset,
-                bands = effectiveBands,
+                bands = bandBuffer,
                 volume = strength,
-                isPlaying = isPlaying,
                 accentColor = accentColor,
                 colors = autoColors,
+                collarStroke = drawCache.collarStroke(3.dp.toPx()),
             )
 
             VisualizerStyle.AMBIENT_GLOW -> drawAmbientGlowHalo(
                 artSizePx = artPx,
                 cornerPx = cornerRadiusDp.toPx(),
                 maxOutset = maxOutset,
-                bands = effectiveBands,
+                bands = bandBuffer,
                 overallEnergy = energy,
                 bassEnergy = bass,
                 accentColor = resolvedAccent,
                 peakHighlightColor = if (colorMode == VisualizerColorMode.MANUAL) resolvedPulseSecondary else peakHighlightColor,
                 volume = strength,
-                isPlaying = isPlaying,
                 liveActive = liveActive,
+                drawCache = drawCache,
             )
 
             VisualizerStyle.DUAL_PULSE -> drawPulseRings(
                 center = center,
                 baseRadius = artRadius,
                 maxOutset = maxOutset,
-                bands = effectiveBands,
+                bands = bandBuffer,
                 pulseProgress = pulsePhase,
                 phase = phase,
                 bass = bass,
                 volume = strength,
-                isPlaying = isPlaying,
                 accentColor = resolvedAccent,
                 ringPrimaryColor = if (colorMode == VisualizerColorMode.MANUAL) resolvedAccent else autoColors.vizCyan,
                 ringSecondaryColor = resolvedPulseSecondary,
                 colors = autoColors,
+                collarStroke = drawCache.collarStroke(3.2.dp.toPx()),
             )
         }
     }
@@ -291,8 +391,7 @@ fun VisualizerStylePreview(
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
-    val pathCache = remember { Path() }
-    val silkBrushCache = remember { SilkBrushCache() }
+    val drawCache = remember { VisualizerDrawCache() }
 
     Canvas(modifier = modifier.size(56.dp)) {
         val center = Offset(size.width / 2f, size.height / 2f)
@@ -308,10 +407,8 @@ fun VisualizerStylePreview(
                     bands = PREVIEW_SAMPLE_BANDS,
                     phase = 0.6f,
                     volume = 0.88f,
-                    isPlaying = true,
                     colors = autoColors,
-                    path = pathCache,
-                    brushCache = silkBrushCache,
+                    drawCache = drawCache,
                     layerCount = 8,
                     strokeWidthPx = 1.0.dp.toPx(),
                 )
@@ -328,9 +425,9 @@ fun VisualizerStylePreview(
                     treble = 0.90f,
                     phase = 0.55f,
                     volume = 1.0f,
-                    isPlaying = true,
                     colors = autoColors,
-                    path = pathCache,
+                    path = drawCache.path,
+                    layerRect = drawCache.layerRect,
                     ringThicknessPx = 3.2.dp.toPx(),
                 )
                 drawCircle(color = autoColors.cardSurfaceTop, radius = innerR, center = center)
@@ -343,9 +440,9 @@ fun VisualizerStylePreview(
                     maxOutset = previewOutset,
                     bands = PREVIEW_SAMPLE_BANDS,
                     volume = 0.9f,
-                    isPlaying = true,
                     accentColor = accentColor,
                     colors = autoColors,
+                    collarStroke = drawCache.collarStroke(3.dp.toPx()),
                     barCount = 24,
                 )
                 drawCircle(color = autoColors.cardSurfaceTop, radius = innerR, center = center)
@@ -363,8 +460,8 @@ fun VisualizerStylePreview(
                     accentColor = accentColor,
                     peakHighlightColor = autoColors.vizCyan,
                     volume = 0.9f,
-                    isPlaying = true,
                     liveActive = true,
+                    drawCache = drawCache,
                 )
                 drawRoundRect(
                     color = autoColors.cardSurfaceTop,
@@ -384,9 +481,9 @@ fun VisualizerStylePreview(
                     phase = 0.5f,
                     bass = 0.82f,
                     volume = 0.9f,
-                    isPlaying = true,
                     accentColor = accentColor,
                     colors = autoColors,
+                    collarStroke = drawCache.collarStroke(3.2.dp.toPx()),
                 )
                 drawCircle(color = autoColors.cardSurfaceTop, radius = innerR, center = center)
             }
@@ -485,35 +582,26 @@ private fun DrawScope.drawSilkWaves(
     bands: FloatArray,
     phase: Float,
     volume: Float,
-    isPlaying: Boolean,
     colors: AutomotiveColors,
-    path: Path,
-    brushCache: SilkBrushCache,
+    drawCache: VisualizerDrawCache,
     layerCount: Int = 12,
     strokeWidthPx: Float = 1.15.dp.toPx(),
 ) {
     val activeFactor = volume
     val rawMaxReach = maxOutset * (0.52f + 0.46f * activeFactor.coerceAtMost(1.15f))
-    // Guarantee outermost silk contour stays strictly within canvas bounds
     val safeMaxReach = ((maxOutset - strokeWidthPx).coerceAtLeast(2f)) / 1.38f
     val maxReach = minOf(rawMaxReach, safeMaxReach)
-    val sweepBrush = brushCache.sweepBrush(center, colors)
+    val sweepBrush = drawCache.sweepBrush(center, colors)
 
-    // Soft ambient radial glow starting flush behind the artwork edge with no moat/gap
+    // Soft ambient radial glow starting flush behind the artwork edge with cached brush
     if (activeFactor > 0.02f) {
         val ambientRadius = (baseRadius + maxReach * 1.18f).coerceAtMost(baseRadius + maxOutset)
         val edgeStop = (baseRadius / ambientRadius.coerceAtLeast(1f)).coerceIn(0.28f, 0.84f)
         drawCircle(
-            brush = Brush.radialGradient(
-                0f to colors.vizViolet.copy(alpha = 0.30f * activeFactor),
-                edgeStop to colors.vizBlue.copy(alpha = 0.24f * activeFactor),
-                (edgeStop + (1f - edgeStop) * 0.55f) to colors.vizMagenta.copy(alpha = 0.11f * activeFactor),
-                1f to colors.vizCyan.copy(alpha = 0f),
-                center = center,
-                radius = ambientRadius,
-            ),
+            brush = drawCache.silkRadialBrush(center, ambientRadius, edgeStop, colors),
             radius = ambientRadius,
             center = center,
+            alpha = activeFactor.coerceIn(0f, 1f),
         )
     }
 
@@ -523,11 +611,12 @@ private fun DrawScope.drawSilkWaves(
         radius = baseRadius,
         center = center,
         alpha = (0.48f + 0.44f * activeFactor).coerceIn(0f, 0.94f),
-        style = Stroke(width = 3.2.dp.toPx()),
+        style = drawCache.collarStroke(3.2.dp.toPx()),
     )
 
+    val path = drawCache.path
     val bandCount = bands.size.coerceAtLeast(1)
-    val stroke = Stroke(width = strokeWidthPx)
+    val stroke = drawCache.silkStroke(strokeWidthPx)
 
     for (layer in 0 until layerCount) {
         val layerFrac = (layer + 1).toFloat() / layerCount.toFloat()
@@ -573,9 +662,9 @@ private fun DrawScope.drawPrismRgb(
     treble: Float,
     phase: Float,
     volume: Float,
-    isPlaying: Boolean,
     colors: AutomotiveColors,
     path: Path,
+    layerRect: RectF,
     ringThicknessPx: Float = 8.dp.toPx(),
 ) {
     val activeFactor = volume
@@ -592,9 +681,6 @@ private fun DrawScope.drawPrismRgb(
     val blendMode = if (colors.isDark) BlendMode.Plus else BlendMode.SrcOver
     val channelAlpha = if (colors.isDark) 1f else 0.74f
 
-    // Solid filled organic shapes extending strictly outward from behind baseRadius.
-    // Under additive BlendMode.Plus, R+G+B overlap forms pure WHITE at the inner ring,
-    // pairwise overlaps form vivid YELLOW / CYAN / MAGENTA, and outer peaks are pure R / G / B.
     fun drawRgbChannel(
         color: Color,
         energy: Float,
@@ -626,20 +712,21 @@ private fun DrawScope.drawPrismRgb(
         path.close()
         drawPath(
             path = path,
-            color = color.copy(alpha = channelAlpha),
+            color = if (channelAlpha == 1f) color else color.copy(alpha = channelAlpha),
             blendMode = blendMode,
         )
     }
 
     if (colors.isDark) {
+        val bound = baseRadius + maxOutset + 2f
+        layerRect.set(
+            (center.x - bound).coerceAtLeast(0f),
+            (center.y - bound).coerceAtLeast(0f),
+            (center.x + bound).coerceAtMost(size.width),
+            (center.y + bound).coerceAtMost(size.height),
+        )
         drawIntoCanvas { canvas ->
-            val saved = canvas.nativeCanvas.saveLayer(
-                0f,
-                0f,
-                size.width,
-                size.height,
-                null,
-            )
+            val saved = canvas.nativeCanvas.saveLayer(layerRect, null)
             drawRgbChannel(PURE_PRISM_RED, bass, 0f, 2f, 3f, 1f)
             drawRgbChannel(PURE_PRISM_GREEN, mid, ONE_TWENTY_DEG, 2f, 3f, -1f)
             drawRgbChannel(PURE_PRISM_BLUE, treble, TWO_FORTY_DEG, 3f, 2f, 1f)
@@ -649,7 +736,6 @@ private fun DrawScope.drawPrismRgb(
         drawRgbChannel(PURE_PRISM_RED, bass, 0f, 2f, 3f, 1f)
         drawRgbChannel(PURE_PRISM_GREEN, mid, ONE_TWENTY_DEG, 2f, 3f, -1f)
         drawRgbChannel(PURE_PRISM_BLUE, treble, TWO_FORTY_DEG, 3f, 2f, 1f)
-        // Subtle crisp white inner ring on light mode hugging the artwork directly
         drawCircle(
             color = Color.White.copy(alpha = 0.92f),
             radius = baseRadius + effectiveCore * 0.42f,
@@ -665,9 +751,9 @@ private fun DrawScope.drawRadialBars(
     maxOutset: Float,
     bands: FloatArray,
     volume: Float,
-    isPlaying: Boolean,
     accentColor: Color,
     colors: AutomotiveColors,
+    collarStroke: Stroke,
     barCount: Int = DEFAULT_RADIAL_BARS,
 ) {
     val activeFactor = volume
@@ -683,7 +769,7 @@ private fun DrawScope.drawRadialBars(
         color = accentColor.copy(alpha = (0.36f + 0.42f * activeFactor).coerceIn(0f, 0.88f)),
         radius = baseRadius,
         center = center,
-        style = Stroke(width = 3.dp.toPx()),
+        style = collarStroke,
     )
 
     for (i in 0 until barCount) {
@@ -730,8 +816,8 @@ private fun DrawScope.drawAmbientGlowHalo(
     accentColor: Color,
     peakHighlightColor: Color,
     volume: Float,
-    isPlaying: Boolean,
     liveActive: Boolean,
+    drawCache: VisualizerDrawCache,
 ) {
     val volStrength = volume
     if (volStrength <= 0.01f) return
@@ -761,35 +847,35 @@ private fun DrawScope.drawAmbientGlowHalo(
         val plumeDynamicReach = maxGlowLength * (0.82f * volume)
         val cornerInset = cornerPx * 0.55f
         val usable = (artSizePx - cornerInset * 2f).coerceAtLeast(1f)
+        // Single cached unit-radius radial shader transformed per plume (zero per-frame allocations)
+        val basePlumeBrush = drawCache.unitPlumeBrush(accentColor)
+        val topPlumeBrush = drawCache.unitPlumeBrush(lerp(accentColor, peakHighlightColor, 0.14f))
 
-        fun drawGlowPlume(anchor: Offset, bandValue: Float, brighten: Float) {
+        fun drawGlowPlume(anchorX: Float, anchorY: Float, bandValue: Float, brush: Brush) {
             val amplitude = bandValue.coerceIn(0f, 1f)
             val radius = (plumeBaseReach + plumeDynamicReach * amplitude).coerceAtMost(maxOutset)
             val alpha = ((0.08f + amplitude * 0.42f) * volume).coerceIn(0f, 0.56f)
             if (alpha <= 0.01f || radius <= 2f) return
-            val plumeColor = lerp(accentColor, peakHighlightColor, brighten * amplitude * 0.22f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        plumeColor.copy(alpha = alpha),
-                        plumeColor.copy(alpha = alpha * 0.34f),
-                        plumeColor.copy(alpha = 0f),
-                    ),
-                    center = anchor,
-                    radius = radius,
-                ),
-                radius = radius,
-                center = anchor,
-            )
+            withTransform({
+                translate(left = anchorX, top = anchorY)
+                scale(scaleX = radius, scaleY = radius, pivot = Offset.Zero)
+            }) {
+                drawCircle(
+                    brush = brush,
+                    radius = 1f,
+                    center = Offset.Zero,
+                    alpha = alpha,
+                )
+            }
         }
 
         val perEdge = 4
         for (i in 0 until perEdge) {
             val t = (i + 0.5f) / perEdge.toFloat()
-            drawGlowPlume(Offset(left + cornerInset + usable * t, top + artSizePx), bands[i % bandCount], 0.25f)
-            drawGlowPlume(Offset(left, top + cornerInset + usable * (1f - t)), bands[(i + 1) % bandCount], 0.35f)
-            drawGlowPlume(Offset(left + cornerInset + usable * t, top), bands[(bandCount - 1 - i).coerceAtLeast(0)], 0.65f)
-            drawGlowPlume(Offset(left + artSizePx, top + cornerInset + usable * (1f - t)), bands[(bandCount - 2 - i).coerceAtLeast(0)], 0.50f)
+            drawGlowPlume(left + cornerInset + usable * t, top + artSizePx, bands[i % bandCount], basePlumeBrush)
+            drawGlowPlume(left, top + cornerInset + usable * (1f - t), bands[(i + 1) % bandCount], basePlumeBrush)
+            drawGlowPlume(left + cornerInset + usable * t, top, bands[(bandCount - 1 - i).coerceAtLeast(0)], topPlumeBrush)
+            drawGlowPlume(left + artSizePx, top + cornerInset + usable * (1f - t), bands[(bandCount - 2 - i).coerceAtLeast(0)], topPlumeBrush)
         }
     }
 }
@@ -803,9 +889,9 @@ private fun DrawScope.drawPulseRings(
     phase: Float,
     bass: Float,
     volume: Float,
-    isPlaying: Boolean,
     accentColor: Color,
     colors: AutomotiveColors,
+    collarStroke: Stroke,
     ringPrimaryColor: Color = colors.vizCyan,
     ringSecondaryColor: Color = colors.vizMagenta,
 ) {
@@ -819,7 +905,7 @@ private fun DrawScope.drawPulseRings(
         color = ringPrimaryColor.copy(alpha = (0.34f + 0.40f * activeFactor).coerceIn(0f, 0.86f)),
         radius = baseRadius,
         center = center,
-        style = Stroke(width = 3.2.dp.toPx()),
+        style = collarStroke,
     )
 
     // 3 expanding sonar pulse rings driven by bass + playback progress
@@ -854,7 +940,7 @@ private fun DrawScope.drawPulseRings(
             useCenter = false,
             topLeft = arcTopLeft,
             size = arcSize,
-            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
+            style = collarStroke,
         )
     }
 }

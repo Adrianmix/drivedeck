@@ -4,6 +4,17 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.6] (versionCode 18) — 2026-12-20
+
+Reorganizes App Settings for faster scanning on wide car head-unit displays, cleans up unused code, and applies deep rendering and memory optimizations for smooth 60 fps performance on 2 GB RAM devices.
+
+### Changed
+- **Reorganized App Settings:** Moved **Auto Day/Night by Sun** into the **Brightness Mode** card, arranged the 8 **Player Controls** switches into a compact 2-column grid on wide screens, and split **System** into **Default Apps** and **Home & Device** cards.
+- **Code Cleanup:** Removed dead `ActiveThemeSpotlightCard` and `ScreenFramePreview` composables along with unused imports.
+
+### Fixed
+- **60 fps & 2 GB RAM Performance Optimizations:** Isolated live audio spectrum reads to the `Canvas` Draw phase so the media card and Settings no longer recompose 20–60×/sec; cached visualizer `Path`, `RectF`, `Stroke`, and `Brush` objects (replacing 16 per-frame `RadialGradient` allocations); paused visualizer and ambient glow animations behind full-screen overlays; skipped redundant silent FFT emissions; lowered `Visualizer` FFT capture size/rate automatically on low-RAM hardware; and reduced cached app icon bitmaps from `128×128` to `96×96` (~44% less icon memory).
+
 ## [3.5] (versionCode 17) — 2026-12-20
 
 Adds options to automatically show the **Night Clock** first when DriveDeck starts and to switch the home screen clock's date to **Shamsi (Solar Hijri)**.

@@ -84,6 +84,8 @@ import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.TabularFigures
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 internal enum class SettingsCategory(
     val titleRes: Int,
@@ -399,14 +401,19 @@ fun AppSettingsOverlay(
                             )
 
                             SettingsCategory.MEDIA -> {
-                                val audioSpectrum by audioSpectrumFlow.collectAsStateWithLifecycle()
+                                val captureStatusFlow = remember(audioSpectrumFlow) {
+                                    audioSpectrumFlow.map { it.captureStatus }.distinctUntilChanged()
+                                }
+                                val captureStatus by captureStatusFlow.collectAsStateWithLifecycle(
+                                    initialValue = audioSpectrumFlow.value.captureStatus,
+                                )
                                 MediaSettingsSection(
                                     visualizerStyle = visualizerStyle,
                                     visualizerIntensity = visualizerIntensity,
                                     visualizerScale = visualizerScale,
                                     visualizerColorMode = visualizerColorMode,
                                     visualizerManualColorArgb = visualizerManualColorArgb,
-                                    visualizerCaptureStatus = audioSpectrum.captureStatus,
+                                    visualizerCaptureStatus = captureStatus,
                                     btAutoPlay = btAutoPlay,
                                     autoPlayOnStart = autoPlayOnStart,
                                     hasNotificationAccess = hasNotificationAccess,
@@ -454,10 +461,15 @@ fun AppSettingsOverlay(
 
                             SettingsCategory.DIAGNOSTICS -> {
                                 val diagnostics by mediaDiagnosticsFlow.collectAsStateWithLifecycle()
-                                val audioSpectrum by audioSpectrumFlow.collectAsStateWithLifecycle()
+                                val captureStatusFlow = remember(audioSpectrumFlow) {
+                                    audioSpectrumFlow.map { it.captureStatus }.distinctUntilChanged()
+                                }
+                                val captureStatus by captureStatusFlow.collectAsStateWithLifecycle(
+                                    initialValue = audioSpectrumFlow.value.captureStatus,
+                                )
                                 DiagnosticsSettingsSection(
                                     diagnostics = diagnostics,
-                                    visualizerCaptureStatus = audioSpectrum.captureStatus,
+                                    visualizerCaptureStatus = captureStatus,
                                     onRunDiagnostics = onRunMediaDiagnostics,
                                     onRequestPowerampAccess = onRequestPowerampAccess,
                                     onCopyReport = onCopyDiagnosticsReport,

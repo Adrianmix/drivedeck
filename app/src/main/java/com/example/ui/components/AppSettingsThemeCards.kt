@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -755,133 +754,6 @@ private fun HeroCockpitPreviewCard(
 }
 
 @Composable
-internal fun ActiveThemeSpotlightCard(
-    dashboardTheme: DashboardTheme,
-    previewDark: Boolean,
-    onBrowseThemes: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val autoColors = DriveDeckTheme.colors
-    val previewColors = remember(dashboardTheme, previewDark) {
-        resolveAutomotiveColors(dashboardTheme, previewDark)
-    }
-    val shape = RoundedCornerShape(autoColors.cardSmallCornerRadius.coerceIn(12.dp, 20.dp))
-    val interaction = remember { MutableInteractionSource() }
-
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (autoColors.isDark) 0.34f else 0.45f),
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (autoColors.isDark) 0.30f else 0.45f),
-                    ),
-                ),
-            )
-            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f), shape)
-            .clickable(
-                interactionSource = interaction,
-                indication = ripple(bounded = true),
-                onClick = onBrowseThemes,
-            )
-            .padding(14.dp)
-            .testTag("display_active_theme_card"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = stringResource(R.string.app_settings_cockpit_theme),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = stringResource(R.string.app_settings_active_theme_badge),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 10.sp,
-                ),
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(82.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .border(1.dp, previewColors.gaugeGlow.copy(alpha = 0.35f), RoundedCornerShape(11.dp)),
-        ) {
-            CockpitMiniCanvas(
-                theme = dashboardTheme,
-                previewDark = previewDark,
-                detailed = true,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = dashboardThemeLabel(dashboardTheme),
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = DisplayFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                )
-                Text(
-                    text = dashboardThemeSubtitle(dashboardTheme),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, autoColors.cardBorder, RoundedCornerShape(50))
-                    .padding(start = 11.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.app_settings_browse_themes),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                )
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
 internal fun CockpitThemePreviewCard(
     theme: DashboardTheme,
     title: String,
@@ -1447,42 +1319,6 @@ internal fun ThemeSwatchCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-    }
-}
-
-@Composable
-internal fun ScreenFramePreview(fullscreenEnabled: Boolean, modifier: Modifier = Modifier) {
-    val autoColors = DriveDeckTheme.colors
-    val primary = MaterialTheme.colorScheme.primary
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Canvas(
-        modifier = modifier
-            .width(44.dp)
-            .height(30.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.5.dp, if (fullscreenEnabled) primary else autoColors.railDivider, RoundedCornerShape(6.dp)),
-    ) {
-        val w = size.width
-        val h = size.height
-        if (!fullscreenEnabled) {
-            // Visible top status bar + bottom nav bar
-            drawRect(color = muted.copy(alpha = 0.28f), size = Size(w, h * 0.20f))
-            drawRect(color = muted.copy(alpha = 0.28f), topLeft = Offset(0f, h * 0.80f), size = Size(w, h * 0.20f))
-            drawRoundRect(
-                color = muted.copy(alpha = 0.45f),
-                topLeft = Offset(w * 0.14f, h * 0.30f),
-                size = Size(w * 0.72f, h * 0.40f),
-                cornerRadius = CornerRadius(4f, 4f),
-            )
-        } else {
-            drawRoundRect(
-                color = primary.copy(alpha = 0.25f),
-                topLeft = Offset(w * 0.08f, h * 0.12f),
-                size = Size(w * 0.84f, h * 0.76f),
-                cornerRadius = CornerRadius(5f, 5f),
-            )
         }
     }
 }

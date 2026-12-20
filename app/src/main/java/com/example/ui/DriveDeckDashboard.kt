@@ -307,10 +307,16 @@ fun DriveDeckDashboard(
 
             val volumeAnchorStart = volumeIndex < railCount / 2
 
+            val isHomeVisible = !state.isNightClockOpen &&
+                !state.isAppSettingsOpen &&
+                !state.isAppDrawerOpen &&
+                !state.isJournalOpen
+
             val mediaCardContent: @Composable (Modifier) -> Unit = { cardMod ->
                 ReactiveMediaCard(
                     media = state.media,
                     audioSpectrumFlow = audioSpectrumFlow,
+                    isHomeVisible = isHomeVisible,
                     visualizerStyle = state.settings.visualizerStyle,
                     visualizerIntensity = state.settings.visualizerIntensity,
                     visualizerScale = state.settings.visualizerScale,
@@ -1273,6 +1279,7 @@ fun DriveDeckDashboard(
 private fun ReactiveMediaCard(
     media: MediaPlaybackState,
     audioSpectrumFlow: StateFlow<AudioSpectrumState>,
+    isHomeVisible: Boolean,
     visualizerStyle: VisualizerStyle,
     visualizerIntensity: Float,
     visualizerScale: Float,
@@ -1303,10 +1310,10 @@ private fun ReactiveMediaCard(
     showEqButton: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val audioSpectrum by audioSpectrumFlow.collectAsStateWithLifecycle()
     MediaCard(
         media = media,
-        audioSpectrum = audioSpectrum,
+        audioSpectrumFlow = audioSpectrumFlow,
+        isHomeVisible = isHomeVisible,
         visualizerStyle = visualizerStyle,
         visualizerIntensity = visualizerIntensity,
         visualizerScale = visualizerScale,

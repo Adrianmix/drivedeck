@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -158,24 +159,6 @@ internal fun DisplaySettingsSection(
                     modifier = Modifier.weight(1f),
                 )
             }
-        }
-
-        SettingsGroupCard(title = stringResource(R.string.app_settings_section_layout)) {
-            SettingsRowItem(
-                icon = Icons.Rounded.Fullscreen,
-                title = stringResource(R.string.app_settings_fullscreen),
-                subtitle = stringResource(R.string.app_settings_fullscreen_body),
-            ) {
-                Switch(
-                    checked = fullscreenEnabled,
-                    onCheckedChange = onToggleFullscreen,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    ),
-                    modifier = Modifier.testTag("settings_fullscreen_switch"),
-                )
-            }
 
             SettingsHairlineDivider()
 
@@ -201,6 +184,24 @@ internal fun DisplaySettingsSection(
                         checkedTrackColor = MaterialTheme.colorScheme.primary,
                     ),
                     modifier = Modifier.testTag("settings_auto_sunset_switch"),
+                )
+            }
+        }
+
+        SettingsGroupCard(title = stringResource(R.string.app_settings_section_layout)) {
+            SettingsRowItem(
+                icon = Icons.Rounded.Fullscreen,
+                title = stringResource(R.string.app_settings_fullscreen),
+                subtitle = stringResource(R.string.app_settings_fullscreen_body),
+            ) {
+                Switch(
+                    checked = fullscreenEnabled,
+                    onCheckedChange = onToggleFullscreen,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.testTag("settings_fullscreen_switch"),
                 )
             }
 
@@ -1021,69 +1022,70 @@ internal fun MediaSettingsSection(
             title = stringResource(R.string.app_settings_section_player_controls),
             description = stringResource(R.string.app_settings_section_player_controls_body),
         ) {
-            PlayerControlToggleRow(
-                icon = Icons.Rounded.LinearScale,
-                title = stringResource(R.string.app_settings_ctrl_seekbar),
-                checked = showMediaSeekBar,
-                onCheckedChange = onToggleShowMediaSeekBar,
-                testTag = "settings_ctrl_seekbar_switch",
+            val controlItems = listOf(
+                Triple(Icons.Rounded.LinearScale, R.string.app_settings_ctrl_seekbar, showMediaSeekBar to onToggleShowMediaSeekBar) to "settings_ctrl_seekbar_switch",
+                Triple(Icons.Rounded.Shuffle, R.string.app_settings_ctrl_shuffle, showMediaShuffle to onToggleShowMediaShuffle) to "settings_ctrl_shuffle_switch",
+                Triple(Icons.Rounded.SkipPrevious, R.string.app_settings_ctrl_previous, showMediaPrevious to onToggleShowMediaPrevious) to "settings_ctrl_previous_switch",
+                Triple(Icons.Rounded.Replay10, R.string.app_settings_ctrl_rewind10, showMediaRewind10 to onToggleShowMediaRewind10) to "settings_ctrl_rewind10_switch",
+                Triple(Icons.Rounded.Forward10, R.string.app_settings_ctrl_forward10, showMediaForward10 to onToggleShowMediaForward10) to "settings_ctrl_forward10_switch",
+                Triple(Icons.Rounded.SkipNext, R.string.app_settings_ctrl_next, showMediaNext to onToggleShowMediaNext) to "settings_ctrl_next_switch",
+                Triple(Icons.Rounded.Repeat, R.string.app_settings_ctrl_repeat, showMediaRepeat to onToggleShowMediaRepeat) to "settings_ctrl_repeat_switch",
+                Triple(Icons.Rounded.Equalizer, R.string.app_settings_ctrl_eq, showMediaEqButton to onToggleShowMediaEqButton) to "settings_ctrl_eq_switch",
             )
-            SettingsHairlineDivider()
-            PlayerControlToggleRow(
-                icon = Icons.Rounded.Shuffle,
-                title = stringResource(R.string.app_settings_ctrl_shuffle),
-                checked = showMediaShuffle,
-                onCheckedChange = onToggleShowMediaShuffle,
-                testTag = "settings_ctrl_shuffle_switch",
-            )
-            SettingsHairlineDivider()
-            PlayerControlToggleRow(
-                icon = Icons.Rounded.SkipPrevious,
-                title = stringResource(R.string.app_settings_ctrl_previous),
-                checked = showMediaPrevious,
-                onCheckedChange = onToggleShowMediaPrevious,
-                testTag = "settings_ctrl_previous_switch",
-            )
-            SettingsHairlineDivider()
-            PlayerControlToggleRow(
-                icon = Icons.Rounded.Replay10,
-                title = stringResource(R.string.app_settings_ctrl_rewind10),
-                checked = showMediaRewind10,
-                onCheckedChange = onToggleShowMediaRewind10,
-                testTag = "settings_ctrl_rewind10_switch",
-            )
-            SettingsHairlineDivider()
-            PlayerControlToggleRow(
-                icon = Icons.Rounded.Forward10,
-                title = stringResource(R.string.app_settings_ctrl_forward10),
-                checked = showMediaForward10,
-                onCheckedChange = onToggleShowMediaForward10,
-                testTag = "settings_ctrl_forward10_switch",
-            )
-            SettingsHairlineDivider()
-            PlayerControlToggleRow(
-                icon = Icons.Rounded.SkipNext,
-                title = stringResource(R.string.app_settings_ctrl_next),
-                checked = showMediaNext,
-                onCheckedChange = onToggleShowMediaNext,
-                testTag = "settings_ctrl_next_switch",
-            )
-            SettingsHairlineDivider()
-            PlayerControlToggleRow(
-                icon = Icons.Rounded.Repeat,
-                title = stringResource(R.string.app_settings_ctrl_repeat),
-                checked = showMediaRepeat,
-                onCheckedChange = onToggleShowMediaRepeat,
-                testTag = "settings_ctrl_repeat_switch",
-            )
-            SettingsHairlineDivider()
-            PlayerControlToggleRow(
-                icon = Icons.Rounded.Equalizer,
-                title = stringResource(R.string.app_settings_ctrl_eq),
-                checked = showMediaEqButton,
-                onCheckedChange = onToggleShowMediaEqButton,
-                testTag = "settings_ctrl_eq_switch",
-            )
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                if (maxWidth >= 600.dp) {
+                    val pairs = controlItems.chunked(2)
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        pairs.forEachIndexed { rowIdx, pair ->
+                            if (rowIdx > 0) SettingsHairlineDivider()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min),
+                            ) {
+                                pair.forEachIndexed { colIdx, (triple, tag) ->
+                                    val (icon, labelRes, stateAndCallback) = triple
+                                    if (colIdx > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(vertical = 12.dp)
+                                                .fillMaxHeight()
+                                                .width(1.dp)
+                                                .background(autoColors.cardBorder),
+                                        )
+                                    }
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        PlayerControlToggleRow(
+                                            icon = icon,
+                                            title = stringResource(labelRes),
+                                            checked = stateAndCallback.first,
+                                            onCheckedChange = stateAndCallback.second,
+                                            testTag = tag,
+                                        )
+                                    }
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        controlItems.forEachIndexed { idx, (triple, tag) ->
+                            val (icon, labelRes, stateAndCallback) = triple
+                            if (idx > 0) SettingsHairlineDivider()
+                            PlayerControlToggleRow(
+                                icon = icon,
+                                title = stringResource(labelRes),
+                                checked = stateAndCallback.first,
+                                onCheckedChange = stateAndCallback.second,
+                                testTag = tag,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1128,95 +1130,97 @@ internal fun SystemSettingsSection(
     onOpenDefaultLauncherSettings: () -> Unit,
     onOpenSystemSettings: () -> Unit,
 ) {
-    SettingsGroupCard {
-        SettingsRowItem(
-            icon = Icons.Rounded.Navigation,
-            leadingAppIcon = selectedNavigationApp,
-            title = stringResource(R.string.app_settings_navigation),
-            subtitle = selectedNavigationApp?.label
-                ?: stringResource(R.string.app_settings_navigation_none),
-            onClick = onChangeNavigationApp,
-            testTag = "settings_change_nav_app_button",
-        ) {
-            ActionPillLabel(label = stringResource(R.string.app_settings_action_change))
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsGroupCard(title = stringResource(R.string.app_settings_section_default_apps)) {
+            SettingsRowItem(
+                icon = Icons.Rounded.Navigation,
+                leadingAppIcon = selectedNavigationApp,
+                title = stringResource(R.string.app_settings_navigation),
+                subtitle = selectedNavigationApp?.label
+                    ?: stringResource(R.string.app_settings_navigation_none),
+                onClick = onChangeNavigationApp,
+                testTag = "settings_change_nav_app_button",
+            ) {
+                ActionPillLabel(label = stringResource(R.string.app_settings_action_change))
+            }
+
+            SettingsHairlineDivider()
+
+            SettingsRowItem(
+                icon = Icons.Rounded.LibraryMusic,
+                leadingAppIcon = selectedDefaultMusicApp,
+                title = stringResource(R.string.app_settings_music_app),
+                subtitle = selectedDefaultMusicApp?.label
+                    ?: stringResource(R.string.app_settings_music_app_none),
+                onClick = onChangeDefaultMusicApp,
+                testTag = "settings_change_music_app_button",
+            ) {
+                ActionPillLabel(label = stringResource(R.string.app_settings_action_change))
+            }
+
+            SettingsHairlineDivider()
+
+            SettingsRowItem(
+                icon = Icons.Rounded.Equalizer,
+                leadingAppIcon = selectedEqApp,
+                title = stringResource(R.string.app_settings_eq_app),
+                subtitle = selectedEqApp?.label
+                    ?: stringResource(R.string.app_settings_eq_app_none),
+                onClick = onChangeEqApp,
+                testTag = "settings_change_eq_app_button",
+            ) {
+                ActionPillLabel(label = stringResource(R.string.app_settings_action_change))
+            }
+
+            SettingsHairlineDivider()
+
+            SettingsRowItem(
+                icon = Icons.Rounded.BluetoothAudio,
+                leadingAppIcon = selectedBluetoothPlayerApp,
+                title = stringResource(R.string.app_settings_bt_player_app),
+                subtitle = selectedBluetoothPlayerApp?.label
+                    ?: stringResource(R.string.app_settings_bt_player_app_none),
+                onClick = onChangeBluetoothPlayerApp,
+                testTag = "settings_change_bt_player_app_button",
+            ) {
+                ActionPillLabel(label = stringResource(R.string.app_settings_action_change))
+            }
         }
 
-        SettingsHairlineDivider()
+        SettingsGroupCard(title = stringResource(R.string.app_settings_section_home_device)) {
+            SettingsRowItem(
+                icon = Icons.Rounded.Apps,
+                title = stringResource(R.string.app_settings_quick_apps),
+                subtitle = stringResource(R.string.app_settings_quick_apps_count, quickAppsCount),
+                onClick = onManageQuickApps,
+                testTag = "settings_manage_quick_apps_button",
+            ) {
+                ActionPillLabel(label = stringResource(R.string.app_settings_action_manage))
+            }
 
-        SettingsRowItem(
-            icon = Icons.Rounded.LibraryMusic,
-            leadingAppIcon = selectedDefaultMusicApp,
-            title = stringResource(R.string.app_settings_music_app),
-            subtitle = selectedDefaultMusicApp?.label
-                ?: stringResource(R.string.app_settings_music_app_none),
-            onClick = onChangeDefaultMusicApp,
-            testTag = "settings_change_music_app_button",
-        ) {
-            ActionPillLabel(label = stringResource(R.string.app_settings_action_change))
-        }
+            SettingsHairlineDivider()
 
-        SettingsHairlineDivider()
+            SettingsRowItem(
+                icon = Icons.Rounded.Home,
+                title = stringResource(R.string.app_settings_default_launcher),
+                subtitle = stringResource(R.string.app_settings_default_launcher_body),
+                onClick = onOpenDefaultLauncherSettings,
+                testTag = "settings_default_launcher_button",
+            ) {
+                ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
+            }
 
-        SettingsRowItem(
-            icon = Icons.Rounded.Equalizer,
-            leadingAppIcon = selectedEqApp,
-            title = stringResource(R.string.app_settings_eq_app),
-            subtitle = selectedEqApp?.label
-                ?: stringResource(R.string.app_settings_eq_app_none),
-            onClick = onChangeEqApp,
-            testTag = "settings_change_eq_app_button",
-        ) {
-            ActionPillLabel(label = stringResource(R.string.app_settings_action_change))
-        }
+            SettingsHairlineDivider()
 
-        SettingsHairlineDivider()
-
-        SettingsRowItem(
-            icon = Icons.Rounded.BluetoothAudio,
-            leadingAppIcon = selectedBluetoothPlayerApp,
-            title = stringResource(R.string.app_settings_bt_player_app),
-            subtitle = selectedBluetoothPlayerApp?.label
-                ?: stringResource(R.string.app_settings_bt_player_app_none),
-            onClick = onChangeBluetoothPlayerApp,
-            testTag = "settings_change_bt_player_app_button",
-        ) {
-            ActionPillLabel(label = stringResource(R.string.app_settings_action_change))
-        }
-
-        SettingsHairlineDivider()
-
-        SettingsRowItem(
-            icon = Icons.Rounded.Apps,
-            title = stringResource(R.string.app_settings_quick_apps),
-            subtitle = stringResource(R.string.app_settings_quick_apps_count, quickAppsCount),
-            onClick = onManageQuickApps,
-            testTag = "settings_manage_quick_apps_button",
-        ) {
-            ActionPillLabel(label = stringResource(R.string.app_settings_action_manage))
-        }
-
-        SettingsHairlineDivider()
-
-        SettingsRowItem(
-            icon = Icons.Rounded.Home,
-            title = stringResource(R.string.app_settings_default_launcher),
-            subtitle = stringResource(R.string.app_settings_default_launcher_body),
-            onClick = onOpenDefaultLauncherSettings,
-            testTag = "settings_default_launcher_button",
-        ) {
-            ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
-        }
-
-        SettingsHairlineDivider()
-
-        SettingsRowItem(
-            icon = Icons.Rounded.SettingsApplications,
-            title = stringResource(R.string.settings_menu_system),
-            subtitle = stringResource(R.string.settings_menu_system_sub),
-            onClick = onOpenSystemSettings,
-            testTag = "settings_open_system_settings_button",
-        ) {
-            ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
+            SettingsRowItem(
+                icon = Icons.Rounded.SettingsApplications,
+                title = stringResource(R.string.settings_menu_system),
+                subtitle = stringResource(R.string.settings_menu_system_sub),
+                onClick = onOpenSystemSettings,
+                testTag = "settings_open_system_settings_button",
+            ) {
+                ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
+            }
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.example.media
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioManager
@@ -54,7 +55,20 @@ class AudioVisualizerMonitor(context: Context) {
     private var lastFailureRealtimeMs = 0L
     private var lastPermissionGranted = hasAudioPermission()
     private val smoothedBands = FloatArray(DEFAULT_BAND_COUNT)
+    private val lastEmittedBands = FloatArray(DEFAULT_BAND_COUNT)
     private val rawBandBuffer = FloatArray(DEFAULT_BAND_COUNT)
+    private val isLowRamDevice: Boolean = runCatching {
+        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        if (am == null) {
+            false
+        } else if (am.isLowRamDevice) {
+            true
+        } else {
+            val info = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            info.totalMem in 1L..LOW_RAM_THRESHOLD_BYTES
+        }
+    }.getOrDefault(false)
     @Volatile
     private var lastWaveformEnergy = 0f
 
@@ -105,9 +119,23 @@ class AudioVisualizerMonitor(context: Context) {
             val mid = averageRange(smoothedBands, 4, 8)
             val treble = averageRange(smoothedBands, 8, DEFAULT_BAND_COUNT)
             val overall = (bass * 0.48f + mid * 0.34f + treble * 0.18f).coerceIn(0f, 1f)
-            val listCopy = smoothedBands.toList()
 
-            val liveNow = hasEnergy || (_state.value.isLiveActive && overall > 0.02f)
+            val prevState = _state.value
+            val liveNow = hasEnergy || (prevState.isLiveActive && overall > 0.02f)
+            val statusNow = if (liveNow) VisualizerCaptureStatus.ACTIVE else VisualizerCaptureStatus.IDLE
+            var deltaExceeded = liveNow != prevState.isLiveActive || statusNow != prevState.captureStatus
+            if (!deltaExceeded) {
+                for (i in smoothedBands.indices) {
+                    if (abs(smoothedBands[i] - lastEmittedBands[i]) >= MIN_BAND_EMIT_DELTA) {
+                        deltaExceeded = true
+                        break
+                    }
+                }
+            }
+            if (!deltaExceeded) return
+
+            smoothedBands.copyInto(lastEmittedBands)
+            val listCopy = smoothedBands.toList()
             _state.update {
                 it.copy(
                     bands = listCopy,
@@ -117,7 +145,7 @@ class AudioVisualizerMonitor(context: Context) {
                     overallEnergy = overall,
                     isLiveActive = liveNow,
                     hasPermission = true,
-                    captureStatus = if (liveNow) VisualizerCaptureStatus.ACTIVE else VisualizerCaptureStatus.IDLE,
+                    captureStatus = statusNow,
                 )
             }
         }
@@ -230,11 +258,12 @@ class AudioVisualizerMonitor(context: Context) {
         if (sizeRange.size < 2) return null
         val minSize = sizeRange[0].coerceAtLeast(128)
         val maxSize = sizeRange[1].coerceAtLeast(minSize)
-        val candidates = listOf(512, 256, 128, minSize)
+        val candidates = (if (isLowRamDevice) listOf(256, 128, minSize) else listOf(512, 256, 128, minSize))
             .map { it.coerceIn(minSize, maxSize) }
             .distinct()
         val maxRate = runCatching { Visualizer.getMaxCaptureRate() }.getOrDefault(20_000)
-        val captureRate = (maxRate * 3 / 4).coerceIn(2_000, 20_000)
+        val capRate = if (isLowRamDevice) 15_000 else 20_000
+        val captureRate = (maxRate * 3 / 4).coerceIn(2_000, capRate)
 
         for (captureSizeCandidate in candidates) {
             var instance: Visualizer? = null
@@ -281,6 +310,7 @@ class AudioVisualizerMonitor(context: Context) {
         },
     ) {
         smoothedBands.fill(0f)
+        lastEmittedBands.fill(0f)
         lastWaveformEnergy = 0f
         val current = _state.value
         if (!current.isLiveActive &&
@@ -312,6 +342,8 @@ class AudioVisualizerMonitor(context: Context) {
         private const val DECAY_FACTOR = 0.24f
         private const val MAX_TRANSIENT_RETRIES = 3
         private const val RETRY_COOLDOWN_MS = 12_000L
+        private const val LOW_RAM_THRESHOLD_BYTES = 2_700L * 1024L * 1024L
+        private const val MIN_BAND_EMIT_DELTA = 0.004f
 
         /**
          * Computes normalized amplitude energy (0f..1f) from Android's unsigned 8-bit PCM

@@ -229,7 +229,7 @@ class InstalledAppsRepository(
         }
 
     companion object {
-        private const val ICON_SIZE_PX = 128
+        private const val ICON_SIZE_PX = 96
 
         private val MEDIA_KEYWORDS = listOf(
             "music", "audio", "radio", "podcast", "spotify", "deezer", "tidal",

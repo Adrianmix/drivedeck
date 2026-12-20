@@ -42,11 +42,11 @@ DriveDeck is a lightweight, single-activity native Android multimedia Home launc
   - Interactive clock + date (tap to toggle **12h / 24h**), location-based **weather** with condition icon, temperature, status, city name, and animated **refresh icon** (Iran-friendly keyless fallback chain: **`wttr.in` → `Open-Meteo` → `MET Norway`** and **`Android Geocoder` → `OpenStreetMap Nominatim` → `Komoot Photon` → `BigDataCloud`**, plus offline NOAA sunrise/sunset calculation), tappable **Wi-Fi / Network** icon (always shown, even when disconnected; opens internet panel / Wi-Fi settings), and tappable **Bluetooth** icon + connected device name (always shown, muted when disconnected).
 - **Top-Tab App Settings Console (Dark Mode Default):**
   - Full-width floating dashboard organized into 6 top tabs for comfortable visibility on wide, short car screens:
-    - **Display:** Brightness mode (`Auto` / `Light` / `Dark` with icons), **Auto Day/Night by Sun** (with sunrise/sunset times), fullscreen toggle, **Home Clock Shamsi Date** toggle, and sidebar button order/visibility.
+    - **Display:** Brightness mode (`Auto` / `Light` / `Dark` with icons) with **Auto Day/Night by Sun** (sunrise/sunset times), fullscreen toggle, **Home Clock Shamsi Date** toggle, and sidebar button order/visibility.
     - **Themes:** Live hero cockpit preview, 5-theme gallery with miniature layout previews, independent **Rail Position & Alignment** controls, and **Night Clock** launcher with 5 obsidian style previews, **Open on Car Start**, and **Shamsi Date** toggles.
     - **Driving:** Matched-height speed unit and speed limit alert cards (with caution hint and quick presets inside Speed Limit Alert), 3-zone visual alert bar, **Auto-Show Live Navigation**, **System & Phone Notifications**, and **Drive Journal** shortcut.
-    - **Media:** 5-across visualizer style gallery with live capture status badge, **Visualizer Intensity** and **Visualizer Size** sliders, **Glow & Ring Colors** (`Auto` / `Manual` swatches), **Player Controls** visibility switches (Seek Bar, Shuffle, Previous, `-10s`, `+10s`, Next, Repeat, EQ), media/navigation sync banner, **Auto-Play on Car Start**, and **Auto-Play on Bluetooth** toggles.
-    - **System:** Navigation app, **Default Music Player**, **Equalizer (EQ) App**, **Bluetooth Player App**, Quick Apps manager, Default Home App shortcut, and **System Settings**.
+    - **Media:** 5-across visualizer style gallery with live capture status badge, **Visualizer Intensity** and **Visualizer Size** sliders, **Glow & Ring Colors** (`Auto` / `Manual` swatches), 2-column **Player Controls** visibility switches (Seek Bar, Shuffle, Previous, `-10s`, `+10s`, Next, Repeat, EQ), media/navigation sync banner, **Auto-Play on Car Start**, and **Auto-Play on Bluetooth** toggles.
+    - **System:** Grouped into **Default Apps** (Navigation app, **Default Music Player**, **Equalizer (EQ) App**, **Bluetooth Player App**) and **Home & Device** (Quick Apps manager, Default Home App shortcut, and **System Settings**).
     - **Diagnostics:** Active media session & queue counts, **Poweramp API** access & playlist/queue probe, discovered `MediaBrowserService` entries & root folders, visualizer capture status, **Run Check**, and **Copy Report**.
     - **About:** Brief app overview, full version/build badge, system diagnostics pills, one-tap **Email** launcher (with clipboard fallback), copyable support email (`m.pouhassani@gmail.com` — edit `support_email` in `app/src/main/res/values/strings.xml` to change it anytime), and an **in-app Changelog**.
 
@@ -55,13 +55,13 @@ DriveDeck is a lightweight, single-activity native Android multimedia Home launc
 | Property | Value |
 | --- | --- |
 | Application ID | `com.aistudio.drivedeck.vrmkpx` |
-| Version | `3.5` (`versionCode 17`) |
+| Version | `3.6` (`versionCode 18`) |
 | Minimum SDK | Android 8.0 (API 26) |
 | Target SDK | Android 14 (API 34) |
 | Compile SDK | API 36.1 |
 | Language / UI | Kotlin, Jetpack Compose, Material 3 |
 | Build Tools | AGP 9.1.1, Gradle 9.3.1, JDK 21 |
-| Output APK Naming | `DriveDeck-v3.5-debug.apk` / `DriveDeck-v3.5-release.apk` *(GitHub Actions)* |
+| Output APK Naming | `DriveDeck-v3.6-debug.apk` / `DriveDeck-v3.6-release.apk` *(GitHub Actions)* |
 | External API Keys | None required |
 
 ## Building on GitHub Actions
@@ -70,7 +70,7 @@ This repository includes `.github/workflows/android-build.yml`, which installs A
 
 - Every push to `main` (or `master`) builds a **debug** APK automatically.
 - You can also run a build anytime under **Actions → Build Android APK → Run workflow**, choose `debug` or `release`, and click **Run workflow**.
-- When the run finishes, scroll to **Artifacts** at the bottom of the workflow summary, download **`DriveDeck-debug`** (or **`DriveDeck-release`**), and extract `DriveDeck-v3.5-debug.apk` (or `DriveDeck-v3.5-release.apk`).
+- When the run finishes, scroll to **Artifacts** at the bottom of the workflow summary, download **`DriveDeck-debug`** (or **`DriveDeck-release`**), and extract `DriveDeck-v3.6-debug.apk` (or `DriveDeck-v3.6-release.apk`).
 
 Both `.github/workflows/android-build.yml` and `.github/workflows/release-apk.yml` resolve the debug signing key in priority order: **`DEBUG_KEYSTORE_BASE64` repository secret → committed `debug.keystore.base64` → cached CI keystore (`drivedeck-debug-keystore-v1`)**. That prevents build failures if `debug.keystore.base64` isn't synced to GitHub while keeping updates installable in place. For permanent signing that survives cache expiration, add the contents of `debug.keystore.base64` as a repository secret named **`DEBUG_KEYSTORE_BASE64`**. *(If you previously installed an APK signed with a different key, uninstall that one copy first to move onto the shared key.)*
 
@@ -87,7 +87,7 @@ To build a `release` APK via **Run workflow**, add these three repository secret
 ## Installing on Your Device or Car Head Unit
 
 1. Extract the `.apk` file from the downloaded artifact ZIP.
-2. Transfer `DriveDeck-v3.5-debug.apk` (or `DriveDeck-v3.5-release.apk`) to your Android phone or car head unit (Android 8.0+) and tap to install (enable **Install unknown apps** if prompted).
+2. Transfer `DriveDeck-v3.6-debug.apk` (or `DriveDeck-v3.6-release.apk`) to your Android phone or car head unit (Android 8.0+) and tap to install (enable **Install unknown apps** if prompted).
 3. On first launch, allow:
    - **Notification access** — to display album art, queue, media controls, and live navigation notification cards.
    - **Location** — for the live GPS speedometer, street lookup, local weather, and Wi-Fi SSID (required by Android).
@@ -107,7 +107,7 @@ To build a `release` APK via **Run workflow**, add these three repository secret
    ./gradlew :app:testDebugUnitTest
    ./gradlew :app:assembleDebug
    ```
-   The APK is written to `app/build/outputs/apk/debug/app-debug.apk` (release builds output `app/build/outputs/apk/release/app-release.apk`). GitHub Actions artifacts automatically package versioned copies (`DriveDeck-v3.5-debug.apk` / `DriveDeck-v3.5-release.apk`).
+   The APK is written to `app/build/outputs/apk/debug/app-debug.apk` (release builds output `app/build/outputs/apk/release/app-release.apk`). GitHub Actions artifacts automatically package versioned copies (`DriveDeck-v3.6-debug.apk` / `DriveDeck-v3.6-release.apk`).
 
 ## Permissions
 
