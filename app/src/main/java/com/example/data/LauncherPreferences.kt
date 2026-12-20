@@ -131,7 +131,9 @@ data class LauncherSettings(
     val visualizerColorMode: VisualizerColorMode = VisualizerColorMode.AUTO,
     val visualizerManualColorArgb: Long = LauncherPreferences.DEFAULT_VISUALIZER_MANUAL_COLOR_ARGB,
     val nightClockStyle: NightClockStyle = NightClockStyle.DIGITAL_CLEAN,
+    val openNightClockOnStart: Boolean = false,
     val showShamsiDate: Boolean = false,
+    val homeShamsiDate: Boolean = false,
     val autoSunsetTheme: Boolean = false,
     val autoShowNavCard: Boolean = true,
     val showPhoneNotifications: Boolean = false,
@@ -181,7 +183,9 @@ class LauncherPreferences(private val context: Context) {
         val VISUALIZER_COLOR_MODE = stringPreferencesKey("visualizer_color_mode")
         val VISUALIZER_MANUAL_COLOR = longPreferencesKey("visualizer_manual_color_argb")
         val NIGHT_CLOCK_STYLE = stringPreferencesKey("night_clock_style")
+        val OPEN_NIGHT_CLOCK_ON_START = booleanPreferencesKey("open_night_clock_on_start")
         val SHOW_SHAMSI_DATE = booleanPreferencesKey("show_shamsi_date")
+        val HOME_SHAMSI_DATE = booleanPreferencesKey("home_shamsi_date")
         val AUTO_SUNSET_THEME = booleanPreferencesKey("auto_sunset_theme")
         val AUTO_SHOW_NAV_CARD = booleanPreferencesKey("auto_show_nav_card")
         val SHOW_PHONE_NOTIFICATIONS = booleanPreferencesKey("show_phone_notifications")
@@ -239,7 +243,9 @@ class LauncherPreferences(private val context: Context) {
             ?.takeIf { it != 0L }
             ?: DEFAULT_VISUALIZER_MANUAL_COLOR_ARGB
         val nightClockStyle = decodeNightClockStyle(prefs[Keys.NIGHT_CLOCK_STYLE])
+        val openNightClockOnStart = prefs[Keys.OPEN_NIGHT_CLOCK_ON_START] ?: false
         val showShamsiDate = prefs[Keys.SHOW_SHAMSI_DATE] ?: false
+        val homeShamsiDate = prefs[Keys.HOME_SHAMSI_DATE] ?: false
         val autoSunset = prefs[Keys.AUTO_SUNSET_THEME] ?: false
         val autoShowNav = prefs[Keys.AUTO_SHOW_NAV_CARD] ?: true
         val showPhoneNotifications = prefs[Keys.SHOW_PHONE_NOTIFICATIONS] ?: false
@@ -272,7 +278,9 @@ class LauncherPreferences(private val context: Context) {
             visualizerColorMode = visualizerColorMode,
             visualizerManualColorArgb = visualizerManualColor,
             nightClockStyle = nightClockStyle,
+            openNightClockOnStart = openNightClockOnStart,
             showShamsiDate = showShamsiDate,
+            homeShamsiDate = homeShamsiDate,
             autoSunsetTheme = autoSunset,
             autoShowNavCard = autoShowNav,
             showPhoneNotifications = showPhoneNotifications,
@@ -424,9 +432,21 @@ class LauncherPreferences(private val context: Context) {
         }
     }
 
+    suspend fun setOpenNightClockOnStart(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.OPEN_NIGHT_CLOCK_ON_START] = enabled
+        }
+    }
+
     suspend fun setShowShamsiDate(enabled: Boolean) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.SHOW_SHAMSI_DATE] = enabled
+        }
+    }
+
+    suspend fun setHomeShamsiDate(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.HOME_SHAMSI_DATE] = enabled
         }
     }
 

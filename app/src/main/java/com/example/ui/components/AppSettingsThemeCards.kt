@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -144,12 +145,14 @@ internal fun ThemesSettingsSection(
     railPosition: RailPosition,
     railAlignment: RailAlignment,
     nightClockStyle: NightClockStyle,
+    openNightClockOnStart: Boolean,
     showShamsiDate: Boolean,
     compactHeight: Boolean,
     onSelectDashboardTheme: (DashboardTheme) -> Unit,
     onSelectRailPosition: (RailPosition) -> Unit,
     onSelectRailAlignment: (RailAlignment) -> Unit,
     onSelectNightClockStyle: (NightClockStyle) -> Unit,
+    onToggleOpenNightClockOnStart: (Boolean) -> Unit,
     onToggleShowShamsiDate: (Boolean) -> Unit,
     onOpenNightClock: () -> Unit,
 ) {
@@ -400,6 +403,24 @@ internal fun ThemesSettingsSection(
                         }
                     }
                 }
+            }
+
+            SettingsHairlineDivider()
+
+            SettingsRowItem(
+                icon = Icons.Rounded.PowerSettingsNew,
+                title = stringResource(R.string.app_settings_night_clock_on_start),
+                subtitle = stringResource(R.string.app_settings_night_clock_on_start_body),
+            ) {
+                Switch(
+                    checked = openNightClockOnStart,
+                    onCheckedChange = onToggleOpenNightClockOnStart,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.testTag("settings_night_clock_on_start_switch"),
+                )
             }
 
             SettingsHairlineDivider()

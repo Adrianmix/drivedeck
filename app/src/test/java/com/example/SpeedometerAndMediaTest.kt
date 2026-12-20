@@ -14,7 +14,12 @@ import com.example.data.VisualizerColorMode
 import com.example.data.VisualizerStyle
 import com.example.media.AudioSpectrumState
 import com.example.media.AudioVisualizerMonitor
+import com.example.media.MediaDiagnosticsState
+import com.example.media.MediaQueueSource
 import com.example.media.MediaSessionHelper
+import com.example.media.PowerampApiHelper
+import com.example.media.computePreferredQueueSource
+import com.example.media.formatMediaDiagnosticsReport
 import com.example.system.ShamsiDate
 import com.example.system.SpeedLimitAlert
 import com.example.system.SpeedometerTracker
@@ -848,5 +853,68 @@ class SpeedometerAndMediaTest {
                 assertEquals(bandsAfter[i] - bandsStart[i], bandsEnd[i] - bandsBefore[i], 0.001f)
             }
         }
+    }
+
+    @Test
+    fun buildsPowerampVirtualRootAndFormatsMediaDiagnosticsReport() {
+        assertTrue(PowerampApiHelper.isPowerampPackage("com.maxmpz.audioplayer"))
+        assertFalse(PowerampApiHelper.isPowerampPackage("com.spotify.music"))
+
+        assertEquals(
+            "Zemestan",
+            PowerampApiHelper.cleanTrackTitle("Zemestan", "/music/01_old.mp3"),
+        )
+        assertEquals(
+            "01_old",
+            PowerampApiHelper.cleanTrackTitle("<unknown>", "/storage/music/01_old.mp3"),
+        )
+
+        val rootItems = PowerampApiHelper.buildRootBrowseItems(queueCount = 12, playlistCount = 4)
+        assertEquals(3, rootItems.size)
+        assertEquals(PowerampApiHelper.NODE_QUEUE, rootItems[0].id)
+        assertEquals(PowerampApiHelper.NODE_PLAYLISTS, rootItems[1].id)
+        assertEquals(PowerampApiHelper.NODE_ALL_FILES, rootItems[2].id)
+
+        assertEquals(
+            MediaQueueSource.MEDIA_SESSION,
+            computePreferredQueueSource(sessionQueueCount = 5, powerampQueueCount = 10, browserTrackCount = 8, historyCount = 3),
+        )
+        assertEquals(
+            MediaQueueSource.POWERAMP_API,
+            computePreferredQueueSource(sessionQueueCount = 0, powerampQueueCount = 10, browserTrackCount = 8, historyCount = 3),
+        )
+        assertEquals(
+            MediaQueueSource.MEDIA_BROWSER,
+            computePreferredQueueSource(sessionQueueCount = 0, powerampQueueCount = 0, browserTrackCount = 8, historyCount = 3),
+        )
+        assertEquals(
+            MediaQueueSource.RECENT_HISTORY,
+            computePreferredQueueSource(sessionQueueCount = 0, powerampQueueCount = 0, browserTrackCount = 0, historyCount = 3),
+        )
+
+        val report = formatMediaDiagnosticsReport(
+            state = MediaDiagnosticsState(
+                activePackage = "com.maxmpz.audioplayer",
+                activeAppName = "Poweramp",
+                hasNotificationAccess = true,
+                sessionQueueCount = 0,
+                platformQueueCount = 0,
+                browserServicesFound = listOf(".player.PlayerService"),
+                browserConnectionStatus = "Connected (3 items)",
+                browserRootFolders = listOf("Queue", "Playlists"),
+                powerampInstalled = true,
+                powerampStatus = "Access granted",
+                powerampQueueCount = 12,
+                powerampPlaylistCount = 4,
+                activeQueueSource = MediaQueueSource.POWERAMP_API,
+            ),
+            visualizerStatus = "Animated flow",
+            appVersion = "3.3",
+            buildNumber = 15,
+        )
+        assertTrue(report.contains("DriveDeck Media Diagnostics v3.3 (Build 15)"))
+        assertTrue(report.contains("Active queue source: POWERAMP_API"))
+        assertTrue(report.contains("Poweramp queue tracks: 12"))
+        assertTrue(report.contains("Root folders: Queue, Playlists"))
     }
 }

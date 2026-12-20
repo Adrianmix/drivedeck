@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BluetoothAudio
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Forward10
@@ -107,12 +108,14 @@ internal fun DisplaySettingsSection(
     dashboardTheme: DashboardTheme,
     fullscreenEnabled: Boolean,
     autoSunsetTheme: Boolean,
+    homeShamsiDate: Boolean,
     sunriseTimeText: String?,
     sunsetTimeText: String?,
     compactHeight: Boolean,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onToggleFullscreen: (Boolean) -> Unit,
     onToggleAutoSunsetTheme: (Boolean) -> Unit,
+    onToggleHomeShamsiDate: (Boolean) -> Unit,
     onCustomizeRailOrder: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(if (compactHeight) 10.dp else 14.dp)) {
@@ -198,6 +201,24 @@ internal fun DisplaySettingsSection(
                         checkedTrackColor = MaterialTheme.colorScheme.primary,
                     ),
                     modifier = Modifier.testTag("settings_auto_sunset_switch"),
+                )
+            }
+
+            SettingsHairlineDivider()
+
+            SettingsRowItem(
+                icon = Icons.Rounded.CalendarMonth,
+                title = stringResource(R.string.app_settings_home_shamsi_date),
+                subtitle = stringResource(R.string.app_settings_home_shamsi_date_body),
+            ) {
+                Switch(
+                    checked = homeShamsiDate,
+                    onCheckedChange = onToggleHomeShamsiDate,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.testTag("settings_home_shamsi_date_switch"),
                 )
             }
 

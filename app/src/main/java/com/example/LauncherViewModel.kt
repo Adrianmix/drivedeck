@@ -24,6 +24,9 @@ import com.example.data.VisualizerStyle
 import com.example.media.AudioSpectrumState
 import com.example.media.AudioVisualizerMonitor
 import com.example.media.HeadUnitNotificationListenerService
+import com.example.media.MediaBrowsePage
+import com.example.media.MediaBrowserItemState
+import com.example.media.MediaDiagnosticsState
 import com.example.media.MediaPlaybackState
 import com.example.media.MediaSessionHelper
 import com.example.media.MediaTrackHistoryItem
@@ -126,6 +129,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var lastPersistedAtMs: Long = 0L
     private var previousBluetoothStatus: BluetoothStatus? = null
     private var hasAttemptedStartupAutoPlay: Boolean = false
+    private var hasAttemptedStartupNightClock: Boolean = false
     private var startupAutoPlayJob: Job? = null
     private var wasMovingInSession: Boolean = false
     private var stationarySinceMs: Long = 0L
@@ -242,6 +246,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     val audioSpectrum: StateFlow<AudioSpectrumState> = audioVisualizerMonitor.state
+    val mediaDiagnostics: StateFlow<MediaDiagnosticsState> = mediaSessionHelper.diagnostics
     val navigationNotification: StateFlow<NavigationNotificationState> = NavigationNotificationRepository.state
     val phoneNotifications: StateFlow<List<PhoneNotificationState>> = NavigationNotificationRepository.phoneNotifications
 
@@ -323,7 +328,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         HeadUnitNotificationListenerService.refreshNavigationNotifications(getApplication())
         audioVisualizerMonitor.start()
         installedAppsRepository.start()
+        maybeOpenStartupNightClock()
         maybeTriggerStartupAutoPlay()
+    }
+
+    private fun maybeOpenStartupNightClock() {
+        if (hasAttemptedStartupNightClock) return
+        hasAttemptedStartupNightClock = true
+        viewModelScope.launch {
+            if (preferences.settingsFlow.first().openNightClockOnStart) {
+                openNightClock()
+            }
+        }
     }
 
     private fun maybeTriggerStartupAutoPlay() {
@@ -424,9 +440,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setOpenNightClockOnStart(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setOpenNightClockOnStart(enabled)
+        }
+    }
+
     fun setShowShamsiDate(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setShowShamsiDate(enabled)
+        }
+    }
+
+    fun setHomeShamsiDate(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setHomeShamsiDate(enabled)
         }
     }
 
@@ -1052,6 +1080,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // Playlist overlay
     fun openPlaylist() {
+        mediaSessionHelper.ensureBrowseLoaded()
         overlayState.update {
             it.copy(
                 isPlaylistOpen = true,
@@ -1153,6 +1182,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun skipToQueueItem(queueId: Long) = mediaSessionHelper.skipToQueueItem(queueId)
 
     fun refreshMediaQueue() = mediaSessionHelper.refreshQueue()
+
+    fun ensureMediaBrowseLoaded() = mediaSessionHelper.ensureBrowseLoaded()
+
+    fun openMediaBrowseItem(item: MediaBrowserItemState) = mediaSessionHelper.openBrowseItem(item)
+
+    fun browseMediaBack(): Boolean = mediaSessionHelper.browseBack()
+
+    fun playAllFromBrowsePage(page: MediaBrowsePage, shuffle: Boolean) =
+        mediaSessionHelper.playAllFromBrowsePage(page, shuffle)
+
+    fun requestPowerampAccess() = mediaSessionHelper.requestPowerampAccess()
+
+    fun runMediaDiagnostics() = mediaSessionHelper.runMediaDiagnostics()
 
     fun playTrackHistoryItem(item: MediaTrackHistoryItem): Boolean =
         mediaSessionHelper.playHistoryItem(item)

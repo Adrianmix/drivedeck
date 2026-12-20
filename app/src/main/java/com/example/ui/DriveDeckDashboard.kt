@@ -62,10 +62,14 @@ import com.example.data.ThemeMode
 import com.example.data.VisualizerColorMode
 import com.example.data.VisualizerStyle
 import com.example.media.AudioSpectrumState
+import com.example.media.MediaBrowsePage
+import com.example.media.MediaBrowserItemState
+import com.example.media.MediaDiagnosticsState
 import com.example.media.MediaPlaybackState
 import com.example.media.MediaTrackHistoryItem
 import com.example.navigation.NavigationNotificationState
 import com.example.navigation.PhoneNotificationState
+import com.example.system.ShamsiDate
 import com.example.system.WeatherTracker
 import kotlinx.coroutines.flow.StateFlow
 import com.example.ui.components.AppDrawerOverlay
@@ -92,6 +96,7 @@ import com.example.ui.theme.DriveDeckTheme
 fun DriveDeckDashboard(
     state: LauncherUiState,
     audioSpectrumFlow: StateFlow<AudioSpectrumState>,
+    mediaDiagnosticsFlow: StateFlow<MediaDiagnosticsState>,
     navigationNotificationFlow: StateFlow<NavigationNotificationState>,
     phoneNotificationsFlow: StateFlow<List<PhoneNotificationState>>,
     snackbarHostState: SnackbarHostState,
@@ -100,7 +105,9 @@ fun DriveDeckDashboard(
     onSelectRailPosition: (RailPosition) -> Unit,
     onSelectRailAlignment: (RailAlignment) -> Unit,
     onSelectNightClockStyle: (NightClockStyle) -> Unit,
+    onToggleOpenNightClockOnStart: (Boolean) -> Unit,
     onToggleShowShamsiDate: (Boolean) -> Unit,
+    onToggleHomeShamsiDate: (Boolean) -> Unit,
     onToggleShowPhoneNotifications: (Boolean) -> Unit,
     onToggleAppDrawer: () -> Unit,
     onCloseAppDrawer: () -> Unit,
@@ -156,6 +163,13 @@ fun DriveDeckDashboard(
     onSeekTo: (Long) -> Unit,
     onSkipQueueItem: (Long) -> Unit,
     onSelectHistoryTrack: (MediaTrackHistoryItem) -> Unit,
+    onOpenBrowseItem: (MediaBrowserItemState) -> Unit,
+    onBrowseBack: () -> Boolean,
+    onPlayAllFromBrowse: (MediaBrowsePage, Boolean) -> Unit,
+    onEnsureBrowseLoaded: () -> Unit,
+    onRequestPowerampAccess: () -> Unit,
+    onRunMediaDiagnostics: () -> Unit,
+    onCopyDiagnosticsReport: (String) -> Unit,
     onRefreshQueue: () -> Unit,
     onPlayAllQueue: () -> Unit,
     onShuffleQueue: () -> Unit,
@@ -388,6 +402,8 @@ fun DriveDeckDashboard(
                     PlaylistOverlay(
                         queue = state.media.queue,
                         trackHistory = state.media.trackHistory,
+                        browseStack = state.media.browseStack,
+                        powerampNeedsPermission = state.media.powerampNeedsPermission,
                         sourceAppName = state.media.sourceAppName,
                         hasActiveSession = state.media.hasActiveSession,
                         isPlaying = state.media.isPlaying,
@@ -396,6 +412,11 @@ fun DriveDeckDashboard(
                         onShuffleAll = onShuffleQueue,
                         onSelectTrack = onSkipQueueItem,
                         onSelectHistoryTrack = onSelectHistoryTrack,
+                        onOpenBrowseItem = onOpenBrowseItem,
+                        onBrowseBack = onBrowseBack,
+                        onPlayAllFromBrowse = onPlayAllFromBrowse,
+                        onEnsureBrowseLoaded = onEnsureBrowseLoaded,
+                        onRequestPowerampAccess = onRequestPowerampAccess,
                         onRefreshQueue = onRefreshQueue,
                         onOpenPlayer = onOpenActivePlayer,
                         onDismiss = onClosePlaylist,
@@ -444,9 +465,20 @@ fun DriveDeckDashboard(
                                 bottom = cardGap,
                             ),
                     ) {
+                        val homeFormattedDate = remember(
+                            state.settings.homeShamsiDate,
+                            state.systemStatus.formattedDate,
+                        ) {
+                            if (state.settings.homeShamsiDate) {
+                                ShamsiDate.today().formatPersian()
+                            } else {
+                                state.systemStatus.formattedDate
+                            }
+                        }
                         TopStatusBar(
                             formattedTime = state.systemStatus.formattedTime,
-                            formattedDate = state.systemStatus.formattedDate,
+                            formattedDate = homeFormattedDate,
+                            isShamsiDate = state.settings.homeShamsiDate,
                             weather = state.weather,
                             speedUnit = state.settings.speedUnit,
                             gpsStatus = state.locationSpeed.gpsStatus,
@@ -761,7 +793,9 @@ fun DriveDeckDashboard(
                             railPosition = state.settings.railPosition,
                             railAlignment = state.settings.railAlignment,
                             nightClockStyle = state.settings.nightClockStyle,
+                            openNightClockOnStart = state.settings.openNightClockOnStart,
                             showShamsiDate = state.settings.showShamsiDate,
+                            homeShamsiDate = state.settings.homeShamsiDate,
                             speedUnit = state.settings.speedUnit,
                             speedLimitValue = state.settings.speedLimitValue,
                             visualizerStyle = state.settings.visualizerStyle,
@@ -770,6 +804,7 @@ fun DriveDeckDashboard(
                             visualizerColorMode = state.settings.visualizerColorMode,
                             visualizerManualColorArgb = state.settings.visualizerManualColorArgb,
                             audioSpectrumFlow = audioSpectrumFlow,
+                            mediaDiagnosticsFlow = mediaDiagnosticsFlow,
                             fullscreenEnabled = state.settings.fullscreenEnabled,
                             autoSunsetTheme = state.settings.autoSunsetTheme,
                             sunriseTimeText = sunriseText,
@@ -798,7 +833,9 @@ fun DriveDeckDashboard(
                             onSelectRailPosition = onSelectRailPosition,
                             onSelectRailAlignment = onSelectRailAlignment,
                             onSelectNightClockStyle = onSelectNightClockStyle,
+                            onToggleOpenNightClockOnStart = onToggleOpenNightClockOnStart,
                             onToggleShowShamsiDate = onToggleShowShamsiDate,
+                            onToggleHomeShamsiDate = onToggleHomeShamsiDate,
                             onSelectSpeedUnit = onSelectSpeedUnit,
                             onSetSpeedLimit = onSetSpeedLimit,
                             onSelectVisualizerStyle = onSelectVisualizerStyle,
@@ -837,6 +874,9 @@ fun DriveDeckDashboard(
                             onOpenNotificationAccess = onOpenNotificationAccess,
                             onOpenDefaultLauncherSettings = onOpenDefaultLauncherSettings,
                             onOpenSystemSettings = onOpenSystemSettings,
+                            onRunMediaDiagnostics = onRunMediaDiagnostics,
+                            onRequestPowerampAccess = onRequestPowerampAccess,
+                            onCopyDiagnosticsReport = onCopyDiagnosticsReport,
                             onContactSupport = onContactSupport,
                             onCopySupportEmail = onCopySupportEmail,
                             onDismiss = onCloseAppSettings,

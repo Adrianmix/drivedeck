@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DisplaySettings
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -78,6 +79,7 @@ import com.example.data.ThemeMode
 import com.example.data.VisualizerColorMode
 import com.example.data.VisualizerStyle
 import com.example.media.AudioSpectrumState
+import com.example.media.MediaDiagnosticsState
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.TabularFigures
@@ -113,6 +115,11 @@ internal enum class SettingsCategory(
         descRes = R.string.app_settings_cat_system_desc,
         icon = Icons.Rounded.SettingsApplications,
     ),
+    DIAGNOSTICS(
+        titleRes = R.string.app_settings_cat_diagnostics,
+        descRes = R.string.app_settings_cat_diagnostics_desc,
+        icon = Icons.Rounded.BugReport,
+    ),
     ABOUT(
         titleRes = R.string.app_settings_cat_about,
         descRes = R.string.app_settings_cat_about_desc,
@@ -127,7 +134,9 @@ fun AppSettingsOverlay(
     railPosition: RailPosition,
     railAlignment: RailAlignment,
     nightClockStyle: NightClockStyle,
+    openNightClockOnStart: Boolean,
     showShamsiDate: Boolean,
+    homeShamsiDate: Boolean,
     speedUnit: SpeedUnit,
     speedLimitValue: Int,
     visualizerStyle: VisualizerStyle,
@@ -136,6 +145,7 @@ fun AppSettingsOverlay(
     visualizerColorMode: VisualizerColorMode,
     visualizerManualColorArgb: Long,
     audioSpectrumFlow: StateFlow<AudioSpectrumState>,
+    mediaDiagnosticsFlow: StateFlow<MediaDiagnosticsState>,
     fullscreenEnabled: Boolean,
     autoSunsetTheme: Boolean,
     sunriseTimeText: String?,
@@ -164,7 +174,9 @@ fun AppSettingsOverlay(
     onSelectRailPosition: (RailPosition) -> Unit,
     onSelectRailAlignment: (RailAlignment) -> Unit,
     onSelectNightClockStyle: (NightClockStyle) -> Unit,
+    onToggleOpenNightClockOnStart: (Boolean) -> Unit,
     onToggleShowShamsiDate: (Boolean) -> Unit,
+    onToggleHomeShamsiDate: (Boolean) -> Unit,
     onSelectSpeedUnit: (SpeedUnit) -> Unit,
     onSetSpeedLimit: (Int) -> Unit,
     onSelectVisualizerStyle: (VisualizerStyle) -> Unit,
@@ -197,6 +209,9 @@ fun AppSettingsOverlay(
     onOpenNotificationAccess: () -> Unit,
     onOpenDefaultLauncherSettings: () -> Unit,
     onOpenSystemSettings: () -> Unit,
+    onRunMediaDiagnostics: () -> Unit,
+    onRequestPowerampAccess: () -> Unit,
+    onCopyDiagnosticsReport: (String) -> Unit,
     onContactSupport: () -> Unit,
     onCopySupportEmail: () -> Unit,
     onDismiss: () -> Unit,
@@ -342,12 +357,14 @@ fun AppSettingsOverlay(
                                 dashboardTheme = dashboardTheme,
                                 fullscreenEnabled = fullscreenEnabled,
                                 autoSunsetTheme = autoSunsetTheme,
+                                homeShamsiDate = homeShamsiDate,
                                 sunriseTimeText = sunriseTimeText,
                                 sunsetTimeText = sunsetTimeText,
                                 compactHeight = compactHeight,
                                 onSelectThemeMode = onSelectThemeMode,
                                 onToggleFullscreen = onToggleFullscreen,
                                 onToggleAutoSunsetTheme = onToggleAutoSunsetTheme,
+                                onToggleHomeShamsiDate = onToggleHomeShamsiDate,
                                 onCustomizeRailOrder = onCustomizeRailOrder,
                             )
 
@@ -356,12 +373,14 @@ fun AppSettingsOverlay(
                                 railPosition = railPosition,
                                 railAlignment = railAlignment,
                                 nightClockStyle = nightClockStyle,
+                                openNightClockOnStart = openNightClockOnStart,
                                 showShamsiDate = showShamsiDate,
                                 compactHeight = compactHeight,
                                 onSelectDashboardTheme = onSelectDashboardTheme,
                                 onSelectRailPosition = onSelectRailPosition,
                                 onSelectRailAlignment = onSelectRailAlignment,
                                 onSelectNightClockStyle = onSelectNightClockStyle,
+                                onToggleOpenNightClockOnStart = onToggleOpenNightClockOnStart,
                                 onToggleShowShamsiDate = onToggleShowShamsiDate,
                                 onOpenNightClock = onOpenNightClock,
                             )
@@ -432,6 +451,18 @@ fun AppSettingsOverlay(
                                 onOpenDefaultLauncherSettings = onOpenDefaultLauncherSettings,
                                 onOpenSystemSettings = onOpenSystemSettings,
                             )
+
+                            SettingsCategory.DIAGNOSTICS -> {
+                                val diagnostics by mediaDiagnosticsFlow.collectAsStateWithLifecycle()
+                                val audioSpectrum by audioSpectrumFlow.collectAsStateWithLifecycle()
+                                DiagnosticsSettingsSection(
+                                    diagnostics = diagnostics,
+                                    visualizerCaptureStatus = audioSpectrum.captureStatus,
+                                    onRunDiagnostics = onRunMediaDiagnostics,
+                                    onRequestPowerampAccess = onRequestPowerampAccess,
+                                    onCopyReport = onCopyDiagnosticsReport,
+                                )
+                            }
 
                             SettingsCategory.ABOUT -> AboutSettingsSection(
                                 dashboardTheme = dashboardTheme,

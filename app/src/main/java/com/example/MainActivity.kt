@@ -139,6 +139,7 @@ class MainActivity : ComponentActivity() {
                 DriveDeckDashboard(
                     state = uiState,
                     audioSpectrumFlow = launcherViewModel.audioSpectrum,
+                    mediaDiagnosticsFlow = launcherViewModel.mediaDiagnostics,
                     navigationNotificationFlow = launcherViewModel.navigationNotification,
                     phoneNotificationsFlow = launcherViewModel.phoneNotifications,
                     snackbarHostState = snackbarHostState,
@@ -147,7 +148,9 @@ class MainActivity : ComponentActivity() {
                     onSelectRailPosition = launcherViewModel::setRailPosition,
                     onSelectRailAlignment = launcherViewModel::setRailAlignment,
                     onSelectNightClockStyle = launcherViewModel::setNightClockStyle,
+                    onToggleOpenNightClockOnStart = launcherViewModel::setOpenNightClockOnStart,
                     onToggleShowShamsiDate = launcherViewModel::setShowShamsiDate,
+                    onToggleHomeShamsiDate = launcherViewModel::setHomeShamsiDate,
                     onToggleShowPhoneNotifications = launcherViewModel::setShowPhoneNotifications,
                     onToggleAppDrawer = launcherViewModel::toggleAppDrawer,
                     onCloseAppDrawer = launcherViewModel::closeAppDrawer,
@@ -278,6 +281,19 @@ class MainActivity : ComponentActivity() {
                                 showMessage(getString(R.string.error_no_active_player))
                             }
                         }
+                    },
+                    onOpenBrowseItem = launcherViewModel::openMediaBrowseItem,
+                    onBrowseBack = launcherViewModel::browseMediaBack,
+                    onPlayAllFromBrowse = launcherViewModel::playAllFromBrowsePage,
+                    onEnsureBrowseLoaded = launcherViewModel::ensureMediaBrowseLoaded,
+                    onRequestPowerampAccess = {
+                        launcherViewModel.requestPowerampAccess()
+                        showMessage(getString(R.string.diagnostics_poweramp_requested))
+                    },
+                    onRunMediaDiagnostics = launcherViewModel::runMediaDiagnostics,
+                    onCopyDiagnosticsReport = { report ->
+                        copyTextToClipboard("DriveDeck Diagnostics", report)
+                        showMessage(getString(R.string.diagnostics_report_copied))
                     },
                     onRefreshQueue = launcherViewModel::refreshMediaQueue,
                     onPlayAllQueue = launcherViewModel::playAllFromQueue,
@@ -536,7 +552,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun copySupportEmail(email: String) {
+        copyTextToClipboard("Support Email", email)
+    }
+
+    private fun copyTextToClipboard(label: String, text: String) {
         val clipboard = getSystemService(ClipboardManager::class.java)
-        clipboard?.setPrimaryClip(ClipData.newPlainText("Support Email", email))
+        clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 }

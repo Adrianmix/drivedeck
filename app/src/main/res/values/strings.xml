@@ -119,12 +119,22 @@
     <string name="app_settings_changelog_section">Changelog</string>
     <string name="app_settings_changelog_latest">Latest</string>
     <string name="app_settings_changelog_release_meta">%1$s · Build %2$d</string>
+    <string name="app_settings_changelog_v3_5_date">2026-12-20</string>
+    <string name="app_settings_changelog_v3_5_item_1">Added an Open on Car Start toggle in App Settings → Themes → Night Clock to show the Night Clock first when DriveDeck starts</string>
+    <string name="app_settings_changelog_v3_5_item_2">Added a Home Clock Shamsi Date toggle in App Settings → Display to show the Persian (Solar Hijri) date under the home screen clock</string>
+    <string name="app_settings_changelog_v3_4_date">2026-12-20</string>
+    <string name="app_settings_changelog_v3_4_item_1">Closed the gap between album artwork and visualizer across all 5 styles so waves, bars, rings, and glow hug the artwork edge cleanly</string>
+    <string name="app_settings_changelog_v3_4_item_2">Rebuilt Prism RGB with solid pure additive RGB lobes (Red, Green, Blue) over a crisp white inner ring matching the reference design</string>
+    <string name="app_settings_changelog_v3_3_date">2026-12-20</string>
+    <string name="app_settings_changelog_v3_3_item_1">Added official Poweramp API integration to read the live queue, playlists, and library tracks (with one-tap permission request)</string>
+    <string name="app_settings_changelog_v3_3_item_2">Upgraded the Playlist panel into an interactive Queue | Browse explorer across Poweramp, Spotify, YouTube Music, and other Android Auto-compatible players</string>
+    <string name="app_settings_changelog_v3_3_item_3">Added a dedicated Diagnostics tab in App Settings showing active queue source, Poweramp status, MediaBrowser services/folders, and a copyable report</string>
     <string name="app_settings_changelog_v3_2_date">2026-12-20</string>
     <string name="app_settings_changelog_v3_2_item_1">Fixed idle and fallback visualizer animation flicker at loop wrap by aligning all harmonic, Silk Waves, and Prism RGB phase speeds to exact full cycles</string>
     <string name="app_settings_changelog_v3_1_date">2026-12-20</string>
     <string name="app_settings_changelog_v3_1_item_1">Fixed the album-art visualizer being squeezed into a thin sliver behind the artwork across all 5 styles</string>
     <string name="app_settings_changelog_v3_1_item_2">Fixed Prism RGB colors appearing washed-out white by switching dark mode to vibrant Screen blending with wider separated ribbons</string>
-    <string name="app_settings_changelog_v3_1_item_3">Added a Visualizer Size slider (75%–185%) under App Settings → Media to grow or shrink the visualizer around album art</string>
+    <string name="app_settings_changelog_v3_1_item_3" formatted="false">Added a Visualizer Size slider (75%–185%) under App Settings → Media to grow or shrink the visualizer around album art</string>
     <string name="app_settings_changelog_v3_1_item_4">Expanded playlist loading up to 500 tracks with lazy queue retry, framework queue fallback, and MediaBrowser library browsing for 3rd-party players</string>
     <string name="app_settings_changelog_v3_1_item_5">Added a dimmed Song Title - Artist Name line to Night Clock across all 5 styles (with RTL Persian/Arabic support and marquee scrolling)</string>
     <string name="app_settings_changelog_v3_0_date">2026-12-20</string>
@@ -494,8 +504,12 @@
     <string name="night_clock_style_flip">Flip Retro</string>
     <string name="night_clock_style_hud">Dash HUD</string>
     <string name="app_settings_night_clock_open_title">Launch Night Clock</string>
+    <string name="app_settings_night_clock_on_start">Open on Car Start</string>
+    <string name="app_settings_night_clock_on_start_body">Show the Night Clock first when DriveDeck starts</string>
     <string name="app_settings_shamsi_date">Shamsi (Solar Hijri) Date</string>
     <string name="app_settings_shamsi_date_body">Show Persian calendar date on the Night Clock screen</string>
+    <string name="app_settings_home_shamsi_date">Home Clock Shamsi Date</string>
+    <string name="app_settings_home_shamsi_date_body">Show Persian (Solar Hijri) date under the home screen clock</string>
 
     <string name="app_settings_speed_limit_desc">Soft ring alert before &amp; above your target</string>
     <string name="app_settings_phone_notifications">System &amp; Phone Notifications</string>
@@ -523,4 +537,43 @@
     <string name="app_settings_visualizer_color_body">Applies to Ambient Glow and Pulse Rings styles</string>
     <string name="app_settings_visualizer_color_auto">Auto</string>
     <string name="app_settings_visualizer_color_manual">Manual</string>
+
+    <!-- v3.3 Playlist Browser, Poweramp API & Diagnostics Tab -->
+    <string name="playlist_tab_queue">Queue</string>
+    <string name="playlist_tab_browse">Browse</string>
+    <string name="playlist_item_count">%1$d items</string>
+    <string name="playlist_item_count_single">1 item</string>
+    <string name="playlist_browse_loading">Loading library…</string>
+    <string name="playlist_browse_empty_title">Nothing to browse yet</string>
+    <string name="playlist_browse_empty_body">This player did not return folders yet. Tap Retry or open the player app.</string>
+    <string name="playlist_retry_action">Retry</string>
+    <string name="playlist_poweramp_access_title">Allow Poweramp Library Access</string>
+    <string name="playlist_poweramp_access_body">Grant access so DriveDeck can load your live Poweramp queue and playlists</string>
+    <string name="playlist_poweramp_grant_action">Grant</string>
+    <string name="cd_playlist_browse_back">Go back to previous folder</string>
+    <string name="cd_open_browse_folder">Open %1$s</string>
+
+    <string name="app_settings_cat_diagnostics">Diagnostics</string>
+    <string name="app_settings_cat_diagnostics_desc">Media queue, Poweramp API, and browser service checks</string>
+    <string name="diagnostics_run_check">Run Check</string>
+    <string name="diagnostics_copy_report">Copy Report</string>
+    <string name="diagnostics_report_copied">Diagnostics report copied</string>
+    <string name="diagnostics_poweramp_requested">Requested Poweramp data access</string>
+    <string name="diagnostics_section_session">Active Media Session</string>
+    <string name="diagnostics_section_poweramp">Poweramp API Integration</string>
+    <string name="diagnostics_section_browser">Media Browser (Android Auto)</string>
+    <string name="diagnostics_label_player">Player</string>
+    <string name="diagnostics_label_source">Source</string>
+    <string name="diagnostics_label_session_queue">Queue (C / P)</string>
+    <string name="diagnostics_label_package">Package</string>
+    <string name="diagnostics_label_notification_access">Notification access</string>
+    <string name="diagnostics_label_visualizer">Visualizer capture</string>
+    <string name="diagnostics_label_services">Services found</string>
+    <string name="diagnostics_label_root_id">Root ID</string>
+    <string name="diagnostics_label_root_folders">Root folders</string>
+    <string name="diagnostics_poweramp_title">Poweramp Data Access</string>
+    <string name="diagnostics_poweramp_hint">If access stays denied, open Poweramp → Settings → Misc and enable external API / data access.</string>
+    <string name="diagnostics_grant_access">Grant Access</string>
+    <string name="diagnostics_not_installed">Not Installed</string>
+    <string name="diagnostics_none">None</string>
 </resources>

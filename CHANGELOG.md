@@ -4,6 +4,35 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.5] (versionCode 17) — 2026-12-20
+
+Adds options to automatically show the **Night Clock** first when DriveDeck starts and to switch the home screen clock's date to **Shamsi (Solar Hijri)**.
+
+### Added
+- **Open Night Clock on Car Start:** Added an **Open on Car Start** toggle under **App Settings → Themes → Night Clock** that launches the Night Clock once on fresh startup while staying dismissed when closed or rotating.
+- **Home Screen Shamsi Date:** Added a **Home Clock Shamsi Date** toggle under **App Settings → Display** to display the Persian (Solar Hijri) date with RTL formatting and the bundled Vazirmatn font beneath the home screen clock.
+
+## [3.4] (versionCode 16) — 2026-12-20
+
+Closes the gap between album artwork and visualizer across all 5 styles and rebuilds **Prism RGB** as a crisp white-core additive RGB ring with pure Red, Green, and Blue organic waves.
+
+### Fixed
+- **Gap Between Album Artwork & Visualizer:** Anchored **Silk Waves**, **Prism RGB**, **Radial Bars**, **Ambient Glow**, and **Pulse Rings** flush behind the artwork edge, removed floating gap rings, and dropped the hairline circular border seam and Prism inner shadow in `AlbumArtwork`.
+
+### Changed
+- **Additive Pure-RGB Prism Ring:** Rebuilt `drawPrismRgb` using solid filled organic shapes with exact integer-cycle motion and pure full-saturation additive **Red (`#FF0000`)**, **Green (`#00FF00`)**, and **Blue (`#0000FF`)** under `BlendMode.Plus` inside an offscreen layer — forming an unbroken pure white inner ring hugging the artwork, vivid **Yellow / Cyan / Magenta** overlap bands, and bold RGB outer lobes (with smooth light-mode fallback).
+
+## [3.3] (versionCode 15) — 2026-12-20
+
+Adds native Poweramp API integration, upgrades the Playlist panel into an interactive **Queue | Browse** explorer for Poweramp, Spotify, YouTube Music, and other Android Auto-compatible players, and adds a dedicated **Diagnostics** tab inside App Settings.
+
+### Added
+- **Poweramp API Integration:** Added `PowerampApiHelper` to query Poweramp's live queue, playlists, and library tracks (`content://com.maxmpz.audioplayer.data`) and launch playback directly via Poweramp API URIs, with a one-tap **Grant Access** permission request.
+- **Diagnostics Tab in App Settings:** Added **App Settings → Diagnostics** (keeping the home screen clean) showing the active player, queue source, `MediaSession` vs platform queue counts, Poweramp status, discovered `MediaBrowserService` entries, root folders, visualizer capture status, **Run Check**, and **Copy Report**.
+
+### Changed
+- **Interactive Queue | Browse Playlist Panel:** Replaced the blind 2-level `MediaBrowser` auto-scan with an interactive **Queue | Browse** panel featuring full folder navigation, back-stack support, Android Auto–compatible root hints, multi-service fallback, and direct **Play All / Shuffle** inside playlists.
+
 ## [3.2] (versionCode 14) — 2026-12-20
 
 Fixes the flicker when the idle or fallback album-art visualizer animation loops back to its starting frame.

@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 enum class RepeatModeState {
@@ -56,6 +59,7 @@ data class MediaQueueItemState(
     val subtitle: String,
     val isActive: Boolean,
     val mediaId: String? = null,
+    val powerampUri: String? = null,
 )
 
 @Immutable
@@ -91,6 +95,9 @@ data class MediaPlaybackState(
     val queue: List<MediaQueueItemState> = emptyList(),
     val activeQueueItemId: Long? = null,
     val trackHistory: List<MediaTrackHistoryItem> = emptyList(),
+    val queueSource: MediaQueueSource = MediaQueueSource.NONE,
+    val browseStack: List<MediaBrowsePage> = emptyList(),
+    val powerampNeedsPermission: Boolean = false,
 )
 
 class MediaSessionHelper(
@@ -113,6 +120,14 @@ class MediaSessionHelper(
     )
     val state: StateFlow<MediaPlaybackState> = _state.asStateFlow()
 
+    private val _diagnostics = MutableStateFlow(
+        MediaDiagnosticsState(
+            hasNotificationAccess = hasNotificationListenerAccess(appContext),
+            powerampInstalled = PowerampApiHelper.isInstalled(appContext),
+        )
+    )
+    val diagnostics: StateFlow<MediaDiagnosticsState> = _diagnostics.asStateFlow()
+
     private var isStarted = false
     private var latestControllers: List<MediaController> = emptyList()
     private var preferredPackageName: String? = null
@@ -125,9 +140,13 @@ class MediaSessionHelper(
     private var currentTrackKey: String = ""
     private var tickerJob: Job? = null
     private var queueRetryJob: Job? = null
+    private var powerampJob: Job? = null
+    private var diagnosticsJob: Job? = null
     private var mediaBrowser: MediaBrowserCompat? = null
     private var connectedBrowserPackage: String = ""
     private var browserAttemptedPackage: String = ""
+    private var browserRootId: String = ""
+    private var isPowerampQueueActive: Boolean = false
     private var isBrowserFallbackQueue: Boolean = false
     private val browserCollectedItems = ArrayList<MediaQueueItemState>()
     private val browserVisitedIds = HashSet<String>()
@@ -322,6 +341,12 @@ class MediaSessionHelper(
     }
 
     fun selectQueueItem(item: MediaQueueItemState) {
+        val paUri = item.powerampUri
+        if (!paUri.isNullOrBlank()) {
+            PowerampApiHelper.playUri(appContext, paUri, shuffle = false)
+            markQueueItemActive(item.queueId)
+            return
+        }
         val controller = activeCompatController ?: return
         runCatching {
             val mediaId = item.mediaId
@@ -338,8 +363,14 @@ class MediaSessionHelper(
     }
 
     fun playAllFromQueue() {
-        val controller = activeCompatController ?: return
         val firstItem = _state.value.queue.firstOrNull()
+        val paUri = firstItem?.powerampUri
+        if (!paUri.isNullOrBlank()) {
+            PowerampApiHelper.playUri(appContext, paUri, shuffle = false)
+            markQueueItemActive(firstItem.queueId)
+            return
+        }
+        val controller = activeCompatController ?: return
         runCatching {
             controller.transportControls.setShuffleMode(PlaybackStateCompat.SHUFFLE_MODE_NONE)
             if (firstItem != null) {
@@ -356,9 +387,15 @@ class MediaSessionHelper(
     }
 
     fun shuffleAndPlayQueue() {
-        val controller = activeCompatController ?: return
         val queue = _state.value.queue
         val chosenItem = if (queue.isNotEmpty()) queue.random() else null
+        val paUri = chosenItem?.powerampUri
+        if (!paUri.isNullOrBlank()) {
+            PowerampApiHelper.playUri(appContext, paUri, shuffle = true)
+            markQueueItemActive(chosenItem.queueId)
+            return
+        }
+        val controller = activeCompatController ?: return
         runCatching {
             controller.transportControls.setShuffleMode(PlaybackStateCompat.SHUFFLE_MODE_ALL)
             if (chosenItem != null) {
@@ -383,8 +420,200 @@ class MediaSessionHelper(
             }
         }
         refreshActiveSessions()
-        if (_state.value.queue.isEmpty() || isBrowserFallbackQueue) {
+        val pkg = _state.value.sourcePackage
+        if (PowerampApiHelper.isPowerampPackage(pkg)) {
+            loadPowerampData(pkg, forceBrowseRoot = true)
+        }
+        if (_state.value.queue.isEmpty() || isBrowserFallbackQueue || _state.value.browseStack.isEmpty()) {
             scheduleQueueRetryAndBrowserFallback(forceBrowser = true)
+        }
+    }
+
+    fun ensureBrowseLoaded() {
+        val pkg = _state.value.sourcePackage
+        if (pkg.isBlank()) return
+        if (PowerampApiHelper.isPowerampPackage(pkg)) {
+            loadPowerampData(pkg, forceBrowseRoot = _state.value.browseStack.isEmpty())
+            if (_state.value.powerampNeedsPermission) {
+                attemptMediaBrowserFallback(pkg, force = false)
+            }
+            return
+        }
+        val browser = mediaBrowser
+        if (browser == null || !browser.isConnected || connectedBrowserPackage != pkg) {
+            attemptMediaBrowserFallback(pkg, force = true)
+        } else if (_state.value.browseStack.isEmpty() && browserRootId.isNotBlank()) {
+            loadBrowserChildren(browser, browserRootId, title = _state.value.sourceAppName.ifBlank { "Library" }, pushRoot = true, generation = browserGeneration)
+        }
+    }
+
+    fun openBrowseItem(item: MediaBrowserItemState) {
+        if (item.isPlayable && !item.isBrowsable) {
+            val paUri = item.powerampUri
+            if (!paUri.isNullOrBlank()) {
+                PowerampApiHelper.playUri(appContext, paUri, shuffle = false)
+                updateBrowseActiveItem(item.id)
+                return
+            }
+            val controller = activeCompatController ?: return
+            runCatching {
+                controller.transportControls.playFromMediaId(item.id, null)
+                if (!_state.value.isPlaying) controller.transportControls.play()
+            }
+            updateBrowseActiveItem(item.id)
+            return
+        }
+        if (!item.isBrowsable) return
+
+        // Virtual Poweramp nodes
+        if (item.id == PowerampApiHelper.NODE_QUEUE ||
+            item.id == PowerampApiHelper.NODE_PLAYLISTS ||
+            item.id == PowerampApiHelper.NODE_ALL_FILES ||
+            item.id.startsWith(PowerampApiHelper.NODE_PLAYLIST_PREFIX)
+        ) {
+            openPowerampNode(item.id, item.title)
+            return
+        }
+
+        val browser = mediaBrowser
+        if (browser != null && browser.isConnected) {
+            loadBrowserChildren(browser, item.id, title = item.title, pushRoot = false, generation = browserGeneration)
+        } else {
+            val pkg = _state.value.sourcePackage
+            if (pkg.isNotBlank()) {
+                attemptMediaBrowserFallback(pkg, force = true)
+            }
+        }
+    }
+
+    fun browseBack(): Boolean {
+        val current = _state.value.browseStack
+        if (current.size <= 1) return false
+        _state.update { it.copy(browseStack = current.dropLast(1)) }
+        return true
+    }
+
+    fun playAllFromBrowsePage(page: MediaBrowsePage, shuffle: Boolean = false) {
+        val playable = page.items.filter { it.isPlayable }
+        if (playable.isEmpty()) {
+            // Poweramp playlist node can play its URI directly
+            if (page.nodeId.startsWith(PowerampApiHelper.NODE_PLAYLIST_PREFIX)) {
+                val id = page.nodeId.removePrefix(PowerampApiHelper.NODE_PLAYLIST_PREFIX).toLongOrNull()
+                if (id != null) {
+                    PowerampApiHelper.playUri(
+                        appContext,
+                        "content://com.maxmpz.audioplayer.data/playlists/$id/files",
+                        shuffle = shuffle,
+                    )
+                }
+            }
+            return
+        }
+        val chosen = if (shuffle) playable.random() else playable.first()
+        val paUri = chosen.powerampUri
+        if (!paUri.isNullOrBlank()) {
+            if (page.nodeId.startsWith(PowerampApiHelper.NODE_PLAYLIST_PREFIX)) {
+                val id = page.nodeId.removePrefix(PowerampApiHelper.NODE_PLAYLIST_PREFIX).toLongOrNull()
+                if (id != null) {
+                    PowerampApiHelper.playUri(
+                        appContext,
+                        "content://com.maxmpz.audioplayer.data/playlists/$id/files",
+                        shuffle = shuffle,
+                    )
+                    updateBrowseActiveItem(chosen.id)
+                    return
+                }
+            }
+            PowerampApiHelper.playUri(appContext, paUri, shuffle = shuffle)
+            updateBrowseActiveItem(chosen.id)
+            return
+        }
+        val controller = activeCompatController ?: return
+        runCatching {
+            controller.transportControls.setShuffleMode(
+                if (shuffle) PlaybackStateCompat.SHUFFLE_MODE_ALL else PlaybackStateCompat.SHUFFLE_MODE_NONE,
+            )
+            controller.transportControls.playFromMediaId(chosen.id, null)
+            controller.transportControls.play()
+        }
+        updateBrowseActiveItem(chosen.id)
+    }
+
+    fun requestPowerampAccess() {
+        PowerampApiHelper.requestDataPermission(appContext)
+        scope.launch {
+            delay(700L)
+            val pkg = _state.value.sourcePackage
+            if (PowerampApiHelper.isPowerampPackage(pkg)) {
+                loadPowerampData(pkg, forceBrowseRoot = true)
+            }
+            runMediaDiagnostics()
+        }
+    }
+
+    fun runMediaDiagnostics() {
+        diagnosticsJob?.cancel()
+        diagnosticsJob = scope.launch {
+            val hasAccess = hasNotificationListenerAccess(appContext)
+            val activePkg = _state.value.sourcePackage
+            val activeName = _state.value.sourceAppName
+            val compatCount = activeCompatController?.let { runCatching { it.queue?.size ?: 0 }.getOrDefault(0) } ?: 0
+            val platformCount = activePlatformController?.let { runCatching { it.queue?.size ?: 0 }.getOrDefault(0) } ?: 0
+            val services = if (activePkg.isNotBlank()) {
+                resolveMediaBrowserComponents(activePkg).map { it.shortClassName.ifBlank { it.className } }
+            } else {
+                emptyList()
+            }
+            val probe = withContext(Dispatchers.IO) {
+                PowerampApiHelper.probe(appContext)
+            }
+            _state.update {
+                it.copy(
+                    powerampNeedsPermission = probe.accessStatus == PowerampAccessStatus.PERMISSION_DENIED,
+                )
+            }
+            _diagnostics.update { current ->
+                current.copy(
+                    activePackage = activePkg,
+                    activeAppName = activeName,
+                    hasNotificationAccess = hasAccess,
+                    sessionQueueCount = compatCount,
+                    platformQueueCount = platformCount,
+                    browserServicesFound = services,
+                    browserConnectionStatus = when {
+                        activePkg.isBlank() -> "No active player"
+                        services.isEmpty() -> "No MediaBrowserService"
+                        mediaBrowser?.isConnected == true && connectedBrowserPackage == activePkg -> "Connected"
+                        else -> current.browserConnectionStatus
+                    },
+                    powerampInstalled = probe.installed,
+                    powerampStatus = probe.statusLabel,
+                    powerampQueueCount = probe.queueCount,
+                    powerampPlaylistCount = probe.playlistCount,
+                    activeQueueSource = computePreferredQueueSource(
+                        sessionQueueCount = compatCount.coerceAtLeast(platformCount),
+                        powerampQueueCount = if (isPowerampQueueActive) _state.value.queue.size else probe.queueCount,
+                        browserTrackCount = if (isBrowserFallbackQueue) _state.value.queue.size else 0,
+                        historyCount = trackHistoryList.size,
+                    ),
+                    lastError = probe.detail.ifBlank { current.lastError },
+                    lastCheckedTimeMs = System.currentTimeMillis(),
+                )
+            }
+            if (activePkg.isNotBlank() && services.isNotEmpty() &&
+                (mediaBrowser?.isConnected != true || connectedBrowserPackage != activePkg)
+            ) {
+                attemptMediaBrowserFallback(activePkg, force = true)
+            }
+        }
+    }
+
+    private fun updateBrowseActiveItem(activeId: String) {
+        _state.update { current ->
+            val updatedStack = current.browseStack.map { page ->
+                page.copy(items = page.items.map { item -> item.copy(isActive = item.id == activeId) })
+            }
+            current.copy(browseStack = updatedStack)
         }
     }
 
@@ -526,6 +755,10 @@ class MediaSessionHelper(
             applyMetadata(compat.metadata)
             applyPlaybackState(compat.playbackState)
             applyQueue(resolveSessionQueue(compat), compat.playbackState?.activeQueueItemId)
+            _state.update { it.copy(browseStack = emptyList(), powerampNeedsPermission = false) }
+            if (PowerampApiHelper.isPowerampPackage(selectedPackage)) {
+                loadPowerampData(selectedPackage, forceBrowseRoot = true)
+            }
             if (_state.value.queue.isEmpty()) {
                 scheduleQueueRetryAndBrowserFallback(forceBrowser = false)
             }
@@ -591,6 +824,8 @@ class MediaSessionHelper(
         stopTicker()
         queueRetryJob?.cancel()
         queueRetryJob = null
+        powerampJob?.cancel()
+        powerampJob = null
         disconnectMediaBrowser()
         activeCompatController?.let { controller ->
             runCatching { controller.unregisterCallback(controllerCallback) }
@@ -602,8 +837,10 @@ class MediaSessionHelper(
         lastBasePositionMs = 0L
         lastUpdateRealtimeMs = 0L
         lastPlaybackSpeed = 1f
+        isPowerampQueueActive = false
         isBrowserFallbackQueue = false
         browserAttemptedPackage = ""
+        browserRootId = ""
     }
 
     private fun applyMetadata(metadata: MediaMetadataCompat?) {
@@ -775,11 +1012,131 @@ class MediaSessionHelper(
 
     private fun resolveSessionQueue(compat: MediaControllerCompat): List<MediaSessionCompat.QueueItem> {
         val compatQueue = runCatching { compat.queue }.getOrNull().orEmpty()
-        if (compatQueue.isNotEmpty()) return compatQueue
         val platformQueue = runCatching { activePlatformController?.queue }.getOrNull().orEmpty()
+        _diagnostics.update {
+            it.copy(
+                activePackage = _state.value.sourcePackage,
+                activeAppName = _state.value.sourceAppName,
+                hasNotificationAccess = _state.value.hasNotificationAccess,
+                sessionQueueCount = compatQueue.size,
+                platformQueueCount = platformQueue.size,
+            )
+        }
+        if (compatQueue.isNotEmpty()) return compatQueue
         if (platformQueue.isEmpty()) return emptyList()
         return platformQueue.mapNotNull { item ->
             runCatching { MediaSessionCompat.QueueItem.fromQueueItem(item) }.getOrNull()
+        }
+    }
+
+    private fun loadPowerampData(packageName: String, forceBrowseRoot: Boolean) {
+        if (!PowerampApiHelper.isPowerampPackage(packageName)) return
+        powerampJob?.cancel()
+        powerampJob = scope.launch {
+            val probe = withContext(Dispatchers.IO) { PowerampApiHelper.probe(appContext) }
+            if (_state.value.sourcePackage != packageName) return@launch
+
+            val needsPerm = probe.accessStatus == PowerampAccessStatus.PERMISSION_DENIED
+            _state.update { it.copy(powerampNeedsPermission = needsPerm) }
+            _diagnostics.update {
+                it.copy(
+                    powerampInstalled = probe.installed,
+                    powerampStatus = probe.statusLabel,
+                    powerampQueueCount = probe.queueCount,
+                    powerampPlaylistCount = probe.playlistCount,
+                    lastError = probe.detail,
+                    lastCheckedTimeMs = System.currentTimeMillis(),
+                )
+            }
+
+            if (probe.accessStatus == PowerampAccessStatus.GRANTED || probe.accessStatus == PowerampAccessStatus.EMPTY) {
+                val paQueue = withContext(Dispatchers.IO) {
+                    PowerampApiHelper.queryQueue(appContext, activeTitle = _state.value.title)
+                }
+                if (_state.value.sourcePackage != packageName) return@launch
+
+                if (paQueue.isNotEmpty() && (_state.value.queue.isEmpty() || isPowerampQueueActive || isBrowserFallbackQueue)) {
+                    isPowerampQueueActive = true
+                    isBrowserFallbackQueue = false
+                    _state.update {
+                        it.copy(
+                            queue = paQueue,
+                            queueSource = MediaQueueSource.POWERAMP_API,
+                        )
+                    }
+                    _diagnostics.update { it.copy(activeQueueSource = MediaQueueSource.POWERAMP_API) }
+                }
+
+                if (forceBrowseRoot || _state.value.browseStack.isEmpty()) {
+                    val rootPage = MediaBrowsePage(
+                        nodeId = PowerampApiHelper.NODE_ROOT,
+                        title = "Poweramp",
+                        items = PowerampApiHelper.buildRootBrowseItems(
+                            queueCount = paQueue.size.coerceAtLeast(probe.queueCount),
+                            playlistCount = probe.playlistCount,
+                        ),
+                    )
+                    _state.update { it.copy(browseStack = listOf(rootPage)) }
+                }
+            } else if (needsPerm) {
+                // Still try Android Auto MediaBrowser fallback in case Poweramp allows it
+                attemptMediaBrowserFallback(packageName, force = false)
+            }
+        }
+    }
+
+    private fun openPowerampNode(nodeId: String, title: String) {
+        val loadingPage = MediaBrowsePage(nodeId = nodeId, title = title, isLoading = true)
+        _state.update { it.copy(browseStack = it.browseStack + loadingPage) }
+        powerampJob?.cancel()
+        powerampJob = scope.launch {
+            val items = withContext(Dispatchers.IO) {
+                when {
+                    nodeId == PowerampApiHelper.NODE_QUEUE -> {
+                        PowerampApiHelper.queryQueue(appContext, activeTitle = _state.value.title).map { q ->
+                            MediaBrowserItemState(
+                                id = q.powerampUri ?: q.mediaId ?: q.queueId.toString(),
+                                title = q.title,
+                                subtitle = q.subtitle,
+                                isBrowsable = false,
+                                isPlayable = true,
+                                queueId = q.queueId,
+                                isActive = q.isActive,
+                                powerampUri = q.powerampUri,
+                            )
+                        }
+                    }
+                    nodeId == PowerampApiHelper.NODE_PLAYLISTS -> {
+                        PowerampApiHelper.queryPlaylists(appContext)
+                    }
+                    nodeId == PowerampApiHelper.NODE_ALL_FILES -> {
+                        PowerampApiHelper.queryAllFiles(appContext, activeTitle = _state.value.title)
+                    }
+                    nodeId.startsWith(PowerampApiHelper.NODE_PLAYLIST_PREFIX) -> {
+                        val id = nodeId.removePrefix(PowerampApiHelper.NODE_PLAYLIST_PREFIX).toLongOrNull()
+                        if (id != null) {
+                            PowerampApiHelper.queryPlaylistTracks(appContext, id, activeTitle = _state.value.title)
+                        } else {
+                            emptyList()
+                        }
+                    }
+                    else -> emptyList()
+                }
+            }
+            _state.update { current ->
+                val updated = current.browseStack.map { page ->
+                    if (page.nodeId == nodeId && page.isLoading) {
+                        page.copy(
+                            items = items,
+                            isLoading = false,
+                            error = if (items.isEmpty()) "No tracks found in this folder" else null,
+                        )
+                    } else {
+                        page
+                    }
+                }
+                current.copy(browseStack = updated)
+            }
         }
     }
 
@@ -798,7 +1155,10 @@ class MediaSessionHelper(
                     return@launch
                 }
             }
-            if (forceBrowser || _state.value.queue.isEmpty()) {
+            if (PowerampApiHelper.isPowerampPackage(targetPackage)) {
+                loadPowerampData(targetPackage, forceBrowseRoot = forceBrowser)
+            }
+            if (forceBrowser || _state.value.queue.isEmpty() || _state.value.browseStack.isEmpty()) {
                 attemptMediaBrowserFallback(targetPackage, force = forceBrowser)
             }
         }
@@ -809,6 +1169,7 @@ class MediaSessionHelper(
         browserPendingSubscriptions = 0
         browserCollectedItems.clear()
         browserVisitedIds.clear()
+        browserRootId = ""
         mediaBrowser?.let { browser ->
             runCatching {
                 if (browser.isConnected) browser.disconnect()
@@ -821,70 +1182,139 @@ class MediaSessionHelper(
     private fun attemptMediaBrowserFallback(packageName: String, force: Boolean) {
         if (packageName.isBlank()) return
         if (!force && browserAttemptedPackage == packageName) return
-        if (mediaBrowser != null && connectedBrowserPackage == packageName && !force) return
+        if (mediaBrowser?.isConnected == true && connectedBrowserPackage == packageName && !force) return
         browserAttemptedPackage = packageName
 
-        val browserComponent = resolveMediaBrowserComponent(packageName) ?: return
+        val components = resolveMediaBrowserComponents(packageName)
+        _diagnostics.update {
+            it.copy(
+                activePackage = packageName,
+                browserServicesFound = components.map { c -> c.shortClassName.ifBlank { c.className } },
+                browserConnectionStatus = if (components.isEmpty()) "No MediaBrowserService" else "Connecting…",
+                browserRootFolders = emptyList(),
+                lastCheckedTimeMs = System.currentTimeMillis(),
+            )
+        }
+        if (components.isEmpty()) return
+
         disconnectMediaBrowser()
         val generation = browserGeneration
         connectedBrowserPackage = packageName
+        connectNextBrowserComponent(components, index = 0, packageName = packageName, generation = generation)
+    }
+
+    private fun connectNextBrowserComponent(
+        components: List<ComponentName>,
+        index: Int,
+        packageName: String,
+        generation: Int,
+    ) {
+        if (generation != browserGeneration) return
+        if (index >= components.size) {
+            _diagnostics.update {
+                it.copy(
+                    browserConnectionStatus = "Connection rejected or failed",
+                    lastError = "Tried ${components.size} service(s) for $packageName",
+                )
+            }
+            disconnectMediaBrowser()
+            return
+        }
+        val component = components[index]
+        val rootHints = Bundle().apply {
+            putBoolean("android.media.browse.CONTENT_STYLE_SUPPORTED", true)
+            putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 1)
+            putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 1)
+            putBoolean("android.service.media.extra.RECENT", false)
+            putBoolean("android.service.media.extra.SUGGESTED", false)
+        }
 
         val connectionCallback = object : MediaBrowserCompat.ConnectionCallback() {
             override fun onConnected() {
                 if (generation != browserGeneration) return
                 val browser = mediaBrowser ?: return
                 val rootId = runCatching { browser.root }.getOrNull()?.takeIf { it.isNotBlank() } ?: run {
-                    disconnectMediaBrowser()
+                    _diagnostics.update {
+                        it.copy(browserConnectionStatus = "Connected (empty root)")
+                    }
+                    connectNextBrowserComponent(components, index + 1, packageName, generation)
                     return
                 }
-                browserCollectedItems.clear()
-                browserVisitedIds.clear()
-                browserPendingSubscriptions = 0
-                subscribeBrowserNode(browser, rootId, depth = 0, generation = generation)
+                browserRootId = rootId
+                _diagnostics.update {
+                    it.copy(
+                        browserConnectionStatus = "Connected",
+                        browserRootId = rootId,
+                        lastError = "",
+                    )
+                }
+                loadBrowserChildren(
+                    browser = browser,
+                    nodeId = rootId,
+                    title = _state.value.sourceAppName.ifBlank { "Library" },
+                    pushRoot = true,
+                    generation = generation,
+                )
             }
 
             override fun onConnectionSuspended() {
-                if (generation == browserGeneration) disconnectMediaBrowser()
+                if (generation == browserGeneration) {
+                    _diagnostics.update { it.copy(browserConnectionStatus = "Suspended") }
+                }
             }
 
             override fun onConnectionFailed() {
-                if (generation == browserGeneration) disconnectMediaBrowser()
+                if (generation != browserGeneration) return
+                runCatching { mediaBrowser?.disconnect() }
+                mediaBrowser = null
+                connectNextBrowserComponent(components, index + 1, packageName, generation)
             }
         }
 
         runCatching {
             val browser = MediaBrowserCompat(
                 appContext,
-                browserComponent,
+                component,
                 connectionCallback,
-                null,
+                rootHints,
             )
             mediaBrowser = browser
             browser.connect()
-        }.onFailure {
-            disconnectMediaBrowser()
+        }.onFailure { error ->
+            _diagnostics.update {
+                it.copy(lastError = error.message ?: error.javaClass.simpleName)
+            }
+            connectNextBrowserComponent(components, index + 1, packageName, generation)
         }
     }
 
-    private fun resolveMediaBrowserComponent(packageName: String): ComponentName? {
+    private fun resolveMediaBrowserComponents(packageName: String): List<ComponentName> {
         val intent = Intent(MediaBrowserServiceCompat.SERVICE_INTERFACE).setPackage(packageName)
         val services = runCatching {
             packageManager.queryIntentServices(intent, 0)
         }.getOrNull().orEmpty()
-        val info = services.firstOrNull()?.serviceInfo ?: return null
-        return ComponentName(info.packageName, info.name)
+        return services.mapNotNull { resolveInfo ->
+            val info = resolveInfo.serviceInfo ?: return@mapNotNull null
+            ComponentName(info.packageName, info.name)
+        }.distinct()
     }
 
-    private fun subscribeBrowserNode(
+    private fun loadBrowserChildren(
         browser: MediaBrowserCompat,
         nodeId: String,
-        depth: Int,
+        title: String,
+        pushRoot: Boolean,
         generation: Int,
     ) {
         if (generation != browserGeneration) return
-        if (!browserVisitedIds.add(nodeId)) return
-        if (browserCollectedItems.size >= MAX_QUEUE_ITEMS) return
-        browserPendingSubscriptions++
+        val loadingPage = MediaBrowsePage(nodeId = nodeId, title = title, isLoading = true)
+        if (!isPowerampQueueActive || !PowerampApiHelper.isPowerampPackage(_state.value.sourcePackage)) {
+            _state.update { current ->
+                val nextStack = if (pushRoot) listOf(loadingPage) else current.browseStack + loadingPage
+                current.copy(browseStack = nextStack)
+            }
+        }
+
         browser.subscribe(
             nodeId,
             object : MediaBrowserCompat.SubscriptionCallback() {
@@ -894,73 +1324,117 @@ class MediaSessionHelper(
                 ) {
                     if (generation != browserGeneration) return
                     runCatching { browser.unsubscribe(parentId, this) }
-                    browserPendingSubscriptions = (browserPendingSubscriptions - 1).coerceAtLeast(0)
 
-                    val playable = ArrayList<MediaBrowserCompat.MediaItem>()
-                    val browsable = ArrayList<Pair<String, String>>()
-                    for (item in children) {
-                        val desc = item.description
-                        val id = item.mediaId ?: continue
-                        val title = desc.title?.toString()?.trim().orEmpty()
-                        if (item.isPlayable && title.isNotEmpty()) {
-                            playable.add(item)
-                        } else if (item.isBrowsable) {
-                            browsable.add(id to title)
-                        }
-                    }
+                    val pageItems = ArrayList<MediaBrowserItemState>(children.size)
+                    val rootFolderNames = ArrayList<String>()
+                    val playableAsQueue = ArrayList<MediaQueueItemState>()
 
-                    for (item in playable) {
-                        if (browserCollectedItems.size >= MAX_QUEUE_ITEMS) break
+                    children.forEachIndexed { idx, item ->
                         val desc = item.description
-                        val title = desc.title?.toString()?.trim().orEmpty()
-                        val subtitle = desc.subtitle?.toString()?.trim()
+                        val id = item.mediaId ?: desc.mediaId ?: return@forEachIndexed
+                        val itemTitle = desc.title?.toString()?.trim().orEmpty()
+                            .ifBlank { return@forEachIndexed }
+                        val itemSubtitle = desc.subtitle?.toString()?.trim()
                             ?.takeIf { it.isNotEmpty() }
                             ?: desc.description?.toString()?.trim().orEmpty()
-                        val syntheticId = -(browserCollectedItems.size + 1L)
-                        browserCollectedItems.add(
-                            MediaQueueItemState(
-                                queueId = syntheticId,
-                                title = title,
-                                subtitle = subtitle,
-                                isActive = title.equals(_state.value.title, ignoreCase = true) &&
-                                    _state.value.title.isNotBlank(),
-                                mediaId = item.mediaId,
+                        if (item.isBrowsable) rootFolderNames.add(itemTitle)
+                        val activeMatch = itemTitle.equals(_state.value.title, ignoreCase = true) &&
+                            _state.value.title.isNotBlank()
+                        pageItems.add(
+                            MediaBrowserItemState(
+                                id = id,
+                                title = itemTitle,
+                                subtitle = itemSubtitle,
+                                isBrowsable = item.isBrowsable,
+                                isPlayable = item.isPlayable,
+                                queueId = -(idx + 1L),
+                                isActive = activeMatch,
                             ),
                         )
-                    }
-
-                    if (browserCollectedItems.size < MAX_QUEUE_ITEMS && depth < MAX_BROWSER_DEPTH) {
-                        val preferred = selectPreferredBrowseNodeIds(browsable)
-                        for (childId in preferred) {
-                            subscribeBrowserNode(browser, childId, depth + 1, generation)
+                        if (item.isPlayable && playableAsQueue.size < MAX_QUEUE_ITEMS) {
+                            playableAsQueue.add(
+                                MediaQueueItemState(
+                                    queueId = -(idx + 1L),
+                                    title = itemTitle,
+                                    subtitle = itemSubtitle,
+                                    isActive = activeMatch,
+                                    mediaId = id,
+                                ),
+                            )
                         }
                     }
 
-                    if (browserCollectedItems.isNotEmpty() && (_state.value.queue.isEmpty() || isBrowserFallbackQueue)) {
-                        isBrowserFallbackQueue = true
-                        val snapshot = browserCollectedItems.toList()
+                    if (pushRoot) {
+                        _diagnostics.update {
+                            it.copy(
+                                browserRootFolders = rootFolderNames,
+                                browserConnectionStatus = "Connected (${children.size} items)",
+                            )
+                        }
+                    }
+
+                    // Keep Poweramp virtual root if Poweramp API already loaded it
+                    val keepPowerampRoot = pushRoot &&
+                        PowerampApiHelper.isPowerampPackage(_state.value.sourcePackage) &&
+                        !_state.value.powerampNeedsPermission &&
+                        _state.value.browseStack.firstOrNull()?.nodeId == PowerampApiHelper.NODE_ROOT
+
+                    if (!keepPowerampRoot) {
+                        val loadedPage = MediaBrowsePage(
+                            nodeId = nodeId,
+                            title = title,
+                            items = pageItems,
+                            isLoading = false,
+                            error = if (pageItems.isEmpty()) "No items returned by player" else null,
+                        )
                         _state.update { current ->
-                            if (current.sourcePackage == connectedBrowserPackage &&
-                                (current.queue.isEmpty() || isBrowserFallbackQueue)
-                            ) {
-                                current.copy(queue = snapshot)
+                            val updatedStack = if (pushRoot) {
+                                listOf(loadedPage)
+                            } else {
+                                current.browseStack.map { existing ->
+                                    if (existing.nodeId == nodeId && existing.isLoading) loadedPage else existing
+                                }
+                            }
+                            current.copy(browseStack = updatedStack)
+                        }
+                    }
+
+                    if (playableAsQueue.isNotEmpty() && _state.value.queue.isEmpty() && !isPowerampQueueActive) {
+                        isBrowserFallbackQueue = true
+                        _state.update { current ->
+                            if (current.queue.isEmpty() && !isPowerampQueueActive) {
+                                current.copy(
+                                    queue = playableAsQueue,
+                                    queueSource = MediaQueueSource.MEDIA_BROWSER,
+                                )
                             } else {
                                 current
                             }
                         }
-                    }
-
-                    if (browserPendingSubscriptions == 0 || browserCollectedItems.size >= MAX_QUEUE_ITEMS) {
-                        disconnectMediaBrowser()
+                        _diagnostics.update { it.copy(activeQueueSource = MediaQueueSource.MEDIA_BROWSER) }
                     }
                 }
 
                 override fun onError(parentId: String) {
                     if (generation != browserGeneration) return
                     runCatching { browser.unsubscribe(parentId, this) }
-                    browserPendingSubscriptions = (browserPendingSubscriptions - 1).coerceAtLeast(0)
-                    if (browserPendingSubscriptions == 0) {
-                        disconnectMediaBrowser()
+                    if (pushRoot) {
+                        _diagnostics.update {
+                            it.copy(
+                                browserConnectionStatus = "Root browse error",
+                                lastError = "Failed to load children for root $parentId",
+                            )
+                        }
+                    }
+                    _state.update { current ->
+                        val updatedStack = current.browseStack.map { existing ->
+                            if (existing.nodeId == nodeId && existing.isLoading) {
+                                existing.copy(isLoading = false, error = "Unable to load this folder")
+                            } else {
+                                existing
+                            }
+                        }
+                        current.copy(browseStack = updatedStack)
                     }
                 }
             },
@@ -995,21 +1469,35 @@ class MediaSessionHelper(
             .toList()
 
         if (items.isNotEmpty()) {
+            isPowerampQueueActive = false
             isBrowserFallbackQueue = false
-            disconnectMediaBrowser()
             _state.update {
                 it.copy(
                     queue = items,
                     activeQueueItemId = normalizedActiveId,
+                    queueSource = MediaQueueSource.MEDIA_SESSION,
                 )
             }
-        } else if (!isBrowserFallbackQueue) {
+            _diagnostics.update {
+                it.copy(
+                    sessionQueueCount = items.size,
+                    activeQueueSource = MediaQueueSource.MEDIA_SESSION,
+                )
+            }
+        } else if (!isBrowserFallbackQueue && !isPowerampQueueActive) {
+            val fallbackSource = if (trackHistoryList.isNotEmpty()) {
+                MediaQueueSource.RECENT_HISTORY
+            } else {
+                MediaQueueSource.NONE
+            }
             _state.update {
                 it.copy(
                     queue = emptyList(),
                     activeQueueItemId = normalizedActiveId,
+                    queueSource = fallbackSource,
                 )
             }
+            _diagnostics.update { it.copy(activeQueueSource = fallbackSource) }
         }
     }
 

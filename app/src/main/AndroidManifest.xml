@@ -53,6 +53,8 @@
         <intent>
             <action android:name="android.intent.action.DIAL" />
         </intent>
+        <package android:name="com.maxmpz.audioplayer" />
+        <provider android:authorities="com.maxmpz.audioplayer.data" />
     </queries>
 
     <application

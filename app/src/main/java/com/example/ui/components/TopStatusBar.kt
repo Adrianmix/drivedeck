@@ -64,6 +64,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -76,6 +77,7 @@ import com.example.system.NetworkType
 import com.example.system.WeatherCondition
 import com.example.system.WeatherState
 import com.example.ui.theme.DriveDeckTheme
+import com.example.ui.theme.PersianFontFamily
 import com.example.ui.theme.TabularFigures
 
 @Composable
@@ -96,6 +98,7 @@ fun TopStatusBar(
     onBluetoothClick: () -> Unit,
     onRequestBluetoothPermission: () -> Unit,
     modifier: Modifier = Modifier,
+    isShamsiDate: Boolean = false,
 ) {
     val clockCd = stringResource(R.string.cd_toggle_clock_format)
     val clockInteraction = remember { MutableInteractionSource() }
@@ -144,12 +147,23 @@ fun TopStatusBar(
                 if (formattedDate.isNotBlank()) {
                     Text(
                         text = formattedDate,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.5.sp,
-                            lineHeight = 11.sp,
-                        ),
+                        style = if (isShamsiDate) {
+                            MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = PersianFontFamily,
+                                fontSize = 10.sp,
+                                lineHeight = 13.sp,
+                                textDirection = TextDirection.Rtl,
+                            )
+                        } else {
+                            MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                lineHeight = 11.sp,
+                            )
+                        },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("status_bar_date"),
                     )
                 }
             }

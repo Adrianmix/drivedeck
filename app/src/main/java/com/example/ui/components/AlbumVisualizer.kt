@@ -42,11 +42,17 @@ import kotlin.math.sin
 
 private const val TWO_PI = (PI * 2.0).toFloat()
 private const val SILK_SEGMENTS = 64
-private const val PRISM_SEGMENTS = 60
+private const val PRISM_SEGMENTS = 96
 private const val DEFAULT_RADIAL_BARS = 44
 private const val BAND_COUNT = 12
 private const val NORMAL_VISUALIZER_STRENGTH = 0.85f
 private const val IDLE_VISUALIZER_STRENGTH = 0.62f
+private const val ONE_TWENTY_DEG = (TWO_PI / 3.0).toFloat()
+private const val TWO_FORTY_DEG = (TWO_PI * 2.0 / 3.0).toFloat()
+
+private val PURE_PRISM_RED = Color(0xFFFF0000)
+private val PURE_PRISM_GREEN = Color(0xFF00FF00)
+private val PURE_PRISM_BLUE = Color(0xFF0000FF)
 
 private val SILK_THETA = FloatArray(SILK_SEGMENTS + 1) { s -> (s.toFloat() / SILK_SEGMENTS) * TWO_PI }
 private val SILK_COS = FloatArray(SILK_SEGMENTS + 1) { s -> cos(SILK_THETA[s]) }
@@ -63,7 +69,7 @@ private val RADIAL_SIN = FloatArray(DEFAULT_RADIAL_BARS) { i ->
     sin((i.toFloat() / DEFAULT_RADIAL_BARS) * TWO_PI - (PI / 2.0).toFloat())
 }
 
-private val AMBIENT_GLOW_LAYERS = floatArrayOf(1.0f, 0.20f, 0.66f, 0.34f, 0.38f, 0.56f)
+private val AMBIENT_GLOW_LAYERS = floatArrayOf(1.0f, 0.18f, 0.68f, 0.34f, 0.40f, 0.48f, 0.18f, 0.64f)
 private val PREVIEW_SAMPLE_BANDS = floatArrayOf(
     0.85f, 0.45f, 0.72f, 0.92f, 0.50f, 0.78f, 0.42f, 0.88f, 0.62f, 0.76f, 0.48f, 0.82f,
 )
@@ -227,9 +233,8 @@ fun AlbumVisualizerBackdrop(
                 isPlaying = isPlaying,
                 colors = autoColors,
                 path = pathCache,
-                highlightColor = peakHighlightColor,
-                ringThicknessPx = (maxOutset * 0.34f * (0.85f + 0.15f * safeScale))
-                    .coerceIn(4.dp.toPx(), 14.dp.toPx()),
+                ringThicknessPx = (maxOutset * 0.26f * (0.85f + 0.15f * safeScale))
+                    .coerceIn(4.dp.toPx(), 10.dp.toPx()),
             )
 
             VisualizerStyle.RADIAL_BARS -> drawRadialBars(
@@ -286,7 +291,6 @@ fun VisualizerStylePreview(
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
-    val previewHighlight = MaterialTheme.colorScheme.onSurface
     val pathCache = remember { Path() }
     val silkBrushCache = remember { SilkBrushCache() }
 
@@ -319,18 +323,17 @@ fun VisualizerStylePreview(
                     center = center,
                     baseRadius = innerR,
                     maxOutset = previewOutset,
-                    bass = 0.85f,
-                    mid = 0.78f,
-                    treble = 0.82f,
-                    phase = 0.8f,
-                    volume = 0.95f,
+                    bass = 0.92f,
+                    mid = 0.88f,
+                    treble = 0.90f,
+                    phase = 0.55f,
+                    volume = 1.0f,
                     isPlaying = true,
                     colors = autoColors,
                     path = pathCache,
-                    highlightColor = previewHighlight,
-                    ringThicknessPx = 4.5.dp.toPx(),
+                    ringThicknessPx = 3.2.dp.toPx(),
                 )
-                drawCircle(color = autoColors.cardSurfaceTop, radius = innerR * 0.96f, center = center)
+                drawCircle(color = autoColors.cardSurfaceTop, radius = innerR, center = center)
             }
 
             VisualizerStyle.RADIAL_BARS -> {
@@ -490,20 +493,21 @@ private fun DrawScope.drawSilkWaves(
     strokeWidthPx: Float = 1.15.dp.toPx(),
 ) {
     val activeFactor = volume
-    val rawMaxReach = maxOutset * (0.50f + 0.46f * activeFactor.coerceAtMost(1.15f))
-    // Guarantee outermost silk contour stays strictly within canvas bounds (3dp offset + 0.56*reach + 0.76*1.1*reach)
-    val safeMaxReach = ((maxOutset - 3.dp.toPx() - strokeWidthPx).coerceAtLeast(2f)) / 1.42f
+    val rawMaxReach = maxOutset * (0.52f + 0.46f * activeFactor.coerceAtMost(1.15f))
+    // Guarantee outermost silk contour stays strictly within canvas bounds
+    val safeMaxReach = ((maxOutset - strokeWidthPx).coerceAtLeast(2f)) / 1.38f
     val maxReach = minOf(rawMaxReach, safeMaxReach)
     val sweepBrush = brushCache.sweepBrush(center, colors)
 
-    // Soft ambient radial glow beneath the silk contours
+    // Soft ambient radial glow starting flush behind the artwork edge with no moat/gap
     if (activeFactor > 0.02f) {
-        val ambientRadius = (baseRadius + maxReach * 1.12f).coerceAtMost(baseRadius + maxOutset)
+        val ambientRadius = (baseRadius + maxReach * 1.18f).coerceAtMost(baseRadius + maxOutset)
+        val edgeStop = (baseRadius / ambientRadius.coerceAtLeast(1f)).coerceIn(0.28f, 0.84f)
         drawCircle(
             brush = Brush.radialGradient(
-                0f to colors.vizViolet.copy(alpha = 0f),
-                0.58f to colors.vizBlue.copy(alpha = 0.14f * activeFactor),
-                0.82f to colors.vizMagenta.copy(alpha = 0.09f * activeFactor),
+                0f to colors.vizViolet.copy(alpha = 0.30f * activeFactor),
+                edgeStop to colors.vizBlue.copy(alpha = 0.24f * activeFactor),
+                (edgeStop + (1f - edgeStop) * 0.55f) to colors.vizMagenta.copy(alpha = 0.11f * activeFactor),
                 1f to colors.vizCyan.copy(alpha = 0f),
                 center = center,
                 radius = ambientRadius,
@@ -513,13 +517,13 @@ private fun DrawScope.drawSilkWaves(
         )
     }
 
-    // Crisp double inner border ring around the circular art (matches reference image)
+    // Flush inner collar overlapping baseRadius so zero gap ever appears under the artwork
     drawCircle(
         brush = sweepBrush,
-        radius = baseRadius + 2.dp.toPx(),
+        radius = baseRadius,
         center = center,
-        alpha = (0.35f + 0.55f * activeFactor).coerceIn(0f, 0.92f),
-        style = Stroke(width = 1.6.dp.toPx()),
+        alpha = (0.48f + 0.44f * activeFactor).coerceIn(0f, 0.94f),
+        style = Stroke(width = 3.2.dp.toPx()),
     )
 
     val bandCount = bands.size.coerceAtLeast(1)
@@ -527,11 +531,11 @@ private fun DrawScope.drawSilkWaves(
 
     for (layer in 0 until layerCount) {
         val layerFrac = (layer + 1).toFloat() / layerCount.toFloat()
-        val baseOffset = baseRadius + 3.dp.toPx() + (layerFrac * maxReach * 0.56f)
+        val baseOffset = (baseRadius - 0.5.dp.toPx()).coerceAtLeast(0f) + (layerFrac * maxReach * 0.52f)
         val waveAmp = maxReach * (0.18f + 0.58f * layerFrac)
         val layerPhase = phase + (layer * 0.18f)
-        val alpha = ((0.76f - layerFrac * 0.56f) * (0.28f + 0.72f * activeFactor))
-            .coerceIn(0.05f, 0.85f)
+        val alpha = ((0.80f - layerFrac * 0.54f) * (0.30f + 0.70f * activeFactor))
+            .coerceIn(0.06f, 0.88f)
 
         path.reset()
         for (s in 0..SILK_SEGMENTS) {
@@ -572,38 +576,49 @@ private fun DrawScope.drawPrismRgb(
     isPlaying: Boolean,
     colors: AutomotiveColors,
     path: Path,
-    highlightColor: Color,
-    ringThicknessPx: Float = 9.dp.toPx(),
+    ringThicknessPx: Float = 8.dp.toPx(),
 ) {
     val activeFactor = volume
-    val effectiveThickness = ringThicknessPx.coerceIn(
-        3.5.dp.toPx(),
-        (maxOutset * 0.42f).coerceAtLeast(4.dp.toPx()),
+    val effectiveCore = ringThicknessPx.coerceIn(
+        2.8.dp.toPx(),
+        (maxOutset * 0.34f).coerceAtLeast(3.dp.toPx()),
     )
-    val rawMaxDeform = maxOutset * (0.36f + 0.34f * activeFactor.coerceAtMost(1.25f))
-    // Peak extent: ringThickness*0.42 + amp*0.76 + amp*0.34 + ringThickness*0.5 <= maxOutset
-    val safeMaxDeform = ((maxOutset - effectiveThickness * 0.96f).coerceAtLeast(2f)) / 1.38f
-    val maxDeform = minOf(rawMaxDeform, safeMaxDeform)
-    val baseRingR = baseRadius + effectiveThickness * 0.42f + (maxOutset * 0.14f).coerceAtLeast(1.dp.toPx())
-    val blendMode = if (colors.isDark) BlendMode.Screen else BlendMode.SrcOver
-    val channelAlpha = if (colors.isDark) {
-        (0.68f + 0.28f * activeFactor.coerceAtMost(1.1f)).coerceIn(0.55f, 0.95f)
-    } else {
-        (0.45f + 0.38f * activeFactor.coerceAtMost(1.1f)).coerceIn(0.32f, 0.84f)
-    }
+    val baseRingR = baseRadius + effectiveCore
+    val budget = (maxOutset - effectiveCore - 1.dp.toPx()).coerceAtLeast(2f)
+    // Cap drift below half the core thickness so all 3 channels always cover baseRadius,
+    // guaranteeing an unbroken solid white ring hugging the artwork with zero gap.
+    val maxDrift = minOf(budget * 0.24f, effectiveCore * 0.44f)
+    val maxLobe = (budget - maxDrift).coerceAtLeast(1.5f)
+    val blendMode = if (colors.isDark) BlendMode.Plus else BlendMode.SrcOver
+    val channelAlpha = if (colors.isDark) 1f else 0.74f
 
-    val stroke = Stroke(width = effectiveThickness, cap = StrokeCap.Round)
+    // Solid filled organic shapes extending strictly outward from behind baseRadius.
+    // Under additive BlendMode.Plus, R+G+B overlap forms pure WHITE at the inner ring,
+    // pairwise overlaps form vivid YELLOW / CYAN / MAGENTA, and outer peaks are pure R / G / B.
+    fun drawRgbChannel(
+        color: Color,
+        energy: Float,
+        phaseOffset: Float,
+        primaryHarmonic: Float,
+        secondaryHarmonic: Float,
+        primaryDir: Float,
+    ) {
+        val energyFactor = (0.34f + 0.66f * energy.coerceAtMost(1.15f) * activeFactor.coerceAtMost(1.15f))
+            .coerceIn(0.28f, 1.0f)
+        val driftAmp = maxDrift * (0.55f + 0.45f * energyFactor)
+        val lobeAmp = maxLobe * energyFactor
+        val offsetX = cos(phase + phaseOffset) * driftAmp
+        val offsetY = sin(phase + phaseOffset) * driftAmp
 
-    fun drawRgbChannel(color: Color, energy: Float, phaseOffset: Float, harmonic: Float) {
-        val amp = maxDeform * (0.32f + 0.92f * energy.coerceAtMost(1.15f))
-        val offsetX = cos(phase + phaseOffset) * (amp * 0.36f)
-        val offsetY = sin(phase + phaseOffset) * (amp * 0.36f)
         path.reset()
         for (s in 0..PRISM_SEGMENTS) {
             val theta = PRISM_THETA[s]
-            val wobble = 0.58f * sin(theta * harmonic + phase + phaseOffset) +
-                0.42f * cos(theta * 2f - phase + phaseOffset)
-            val r = baseRingR + (amp * 0.72f * wobble).coerceAtLeast(-effectiveThickness * 0.22f)
+            // Exact integer multipliers (±1f) on phase keep the 0..2π loop completely seamless.
+            val wobble = 0.5f + 0.5f * (
+                0.62f * sin(theta * primaryHarmonic + primaryDir * phase + phaseOffset) +
+                    0.38f * cos(theta * secondaryHarmonic - primaryDir * phase + phaseOffset)
+                )
+            val r = baseRingR + lobeAmp * wobble
             val x = center.x + offsetX + r * PRISM_COS[s]
             val y = center.y + offsetY + r * PRISM_SIN[s]
             if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
@@ -612,13 +627,11 @@ private fun DrawScope.drawPrismRgb(
         drawPath(
             path = path,
             color = color.copy(alpha = channelAlpha),
-            style = stroke,
             blendMode = blendMode,
         )
     }
 
     if (colors.isDark) {
-        // Screen-blend RGB ribbons inside an offscreen layer so overlaps mix vibrantly without clipping to white
         drawIntoCanvas { canvas ->
             val saved = canvas.nativeCanvas.saveLayer(
                 0f,
@@ -627,25 +640,23 @@ private fun DrawScope.drawPrismRgb(
                 size.height,
                 null,
             )
-            drawRgbChannel(colors.vizRed, bass, 0f, 3f)
-            drawRgbChannel(colors.vizGreen, mid, 2.09f, 4f)
-            drawRgbChannel(colors.vizRgbBlue, treble, 4.19f, 5f)
+            drawRgbChannel(PURE_PRISM_RED, bass, 0f, 2f, 3f, 1f)
+            drawRgbChannel(PURE_PRISM_GREEN, mid, ONE_TWENTY_DEG, 2f, 3f, -1f)
+            drawRgbChannel(PURE_PRISM_BLUE, treble, TWO_FORTY_DEG, 3f, 2f, 1f)
             canvas.nativeCanvas.restoreToCount(saved)
         }
     } else {
-        drawRgbChannel(colors.vizRed, bass, 0f, 3f)
-        drawRgbChannel(colors.vizGreen, mid, 2.09f, 4f)
-        drawRgbChannel(colors.vizRgbBlue, treble, 4.19f, 5f)
+        drawRgbChannel(PURE_PRISM_RED, bass, 0f, 2f, 3f, 1f)
+        drawRgbChannel(PURE_PRISM_GREEN, mid, ONE_TWENTY_DEG, 2f, 3f, -1f)
+        drawRgbChannel(PURE_PRISM_BLUE, treble, TWO_FORTY_DEG, 3f, 2f, 1f)
+        // Subtle crisp white inner ring on light mode hugging the artwork directly
+        drawCircle(
+            color = Color.White.copy(alpha = 0.92f),
+            radius = baseRadius + effectiveCore * 0.42f,
+            center = center,
+            style = Stroke(width = effectiveCore * 0.84f),
+        )
     }
-
-    // Subtle crisp inner edge ring hugging the circular artwork without washing out the RGB ribbons
-    drawCircle(
-        color = lerp(highlightColor, colors.vizCyan, 0.25f)
-            .copy(alpha = (0.38f + 0.22f * activeFactor.coerceAtMost(1.1f)).coerceIn(0f, 0.64f)),
-        radius = baseRadius + 1.dp.toPx(),
-        center = center,
-        style = Stroke(width = 1.4.dp.toPx()),
-    )
 }
 
 private fun DrawScope.drawRadialBars(
@@ -660,20 +671,19 @@ private fun DrawScope.drawRadialBars(
     barCount: Int = DEFAULT_RADIAL_BARS,
 ) {
     val activeFactor = volume
-    val innerGap = 5.dp.toPx().coerceAtMost(maxOutset * 0.25f)
-    val startR = baseRadius + innerGap
+    val startR = (baseRadius - 1.5.dp.toPx()).coerceAtLeast(0f)
     val barWidth = (2.dp.toPx() * (if (barCount < 30) 1.0f else 1.3f))
-    val rawMaxBarLen = maxOutset * (0.45f + 0.50f * activeFactor.coerceAtMost(1.15f))
-    val safeMaxBarLen = (maxOutset - innerGap - 3.dp.toPx() - barWidth * 0.5f).coerceAtLeast(2f)
+    val rawMaxBarLen = maxOutset * (0.48f + 0.50f * activeFactor.coerceAtMost(1.15f))
+    val safeMaxBarLen = (maxOutset - 1.dp.toPx() - barWidth * 0.5f).coerceAtLeast(2f)
     val maxBarLen = minOf(rawMaxBarLen, safeMaxBarLen)
     val bandCount = bands.size.coerceAtLeast(1)
     val useLookup = barCount == DEFAULT_RADIAL_BARS
 
     drawCircle(
-        color = accentColor.copy(alpha = 0.22f + 0.35f * activeFactor),
-        radius = baseRadius + 2.dp.toPx(),
+        color = accentColor.copy(alpha = (0.36f + 0.42f * activeFactor).coerceIn(0f, 0.88f)),
+        radius = baseRadius,
         center = center,
-        style = Stroke(width = 1.4.dp.toPx()),
+        style = Stroke(width = 3.dp.toPx()),
     )
 
     for (i in 0 until barCount) {
@@ -801,26 +811,34 @@ private fun DrawScope.drawPulseRings(
 ) {
     val activeFactor = volume
     val rawMaxExpansion = maxOutset * (0.50f + 0.46f * activeFactor.coerceAtMost(1.15f))
-    val safeMaxExpansion = ((maxOutset - 4.dp.toPx()).coerceAtLeast(2f)) / 1.12f
+    val safeMaxExpansion = ((maxOutset - 2.dp.toPx()).coerceAtLeast(2f)) / 1.12f
     val maxExpansion = minOf(rawMaxExpansion, safeMaxExpansion)
+
+    // Flush glowing collar tucked under baseRadius so rings emerge with zero gap
+    drawCircle(
+        color = ringPrimaryColor.copy(alpha = (0.34f + 0.40f * activeFactor).coerceIn(0f, 0.86f)),
+        radius = baseRadius,
+        center = center,
+        style = Stroke(width = 3.2.dp.toPx()),
+    )
 
     // 3 expanding sonar pulse rings driven by bass + playback progress
     for (ring in 0 until 3) {
         val progress = (pulseProgress + ring / 3f) % 1f
-        val r = baseRadius + 3.dp.toPx() + progress * maxExpansion * (0.55f + 0.55f * bass)
-        val alpha = ((1f - progress) * (0.24f + 0.62f * activeFactor * (0.65f + 0.35f * bass))).coerceIn(0f, 0.92f)
+        val r = (baseRadius - 1.dp.toPx()).coerceAtLeast(0f) + progress * maxExpansion * (0.55f + 0.55f * bass)
+        val alpha = ((1f - progress) * (0.28f + 0.62f * activeFactor * (0.65f + 0.35f * bass))).coerceIn(0f, 0.94f)
         val ringColor = lerp(ringPrimaryColor, ringSecondaryColor, progress)
         drawCircle(
             color = ringColor.copy(alpha = alpha),
             radius = r,
             center = center,
-            style = Stroke(width = ((2.2f + 1.5f * bass) - progress * 1.2f).coerceAtLeast(1f).dp.toPx()),
+            style = Stroke(width = ((2.4f + 1.5f * bass) - progress * 1.2f).coerceAtLeast(1f).dp.toPx()),
         )
     }
 
-    // 6 orbiting frequency arcs around the circular artwork
+    // 6 orbiting frequency arcs tightly hugging the circular artwork
     val bandCount = bands.size.coerceAtLeast(1)
-    val arcRadius = baseRadius + 6.dp.toPx() + bass * maxExpansion * 0.18f
+    val arcRadius = baseRadius + 2.dp.toPx() + bass * maxExpansion * 0.16f
     val arcTopLeft = Offset(center.x - arcRadius, center.y - arcRadius)
     val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
     val rotationDeg = (phase / TWO_PI) * 360f

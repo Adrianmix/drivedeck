@@ -1260,24 +1260,34 @@ private fun AlbumArtwork(
                 .testTag("media_album_visualizer_${visualizerStyle.name.lowercase()}"),
         )
 
+        val innerElevation = when {
+            visualizerStyle == VisualizerStyle.PRISM_RGB -> 0.dp
+            isPlaying -> 12.dp
+            else -> 4.dp
+        }
+        val innerBorderModifier = if (visualizerStyle.isCircularArtwork) {
+            Modifier
+        } else {
+            Modifier.border(
+                width = if (isPlaying) 1.5.dp else 1.dp,
+                color = if (isPlaying) {
+                    accentColor.copy(alpha = 0.58f)
+                } else {
+                    autoColors.cardBorder
+                },
+                shape = shape,
+            )
+        }
         Box(
             modifier = modifier
                 .size(size)
                 .shadow(
-                    elevation = if (isPlaying) 12.dp else 4.dp,
+                    elevation = innerElevation,
                     shape = shape,
                     clip = false,
                 )
                 .clip(shape)
-                .border(
-                    width = if (visualizerStyle.isCircularArtwork) 1.dp else if (isPlaying) 1.5.dp else 1.dp,
-                    color = if (isPlaying) {
-                        accentColor.copy(alpha = 0.58f)
-                    } else {
-                        autoColors.cardBorder
-                    },
-                    shape = shape,
-                ),
+                .then(innerBorderModifier),
             contentAlignment = Alignment.Center,
         ) {
             if (bitmap != null) {
