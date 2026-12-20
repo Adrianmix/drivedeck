@@ -28,11 +28,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoMode
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -59,6 +63,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.DashboardTheme
+import com.example.data.NightClockStyle
+import com.example.data.RailAlignment
+import com.example.data.RailPosition
 import com.example.data.ThemeMode
 import com.example.ui.theme.AmberDarkCanvas
 import com.example.ui.theme.AmberLightCanvas
@@ -93,10 +100,34 @@ internal fun dashboardThemeSubtitle(theme: DashboardTheme): String = when (theme
 }
 
 @Composable
-internal fun dashboardRailPositionLabel(theme: DashboardTheme): String = when (theme) {
-    DashboardTheme.EMERALD_EV -> stringResource(R.string.app_settings_rail_right)
-    DashboardTheme.AMBER_RETRO -> stringResource(R.string.app_settings_rail_bottom)
-    else -> stringResource(R.string.app_settings_rail_left)
+internal fun railPositionLabel(position: RailPosition): String = when (position) {
+    RailPosition.LEFT -> stringResource(R.string.app_settings_rail_left)
+    RailPosition.RIGHT -> stringResource(R.string.app_settings_rail_right)
+    RailPosition.TOP -> stringResource(R.string.app_settings_rail_top)
+    RailPosition.BOTTOM -> stringResource(R.string.app_settings_rail_bottom)
+}
+
+@Composable
+internal fun railAlignmentLabel(alignment: RailAlignment, position: RailPosition): String {
+    val isHorizontal = position == RailPosition.TOP || position == RailPosition.BOTTOM
+    return when (alignment) {
+        RailAlignment.START -> stringResource(
+            if (isHorizontal) R.string.app_settings_rail_align_left else R.string.app_settings_rail_align_top,
+        )
+        RailAlignment.CENTER -> stringResource(R.string.app_settings_rail_align_center)
+        RailAlignment.END -> stringResource(
+            if (isHorizontal) R.string.app_settings_rail_align_right else R.string.app_settings_rail_align_bottom,
+        )
+    }
+}
+
+@Composable
+internal fun nightClockStyleLabel(style: NightClockStyle): String = when (style) {
+    NightClockStyle.DIGITAL_CLEAN -> stringResource(R.string.night_clock_style_digital)
+    NightClockStyle.ANALOG_CHRONO -> stringResource(R.string.night_clock_style_analog_chrono)
+    NightClockStyle.ANALOG_MINIMAL -> stringResource(R.string.night_clock_style_analog_minimal)
+    NightClockStyle.FLIP_RETRO -> stringResource(R.string.night_clock_style_flip)
+    NightClockStyle.DASH_HUD -> stringResource(R.string.night_clock_style_hud)
 }
 
 internal fun resolveThemeCanvasColor(theme: DashboardTheme, darkTheme: Boolean): Color = when (theme) {
@@ -109,11 +140,18 @@ internal fun resolveThemeCanvasColor(theme: DashboardTheme, darkTheme: Boolean):
 
 @Composable
 internal fun ThemesSettingsSection(
-    themeMode: ThemeMode,
     dashboardTheme: DashboardTheme,
+    railPosition: RailPosition,
+    railAlignment: RailAlignment,
+    nightClockStyle: NightClockStyle,
+    showShamsiDate: Boolean,
     compactHeight: Boolean,
-    onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectDashboardTheme: (DashboardTheme) -> Unit,
+    onSelectRailPosition: (RailPosition) -> Unit,
+    onSelectRailAlignment: (RailAlignment) -> Unit,
+    onSelectNightClockStyle: (NightClockStyle) -> Unit,
+    onToggleShowShamsiDate: (Boolean) -> Unit,
+    onOpenNightClock: () -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
     val classicTitle = stringResource(R.string.dashboard_theme_classic)
@@ -144,13 +182,12 @@ internal fun ThemesSettingsSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(if (compactHeight) 10.dp else 14.dp)) {
-        // Live Hero Preview Card with inline Auto / Light / Dark switcher
+        // Live Hero Preview Card (no duplicate dark/light toggles — brightness lives in Display tab)
         HeroCockpitPreviewCard(
             activeTheme = dashboardTheme,
-            themeMode = themeMode,
+            railPosition = railPosition,
             previewDark = autoColors.isDark,
             compactHeight = compactHeight,
-            onSelectThemeMode = onSelectThemeMode,
         )
 
         // Adaptive 5-Theme Gallery (5-across on wide head units, 3+2 on medium, 2-up on narrow)
@@ -244,16 +281,325 @@ internal fun ThemesSettingsSection(
                 }
             }
         }
+
+        // Independent Navigation Rail Position & Alignment controls
+        SettingsGroupCard(
+            title = stringResource(R.string.app_settings_rail_layout_title),
+            description = stringResource(R.string.app_settings_rail_layout_desc),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.app_settings_rail_position_label),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    SettingsSegmentedControl(
+                        options = listOf(
+                            RailPosition.LEFT to stringResource(R.string.app_settings_rail_left),
+                            RailPosition.RIGHT to stringResource(R.string.app_settings_rail_right),
+                            RailPosition.TOP to stringResource(R.string.app_settings_rail_top),
+                            RailPosition.BOTTOM to stringResource(R.string.app_settings_rail_bottom),
+                        ),
+                        selected = railPosition,
+                        onSelect = onSelectRailPosition,
+                        tagPrefix = "settings_rail_pos",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.app_settings_rail_alignment_label),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    val isHorizontal = railPosition == RailPosition.TOP || railPosition == RailPosition.BOTTOM
+                    SettingsSegmentedControl(
+                        options = listOf(
+                            RailAlignment.START to stringResource(
+                                if (isHorizontal) R.string.app_settings_rail_align_left else R.string.app_settings_rail_align_top,
+                            ),
+                            RailAlignment.CENTER to stringResource(R.string.app_settings_rail_align_center),
+                            RailAlignment.END to stringResource(
+                                if (isHorizontal) R.string.app_settings_rail_align_right else R.string.app_settings_rail_align_bottom,
+                            ),
+                        ),
+                        selected = railAlignment,
+                        onSelect = onSelectRailAlignment,
+                        tagPrefix = "settings_rail_align",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+
+        // Night Clock section (moved from Display tab) with 5 theme-independent styles + Shamsi date toggle
+        SettingsGroupCard(
+            title = stringResource(R.string.app_settings_night_clock),
+            description = stringResource(R.string.app_settings_night_clock_body),
+        ) {
+            SettingsRowItem(
+                icon = Icons.Rounded.Bedtime,
+                title = stringResource(R.string.app_settings_night_clock_open_title),
+                subtitle = nightClockStyleLabel(nightClockStyle),
+                onClick = onOpenNightClock,
+                testTag = "settings_night_clock_button",
+            ) {
+                ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
+            }
+
+            SettingsHairlineDivider()
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+            ) {
+                val styles = NightClockStyle.entries
+                if (maxWidth >= 680.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        styles.forEach { style ->
+                            NightClockStyleCard(
+                                style = style,
+                                label = nightClockStyleLabel(style),
+                                selected = style == nightClockStyle,
+                                onClick = { onSelectNightClockStyle(style) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        styles.chunked(3).forEach { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                row.forEach { style ->
+                                    NightClockStyleCard(
+                                        style = style,
+                                        label = nightClockStyleLabel(style),
+                                        selected = style == nightClockStyle,
+                                        onClick = { onSelectNightClockStyle(style) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                repeat(3 - row.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsHairlineDivider()
+
+            SettingsRowItem(
+                icon = Icons.Rounded.CalendarMonth,
+                title = stringResource(R.string.app_settings_shamsi_date),
+                subtitle = stringResource(R.string.app_settings_shamsi_date_body),
+            ) {
+                Switch(
+                    checked = showShamsiDate,
+                    onCheckedChange = onToggleShowShamsiDate,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.testTag("settings_shamsi_date_switch"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NightClockStyleCard(
+    style: NightClockStyle,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val autoColors = DriveDeckTheme.colors
+    val palette = remember(style) { nightClockPaletteFor(style) }
+    val shape = RoundedCornerShape(14.dp)
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else autoColors.cardBorder,
+        animationSpec = tween(150),
+        label = "night_clock_style_border_${style.name}",
+    )
+    val interaction = remember { MutableInteractionSource() }
+
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                else MaterialTheme.colorScheme.surface,
+            )
+            .border(if (selected) 2.dp else 1.dp, borderColor, shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(bounded = true),
+                onClick = onClick,
+            )
+            .padding(8.dp)
+            .testTag("settings_night_clock_style_${style.name.lowercase()}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(palette.background)
+                .border(1.dp, palette.dialStroke, RoundedCornerShape(9.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val cx = w / 2f
+                val cy = h / 2f
+                when (style) {
+                    NightClockStyle.DIGITAL_CLEAN -> {
+                        drawRoundRect(
+                            color = palette.primaryText,
+                            topLeft = Offset(cx - 22f, cy - 8f),
+                            size = Size(18f, 16f),
+                            cornerRadius = CornerRadius(3f, 3f),
+                        )
+                        drawCircle(color = palette.accent, radius = 2f, center = Offset(cx, cy - 3f))
+                        drawCircle(color = palette.accent, radius = 2f, center = Offset(cx, cy + 3f))
+                        drawRoundRect(
+                            color = palette.primaryText,
+                            topLeft = Offset(cx + 4f, cy - 8f),
+                            size = Size(18f, 16f),
+                            cornerRadius = CornerRadius(3f, 3f),
+                        )
+                    }
+
+                    NightClockStyle.ANALOG_CHRONO -> {
+                        val r = minOf(w, h) * 0.34f
+                        drawCircle(color = palette.dialStroke, radius = r, center = Offset(cx, cy), style = Stroke(2.2f))
+                        drawLine(palette.primaryText, Offset(cx, cy), Offset(cx, cy - r * 0.62f), strokeWidth = 2.4f, cap = StrokeCap.Round)
+                        drawLine(palette.primaryText, Offset(cx, cy), Offset(cx + r * 0.45f, cy + r * 0.1f), strokeWidth = 2f, cap = StrokeCap.Round)
+                        drawLine(palette.accent, Offset(cx, cy), Offset(cx - r * 0.3f, cy - r * 0.55f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+                        drawCircle(color = palette.accent, radius = 2.5f, center = Offset(cx, cy))
+                    }
+
+                    NightClockStyle.ANALOG_MINIMAL -> {
+                        val r = minOf(w, h) * 0.34f
+                        drawCircle(color = palette.dialStroke, radius = r, center = Offset(cx, cy), style = Stroke(1.6f))
+                        drawLine(palette.primaryText, Offset(cx, cy), Offset(cx, cy - r * 0.52f), strokeWidth = 2.2f, cap = StrokeCap.Round)
+                        drawLine(palette.primaryText, Offset(cx, cy), Offset(cx + r * 0.55f, cy - r * 0.2f), strokeWidth = 1.6f, cap = StrokeCap.Round)
+                        drawCircle(color = palette.accent, radius = 2f, center = Offset(cx, cy))
+                    }
+
+                    NightClockStyle.FLIP_RETRO -> {
+                        drawRoundRect(
+                            color = palette.dialSurface,
+                            topLeft = Offset(cx - 24f, cy - 12f),
+                            size = Size(20f, 24f),
+                            cornerRadius = CornerRadius(4f, 4f),
+                        )
+                        drawRoundRect(
+                            color = palette.dialStroke,
+                            topLeft = Offset(cx - 24f, cy - 12f),
+                            size = Size(20f, 24f),
+                            cornerRadius = CornerRadius(4f, 4f),
+                            style = Stroke(1.4f),
+                        )
+                        drawLine(palette.primaryText, Offset(cx - 22f, cy), Offset(cx - 6f, cy), strokeWidth = 2f)
+                        drawRoundRect(
+                            color = palette.dialSurface,
+                            topLeft = Offset(cx + 4f, cy - 12f),
+                            size = Size(20f, 24f),
+                            cornerRadius = CornerRadius(4f, 4f),
+                        )
+                        drawRoundRect(
+                            color = palette.dialStroke,
+                            topLeft = Offset(cx + 4f, cy - 12f),
+                            size = Size(20f, 24f),
+                            cornerRadius = CornerRadius(4f, 4f),
+                            style = Stroke(1.4f),
+                        )
+                        drawLine(palette.primaryText, Offset(cx + 6f, cy), Offset(cx + 22f, cy), strokeWidth = 2f)
+                    }
+
+                    NightClockStyle.DASH_HUD -> {
+                        val r = minOf(w, h) * 0.28f
+                        drawArc(
+                            color = palette.dialStroke,
+                            startAngle = 140f,
+                            sweepAngle = 260f,
+                            useCenter = false,
+                            topLeft = Offset(cx - 24f, cy - r),
+                            size = Size(r * 2, r * 2),
+                            style = Stroke(3f, cap = StrokeCap.Round),
+                        )
+                        drawArc(
+                            color = palette.accent,
+                            startAngle = 140f,
+                            sweepAngle = 175f,
+                            useCenter = false,
+                            topLeft = Offset(cx - 24f, cy - r),
+                            size = Size(r * 2, r * 2),
+                            style = Stroke(3f, cap = StrokeCap.Round),
+                        )
+                        drawRoundRect(
+                            color = palette.primaryText,
+                            topLeft = Offset(cx + 2f, cy - 7f),
+                            size = Size(22f, 10f),
+                            cornerRadius = CornerRadius(2f, 2f),
+                        )
+                        drawLine(palette.accent, Offset(cx + 2f, cy + 7f), Offset(cx + 22f, cy + 7f), strokeWidth = 2f)
+                    }
+                }
+            }
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(14.dp)
+                        .background(palette.background, CircleShape),
+                )
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 @Composable
 private fun HeroCockpitPreviewCard(
     activeTheme: DashboardTheme,
-    themeMode: ThemeMode,
+    railPosition: RailPosition,
     previewDark: Boolean,
     compactHeight: Boolean,
-    onSelectThemeMode: (ThemeMode) -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
     val previewColors = remember(activeTheme, previewDark) {
@@ -303,7 +649,7 @@ private fun HeroCockpitPreviewCard(
                             .padding(horizontal = 9.dp, vertical = 3.dp),
                     )
                     Text(
-                        text = dashboardRailPositionLabel(activeTheme),
+                        text = railPositionLabel(railPosition),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
@@ -333,70 +679,21 @@ private fun HeroCockpitPreviewCard(
                     )
                 }
 
-                // Palette swatch dots + quick day/night/auto switcher
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf(
-                            previewCanvas,
-                            previewColors.cardSurfaceTop,
-                            previewColors.gaugeGlow,
-                            previewColors.gaugeArcStart,
-                        ).forEach { swatch ->
-                            Box(
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .clip(CircleShape)
-                                    .background(swatch)
-                                    .border(1.dp, autoColors.overlayBorder, CircleShape),
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
-                            .border(1.dp, autoColors.cardBorder, RoundedCornerShape(50))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        val modes = listOf(
-                            Triple(ThemeMode.SYSTEM, Icons.Rounded.AutoMode, R.string.theme_label_auto),
-                            Triple(ThemeMode.LIGHT, Icons.Rounded.LightMode, R.string.theme_label_light),
-                            Triple(ThemeMode.DARK, Icons.Rounded.DarkMode, R.string.theme_label_dark),
+                // Palette swatch dots (Auto/Light/Dark lives exclusively in the Display tab)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        previewCanvas,
+                        previewColors.cardSurfaceTop,
+                        previewColors.gaugeGlow,
+                        previewColors.gaugeArcStart,
+                    ).forEach { swatch ->
+                        Box(
+                            modifier = Modifier
+                                .size(15.dp)
+                                .clip(CircleShape)
+                                .background(swatch)
+                                .border(1.dp, autoColors.overlayBorder, CircleShape),
                         )
-                        modes.forEach { (mode, icon, labelRes) ->
-                            val selected = mode == themeMode
-                            val interaction = remember { MutableInteractionSource() }
-                            val cd = stringResource(labelRes)
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (selected) MaterialTheme.colorScheme.primary
-                                        else Color.Transparent,
-                                    )
-                                    .clickable(
-                                        interactionSource = interaction,
-                                        indication = ripple(bounded = true),
-                                        onClick = { onSelectThemeMode(mode) },
-                                    )
-                                    .semantics { contentDescription = cd }
-                                    .testTag("themes_hero_mode_${mode.name.lowercase()}"),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null,
-                                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -1088,20 +1385,47 @@ internal fun ThemeSwatchCard(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        val modeIcon = when (mode) {
+            ThemeMode.SYSTEM -> Icons.Rounded.AutoMode
+            ThemeMode.LIGHT -> Icons.Rounded.LightMode
+            ThemeMode.DARK -> Icons.Rounded.DarkMode
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = modeIcon,
+                    contentDescription = null,
+                    tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

@@ -2,7 +2,7 @@ package com.example.media
 
 import android.content.ComponentName
 import android.content.Context
-import android.content.pm.PackageManager
+import android.content.Intent
 import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.session.MediaController
@@ -11,11 +11,13 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.support.v4.media.MediaBrowserCompat
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.view.KeyEvent
+import androidx.media.MediaBrowserServiceCompat
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -53,6 +55,17 @@ data class MediaQueueItemState(
     val title: String,
     val subtitle: String,
     val isActive: Boolean,
+    val mediaId: String? = null,
+)
+
+@Immutable
+data class MediaTrackHistoryItem(
+    val key: String,
+    val title: String,
+    val artist: String,
+    val sourcePackage: String,
+    val sourceAppName: String,
+    val timestampMs: Long,
 )
 
 @Immutable
@@ -77,6 +90,7 @@ data class MediaPlaybackState(
     val activeSessions: List<MediaSessionSummary> = emptyList(),
     val queue: List<MediaQueueItemState> = emptyList(),
     val activeQueueItemId: Long? = null,
+    val trackHistory: List<MediaTrackHistoryItem> = emptyList(),
 )
 
 class MediaSessionHelper(
@@ -103,12 +117,25 @@ class MediaSessionHelper(
     private var latestControllers: List<MediaController> = emptyList()
     private var preferredPackageName: String? = null
     private var activeCompatController: MediaControllerCompat? = null
+    private var activePlatformController: MediaController? = null
     private var activeSessionToken: MediaSessionCompat.Token? = null
     private var lastBasePositionMs: Long = 0L
     private var lastUpdateRealtimeMs: Long = 0L
     private var lastPlaybackSpeed: Float = 1f
     private var currentTrackKey: String = ""
     private var tickerJob: Job? = null
+    private var queueRetryJob: Job? = null
+    private var mediaBrowser: MediaBrowserCompat? = null
+    private var connectedBrowserPackage: String = ""
+    private var browserAttemptedPackage: String = ""
+    private var isBrowserFallbackQueue: Boolean = false
+    private val browserCollectedItems = ArrayList<MediaQueueItemState>()
+    private val browserVisitedIds = HashSet<String>()
+    private var browserPendingSubscriptions: Int = 0
+    private var browserGeneration: Int = 0
+    private var trackHistoryList: List<MediaTrackHistoryItem> = emptyList()
+
+    var onSessionChanged: (() -> Unit)? = null
 
     private val appLabelCache = HashMap<String, String>()
     private val appIconCache = HashMap<String, ImageBitmap?>()
@@ -196,7 +223,10 @@ class MediaSessionHelper(
         latestControllers = emptyList()
         detachController()
         if (clearAccessFlag) {
-            _state.value = MediaPlaybackState(hasNotificationAccess = false)
+            _state.value = MediaPlaybackState(
+                hasNotificationAccess = false,
+                trackHistory = trackHistoryList,
+            )
         }
     }
 
@@ -276,6 +306,11 @@ class MediaSessionHelper(
     }
 
     fun skipToQueueItem(queueId: Long) {
+        val item = _state.value.queue.firstOrNull { it.queueId == queueId }
+        if (item != null) {
+            selectQueueItem(item)
+            return
+        }
         val controller = activeCompatController ?: return
         runCatching {
             controller.transportControls.skipToQueueItem(queueId)
@@ -286,31 +321,84 @@ class MediaSessionHelper(
         markQueueItemActive(queueId)
     }
 
+    fun selectQueueItem(item: MediaQueueItemState) {
+        val controller = activeCompatController ?: return
+        runCatching {
+            val mediaId = item.mediaId
+            if (!mediaId.isNullOrBlank()) {
+                controller.transportControls.playFromMediaId(mediaId, null)
+            } else {
+                controller.transportControls.skipToQueueItem(item.queueId)
+            }
+            if (!_state.value.isPlaying) {
+                controller.transportControls.play()
+            }
+        }
+        markQueueItemActive(item.queueId)
+    }
+
     fun playAllFromQueue() {
         val controller = activeCompatController ?: return
-        val firstId = _state.value.queue.firstOrNull()?.queueId
+        val firstItem = _state.value.queue.firstOrNull()
         runCatching {
             controller.transportControls.setShuffleMode(PlaybackStateCompat.SHUFFLE_MODE_NONE)
-            if (firstId != null) {
-                controller.transportControls.skipToQueueItem(firstId)
+            if (firstItem != null) {
+                val mediaId = firstItem.mediaId
+                if (!mediaId.isNullOrBlank()) {
+                    controller.transportControls.playFromMediaId(mediaId, null)
+                } else {
+                    controller.transportControls.skipToQueueItem(firstItem.queueId)
+                }
             }
             controller.transportControls.play()
         }
-        if (firstId != null) markQueueItemActive(firstId)
+        if (firstItem != null) markQueueItemActive(firstItem.queueId)
     }
 
     fun shuffleAndPlayQueue() {
         val controller = activeCompatController ?: return
         val queue = _state.value.queue
-        val chosenId = if (queue.isNotEmpty()) queue.random().queueId else null
+        val chosenItem = if (queue.isNotEmpty()) queue.random() else null
         runCatching {
             controller.transportControls.setShuffleMode(PlaybackStateCompat.SHUFFLE_MODE_ALL)
-            if (chosenId != null) {
-                controller.transportControls.skipToQueueItem(chosenId)
+            if (chosenItem != null) {
+                val mediaId = chosenItem.mediaId
+                if (!mediaId.isNullOrBlank()) {
+                    controller.transportControls.playFromMediaId(mediaId, null)
+                } else {
+                    controller.transportControls.skipToQueueItem(chosenItem.queueId)
+                }
             }
             controller.transportControls.play()
         }
-        if (chosenId != null) markQueueItemActive(chosenId)
+        if (chosenItem != null) markQueueItemActive(chosenItem.queueId)
+    }
+
+    fun refreshQueue() {
+        val controller = activeCompatController
+        browserAttemptedPackage = ""
+        if (controller != null) {
+            runCatching {
+                applyQueue(resolveSessionQueue(controller), controller.playbackState?.activeQueueItemId)
+            }
+        }
+        refreshActiveSessions()
+        if (_state.value.queue.isEmpty() || isBrowserFallbackQueue) {
+            scheduleQueueRetryAndBrowserFallback(forceBrowser = true)
+        }
+    }
+
+    fun playHistoryItem(item: MediaTrackHistoryItem): Boolean {
+        val controller = activeCompatController ?: return false
+        val query = listOf(item.title, item.artist)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .trim()
+        if (query.isEmpty()) return false
+        return runCatching {
+            controller.transportControls.playFromSearch(query, null)
+            true
+        }.getOrDefault(false)
     }
 
     private fun markQueueItemActive(queueId: Long) {
@@ -348,7 +436,10 @@ class MediaSessionHelper(
             selectBestController(controllers)
         } catch (_: SecurityException) {
             latestControllers = emptyList()
-            _state.value = MediaPlaybackState(hasNotificationAccess = false)
+            _state.value = MediaPlaybackState(
+                hasNotificationAccess = false,
+                trackHistory = trackHistoryList,
+            )
         }
     }
 
@@ -357,7 +448,10 @@ class MediaSessionHelper(
         if (controllers.isEmpty()) {
             preferredPackageName = null
             detachController()
-            _state.value = MediaPlaybackState(hasNotificationAccess = true)
+            _state.value = MediaPlaybackState(
+                hasNotificationAccess = true,
+                trackHistory = trackHistoryList,
+            )
             return
         }
 
@@ -383,6 +477,7 @@ class MediaSessionHelper(
         val compatToken = MediaSessionCompat.Token.fromToken(chosen.sessionToken)
 
         if (compatToken == activeSessionToken && activeCompatController != null) {
+            activePlatformController = chosen
             _state.update {
                 it.copy(
                     hasNotificationAccess = true,
@@ -395,9 +490,12 @@ class MediaSessionHelper(
             applyMetadata(activeCompatController?.metadata)
             applyPlaybackState(activeCompatController?.playbackState)
             applyQueue(
-                activeCompatController?.queue,
+                activeCompatController?.let { resolveSessionQueue(it) },
                 activeCompatController?.playbackState?.activeQueueItemId,
             )
+            if (_state.value.queue.isEmpty()) {
+                scheduleQueueRetryAndBrowserFallback(forceBrowser = false)
+            }
             return
         }
 
@@ -407,6 +505,7 @@ class MediaSessionHelper(
             val compat = MediaControllerCompat(appContext, compatToken)
             compat.registerCallback(controllerCallback, mainHandler)
             activeCompatController = compat
+            activePlatformController = chosen
             activeSessionToken = compatToken
 
             val shuffleEnabled = compat.shuffleMode == PlaybackStateCompat.SHUFFLE_MODE_ALL ||
@@ -426,7 +525,11 @@ class MediaSessionHelper(
             }
             applyMetadata(compat.metadata)
             applyPlaybackState(compat.playbackState)
-            applyQueue(compat.queue, compat.playbackState?.activeQueueItemId)
+            applyQueue(resolveSessionQueue(compat), compat.playbackState?.activeQueueItemId)
+            if (_state.value.queue.isEmpty()) {
+                scheduleQueueRetryAndBrowserFallback(forceBrowser = false)
+            }
+            onSessionChanged?.invoke()
         }.onFailure {
             detachController()
         }
@@ -486,15 +589,21 @@ class MediaSessionHelper(
 
     private fun detachController() {
         stopTicker()
+        queueRetryJob?.cancel()
+        queueRetryJob = null
+        disconnectMediaBrowser()
         activeCompatController?.let { controller ->
             runCatching { controller.unregisterCallback(controllerCallback) }
         }
         activeCompatController = null
+        activePlatformController = null
         activeSessionToken = null
         currentTrackKey = ""
         lastBasePositionMs = 0L
         lastUpdateRealtimeMs = 0L
         lastPlaybackSpeed = 1f
+        isBrowserFallbackQueue = false
+        browserAttemptedPackage = ""
     }
 
     private fun applyMetadata(metadata: MediaMetadataCompat?) {
@@ -565,6 +674,19 @@ class MediaSessionHelper(
         val supportsSeek = controllerState != null &&
             (controllerState.actions and PlaybackStateCompat.ACTION_SEEK_TO) != 0L
 
+        if (title.isNotBlank()) {
+            val currentSrcPkg = _state.value.sourcePackage
+            val currentSrcApp = _state.value.sourceAppName
+            trackHistoryList = appendTrackHistory(
+                existing = trackHistoryList,
+                title = title,
+                artist = artist,
+                sourcePackage = currentSrcPkg,
+                sourceAppName = currentSrcApp,
+                timestampMs = System.currentTimeMillis(),
+            )
+        }
+
         _state.update { current ->
             current.copy(
                 hasActiveSession = activeCompatController != null,
@@ -576,7 +698,14 @@ class MediaSessionHelper(
                 albumArt = scaledArt?.asImageBitmap(),
                 artAccentColorArgb = artAccent,
                 canSeek = duration > 0L && (supportsSeek || current.canSeek),
+                trackHistory = trackHistoryList,
             )
+        }
+
+        if (_state.value.queue.isEmpty()) {
+            activeCompatController?.let { controller ->
+                runCatching { applyQueue(controller.queue, controller.playbackState?.activeQueueItemId) }
+            }
         }
 
         if (shouldStartTicker && activeCompatController != null) {
@@ -631,11 +760,211 @@ class MediaSessionHelper(
             )
         }
 
+        if (_state.value.queue.isEmpty()) {
+            activeCompatController?.let { controller ->
+                runCatching { applyQueue(controller.queue, controller.playbackState?.activeQueueItemId) }
+            }
+        }
+
         if (isPlaying) {
             startTicker()
         } else {
             stopTicker()
         }
+    }
+
+    private fun resolveSessionQueue(compat: MediaControllerCompat): List<MediaSessionCompat.QueueItem> {
+        val compatQueue = runCatching { compat.queue }.getOrNull().orEmpty()
+        if (compatQueue.isNotEmpty()) return compatQueue
+        val platformQueue = runCatching { activePlatformController?.queue }.getOrNull().orEmpty()
+        if (platformQueue.isEmpty()) return emptyList()
+        return platformQueue.mapNotNull { item ->
+            runCatching { MediaSessionCompat.QueueItem.fromQueueItem(item) }.getOrNull()
+        }
+    }
+
+    private fun scheduleQueueRetryAndBrowserFallback(forceBrowser: Boolean) {
+        val targetPackage = _state.value.sourcePackage
+        if (targetPackage.isBlank()) return
+        queueRetryJob?.cancel()
+        queueRetryJob = scope.launch {
+            for (waitMs in QUEUE_RETRY_DELAYS_MS) {
+                delay(waitMs)
+                val controller = activeCompatController ?: return@launch
+                if (_state.value.sourcePackage != targetPackage) return@launch
+                val liveQueue = resolveSessionQueue(controller)
+                if (liveQueue.isNotEmpty()) {
+                    applyQueue(liveQueue, controller.playbackState?.activeQueueItemId)
+                    return@launch
+                }
+            }
+            if (forceBrowser || _state.value.queue.isEmpty()) {
+                attemptMediaBrowserFallback(targetPackage, force = forceBrowser)
+            }
+        }
+    }
+
+    private fun disconnectMediaBrowser() {
+        browserGeneration++
+        browserPendingSubscriptions = 0
+        browserCollectedItems.clear()
+        browserVisitedIds.clear()
+        mediaBrowser?.let { browser ->
+            runCatching {
+                if (browser.isConnected) browser.disconnect()
+            }
+        }
+        mediaBrowser = null
+        connectedBrowserPackage = ""
+    }
+
+    private fun attemptMediaBrowserFallback(packageName: String, force: Boolean) {
+        if (packageName.isBlank()) return
+        if (!force && browserAttemptedPackage == packageName) return
+        if (mediaBrowser != null && connectedBrowserPackage == packageName && !force) return
+        browserAttemptedPackage = packageName
+
+        val browserComponent = resolveMediaBrowserComponent(packageName) ?: return
+        disconnectMediaBrowser()
+        val generation = browserGeneration
+        connectedBrowserPackage = packageName
+
+        val connectionCallback = object : MediaBrowserCompat.ConnectionCallback() {
+            override fun onConnected() {
+                if (generation != browserGeneration) return
+                val browser = mediaBrowser ?: return
+                val rootId = runCatching { browser.root }.getOrNull()?.takeIf { it.isNotBlank() } ?: run {
+                    disconnectMediaBrowser()
+                    return
+                }
+                browserCollectedItems.clear()
+                browserVisitedIds.clear()
+                browserPendingSubscriptions = 0
+                subscribeBrowserNode(browser, rootId, depth = 0, generation = generation)
+            }
+
+            override fun onConnectionSuspended() {
+                if (generation == browserGeneration) disconnectMediaBrowser()
+            }
+
+            override fun onConnectionFailed() {
+                if (generation == browserGeneration) disconnectMediaBrowser()
+            }
+        }
+
+        runCatching {
+            val browser = MediaBrowserCompat(
+                appContext,
+                browserComponent,
+                connectionCallback,
+                null,
+            )
+            mediaBrowser = browser
+            browser.connect()
+        }.onFailure {
+            disconnectMediaBrowser()
+        }
+    }
+
+    private fun resolveMediaBrowserComponent(packageName: String): ComponentName? {
+        val intent = Intent(MediaBrowserServiceCompat.SERVICE_INTERFACE).setPackage(packageName)
+        val services = runCatching {
+            packageManager.queryIntentServices(intent, 0)
+        }.getOrNull().orEmpty()
+        val info = services.firstOrNull()?.serviceInfo ?: return null
+        return ComponentName(info.packageName, info.name)
+    }
+
+    private fun subscribeBrowserNode(
+        browser: MediaBrowserCompat,
+        nodeId: String,
+        depth: Int,
+        generation: Int,
+    ) {
+        if (generation != browserGeneration) return
+        if (!browserVisitedIds.add(nodeId)) return
+        if (browserCollectedItems.size >= MAX_QUEUE_ITEMS) return
+        browserPendingSubscriptions++
+        browser.subscribe(
+            nodeId,
+            object : MediaBrowserCompat.SubscriptionCallback() {
+                override fun onChildrenLoaded(
+                    parentId: String,
+                    children: MutableList<MediaBrowserCompat.MediaItem>,
+                ) {
+                    if (generation != browserGeneration) return
+                    runCatching { browser.unsubscribe(parentId, this) }
+                    browserPendingSubscriptions = (browserPendingSubscriptions - 1).coerceAtLeast(0)
+
+                    val playable = ArrayList<MediaBrowserCompat.MediaItem>()
+                    val browsable = ArrayList<Pair<String, String>>()
+                    for (item in children) {
+                        val desc = item.description
+                        val id = item.mediaId ?: continue
+                        val title = desc.title?.toString()?.trim().orEmpty()
+                        if (item.isPlayable && title.isNotEmpty()) {
+                            playable.add(item)
+                        } else if (item.isBrowsable) {
+                            browsable.add(id to title)
+                        }
+                    }
+
+                    for (item in playable) {
+                        if (browserCollectedItems.size >= MAX_QUEUE_ITEMS) break
+                        val desc = item.description
+                        val title = desc.title?.toString()?.trim().orEmpty()
+                        val subtitle = desc.subtitle?.toString()?.trim()
+                            ?.takeIf { it.isNotEmpty() }
+                            ?: desc.description?.toString()?.trim().orEmpty()
+                        val syntheticId = -(browserCollectedItems.size + 1L)
+                        browserCollectedItems.add(
+                            MediaQueueItemState(
+                                queueId = syntheticId,
+                                title = title,
+                                subtitle = subtitle,
+                                isActive = title.equals(_state.value.title, ignoreCase = true) &&
+                                    _state.value.title.isNotBlank(),
+                                mediaId = item.mediaId,
+                            ),
+                        )
+                    }
+
+                    if (browserCollectedItems.size < MAX_QUEUE_ITEMS && depth < MAX_BROWSER_DEPTH) {
+                        val preferred = selectPreferredBrowseNodeIds(browsable)
+                        for (childId in preferred) {
+                            subscribeBrowserNode(browser, childId, depth + 1, generation)
+                        }
+                    }
+
+                    if (browserCollectedItems.isNotEmpty() && (_state.value.queue.isEmpty() || isBrowserFallbackQueue)) {
+                        isBrowserFallbackQueue = true
+                        val snapshot = browserCollectedItems.toList()
+                        _state.update { current ->
+                            if (current.sourcePackage == connectedBrowserPackage &&
+                                (current.queue.isEmpty() || isBrowserFallbackQueue)
+                            ) {
+                                current.copy(queue = snapshot)
+                            } else {
+                                current
+                            }
+                        }
+                    }
+
+                    if (browserPendingSubscriptions == 0 || browserCollectedItems.size >= MAX_QUEUE_ITEMS) {
+                        disconnectMediaBrowser()
+                    }
+                }
+
+                override fun onError(parentId: String) {
+                    if (generation != browserGeneration) return
+                    runCatching { browser.unsubscribe(parentId, this) }
+                    browserPendingSubscriptions = (browserPendingSubscriptions - 1).coerceAtLeast(0)
+                    if (browserPendingSubscriptions == 0) {
+                        disconnectMediaBrowser()
+                    }
+                }
+            },
+        )
     }
 
     private fun applyQueue(
@@ -659,16 +988,28 @@ class MediaSessionHelper(
                     title = title,
                     subtitle = subtitle,
                     isActive = normalizedActiveId != null && item.queueId == normalizedActiveId,
+                    mediaId = desc.mediaId?.takeIf { it.isNotBlank() },
                 )
             }
             .take(MAX_QUEUE_ITEMS)
             .toList()
 
-        _state.update {
-            it.copy(
-                queue = items,
-                activeQueueItemId = normalizedActiveId,
-            )
+        if (items.isNotEmpty()) {
+            isBrowserFallbackQueue = false
+            disconnectMediaBrowser()
+            _state.update {
+                it.copy(
+                    queue = items,
+                    activeQueueItemId = normalizedActiveId,
+                )
+            }
+        } else if (!isBrowserFallbackQueue) {
+            _state.update {
+                it.copy(
+                    queue = emptyList(),
+                    activeQueueItemId = normalizedActiveId,
+                )
+            }
         }
     }
 
@@ -745,8 +1086,64 @@ class MediaSessionHelper(
     companion object {
         private const val MAX_ARTWORK_PX = 512
         private const val SOURCE_ICON_PX = 72
-        private const val MAX_QUEUE_ITEMS = 20
+        const val MAX_QUEUE_ITEMS = 500
+        private const val MAX_BROWSER_DEPTH = 2
+        private const val MAX_PREFERRED_BRANCHES = 3
+        private val QUEUE_RETRY_DELAYS_MS = longArrayOf(350L, 750L)
+        private val PREFERRED_BROWSE_KEYWORDS = listOf(
+            "queue",
+            "now playing",
+            "playlist",
+            "all songs",
+            "songs",
+            "tracks",
+            "music",
+            "library",
+            "folder",
+        )
+        const val MAX_HISTORY_ITEMS = 30
         const val SKIP_INTERVAL_MS = 10_000L
+
+        internal fun selectPreferredBrowseNodeIds(
+            folders: List<Pair<String, String>>,
+            maxBranches: Int = MAX_PREFERRED_BRANCHES,
+        ): List<String> {
+            if (folders.isEmpty()) return emptyList()
+            val prioritized = folders.sortedBy { (_, title) ->
+                val lower = title.lowercase()
+                val matchIdx = PREFERRED_BROWSE_KEYWORDS.indexOfFirst { lower.contains(it) }
+                if (matchIdx >= 0) matchIdx else PREFERRED_BROWSE_KEYWORDS.size
+            }
+            return prioritized.take(maxBranches).map { it.first }
+        }
+
+        internal fun appendTrackHistory(
+            existing: List<MediaTrackHistoryItem>,
+            title: String,
+            artist: String,
+            sourcePackage: String,
+            sourceAppName: String,
+            timestampMs: Long,
+            maxItems: Int = MAX_HISTORY_ITEMS,
+        ): List<MediaTrackHistoryItem> {
+            val cleanTitle = title.trim()
+            if (cleanTitle.isEmpty()) return existing
+            val cleanArtist = artist.trim()
+            val key = "${cleanTitle.lowercase()}|${cleanArtist.lowercase()}|${sourcePackage.lowercase()}"
+            val existingTop = existing.firstOrNull()
+            if (existingTop != null && existingTop.key == key) {
+                return existing
+            }
+            val newItem = MediaTrackHistoryItem(
+                key = key,
+                title = cleanTitle,
+                artist = cleanArtist,
+                sourcePackage = sourcePackage,
+                sourceAppName = sourceAppName,
+                timestampMs = timestampMs,
+            )
+            return (listOf(newItem) + existing.filterNot { it.key == key }).take(maxItems)
+        }
 
         fun hasNotificationListenerAccess(context: Context): Boolean =
             NotificationManagerCompat.getEnabledListenerPackages(context.applicationContext)

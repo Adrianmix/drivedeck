@@ -140,9 +140,15 @@ class MainActivity : ComponentActivity() {
                     state = uiState,
                     audioSpectrumFlow = launcherViewModel.audioSpectrum,
                     navigationNotificationFlow = launcherViewModel.navigationNotification,
+                    phoneNotificationsFlow = launcherViewModel.phoneNotifications,
                     snackbarHostState = snackbarHostState,
                     onSelectThemeMode = launcherViewModel::setThemeMode,
                     onSelectDashboardTheme = launcherViewModel::setDashboardTheme,
+                    onSelectRailPosition = launcherViewModel::setRailPosition,
+                    onSelectRailAlignment = launcherViewModel::setRailAlignment,
+                    onSelectNightClockStyle = launcherViewModel::setNightClockStyle,
+                    onToggleShowShamsiDate = launcherViewModel::setShowShamsiDate,
+                    onToggleShowPhoneNotifications = launcherViewModel::setShowPhoneNotifications,
                     onToggleAppDrawer = launcherViewModel::toggleAppDrawer,
                     onCloseAppDrawer = launcherViewModel::closeAppDrawer,
                     onAppSearchQueryChange = launcherViewModel::updateAppSearchQuery,
@@ -210,6 +216,10 @@ class MainActivity : ComponentActivity() {
                     onSelectSpeedUnit = launcherViewModel::setSpeedUnit,
                     onSetSpeedLimit = launcherViewModel::setSpeedLimitValue,
                     onSelectVisualizerStyle = launcherViewModel::setVisualizerStyle,
+                    onChangeVisualizerIntensity = launcherViewModel::setVisualizerIntensity,
+                    onChangeVisualizerScale = launcherViewModel::setVisualizerScale,
+                    onSelectVisualizerColorMode = launcherViewModel::setVisualizerColorMode,
+                    onSelectVisualizerManualColor = launcherViewModel::setVisualizerManualColorArgb,
                     onResetTrip = {
                         if (launcherViewModel.resetTrip()) {
                             showMessage(getString(R.string.journal_trip_saved))
@@ -261,6 +271,15 @@ class MainActivity : ComponentActivity() {
                     onForward10s = launcherViewModel::forward10s,
                     onSeekTo = launcherViewModel::seekTo,
                     onSkipQueueItem = launcherViewModel::skipToQueueItem,
+                    onSelectHistoryTrack = { item ->
+                        if (!launcherViewModel.playTrackHistoryItem(item)) {
+                            val intent = launcherViewModel.buildPackageLaunchIntent(item.sourcePackage)
+                            if (intent == null || !launchExternalIntent(intent)) {
+                                showMessage(getString(R.string.error_no_active_player))
+                            }
+                        }
+                    },
+                    onRefreshQueue = launcherViewModel::refreshMediaQueue,
                     onPlayAllQueue = launcherViewModel::playAllFromQueue,
                     onShuffleQueue = launcherViewModel::shuffleAndPlayQueue,
                     onToggleShuffle = launcherViewModel::toggleShuffle,

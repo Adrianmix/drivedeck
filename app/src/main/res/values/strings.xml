@@ -119,6 +119,25 @@
     <string name="app_settings_changelog_section">Changelog</string>
     <string name="app_settings_changelog_latest">Latest</string>
     <string name="app_settings_changelog_release_meta">%1$s · Build %2$d</string>
+    <string name="app_settings_changelog_v3_2_date">2026-12-20</string>
+    <string name="app_settings_changelog_v3_2_item_1">Fixed idle and fallback visualizer animation flicker at loop wrap by aligning all harmonic, Silk Waves, and Prism RGB phase speeds to exact full cycles</string>
+    <string name="app_settings_changelog_v3_1_date">2026-12-20</string>
+    <string name="app_settings_changelog_v3_1_item_1">Fixed the album-art visualizer being squeezed into a thin sliver behind the artwork across all 5 styles</string>
+    <string name="app_settings_changelog_v3_1_item_2">Fixed Prism RGB colors appearing washed-out white by switching dark mode to vibrant Screen blending with wider separated ribbons</string>
+    <string name="app_settings_changelog_v3_1_item_3">Added a Visualizer Size slider (75%–185%) under App Settings → Media to grow or shrink the visualizer around album art</string>
+    <string name="app_settings_changelog_v3_1_item_4">Expanded playlist loading up to 500 tracks with lazy queue retry, framework queue fallback, and MediaBrowser library browsing for 3rd-party players</string>
+    <string name="app_settings_changelog_v3_1_item_5">Added a dimmed Song Title - Artist Name line to Night Clock across all 5 styles (with RTL Persian/Arabic support and marquee scrolling)</string>
+    <string name="app_settings_changelog_v3_0_date">2026-12-20</string>
+    <string name="app_settings_changelog_v3_0_item_1">Defaulted first-run appearance to Dark mode</string>
+    <string name="app_settings_changelog_v3_0_item_2">Added playlist queue refresh and a Recent Session Tracks fallback for 3rd-party players (Poweramp, jetAudio, etc.)</string>
+    <string name="app_settings_changelog_v3_0_item_3">Improved live audio spectrum capture with an honest status badge, Visualizer Intensity slider, and music-reactive album glow</string>
+    <string name="app_settings_changelog_v3_0_item_4">Added Auto (by artwork) and Manual color picker options for Ambient Glow and Pulse Rings</string>
+    <string name="app_settings_changelog_v3_0_item_5">Overhauled Night Clock with 5 theme-independent styles (including 2 analog faces), weather condition icon, and optional Shamsi (Solar Hijri) date</string>
+    <string name="app_settings_changelog_v3_0_item_6">Decoupled Rail Position (Left, Right, Top, Bottom) and Rail Alignment (Start, Center, End) from dashboard themes</string>
+    <string name="app_settings_changelog_v3_0_item_7">Cleaned up Display and Themes tabs, added icons to Brightness Mode, moved Night Clock to Themes, and removed duplicate dark-mode switches</string>
+    <string name="app_settings_changelog_v3_0_item_8">Aligned Driving tab cards, moved Speed Limit hint and Quick Presets inside the Speed Limit Alert card, and added System &amp; Phone Notifications page</string>
+    <string name="app_settings_changelog_v3_0_item_9">Matched Drive Journal top button heights, fixed filter chip widths, and added automatic trip recording (stationary 5 min or on app stop)</string>
+    <string name="app_settings_changelog_v3_0_item_10">Added a spinning refresh icon beside weather in the top bar</string>
     <string name="app_settings_changelog_v2_6_date">2026-12-19</string>
     <string name="app_settings_changelog_v2_6_item_1">Kept the album-art visualizer continuously flowing smoothly in idle and paused modes across all 5 styles</string>
     <string name="app_settings_changelog_v2_6_item_2">Fixed APK update conflicts in both GitHub workflows using DEBUG_KEYSTORE_BASE64 secret, repo keystore, or cached CI keystore fallback</string>
@@ -456,4 +475,52 @@
     <string name="cd_add_journal_entry">Add journal entry</string>
     <string name="cd_close_journal">Close drive journal</string>
     <string name="cd_delete_journal_entry">Delete journal entry</string>
+
+    <!-- v3.0 Additions -->
+    <string name="app_settings_rail_top">Top Dock</string>
+    <string name="app_settings_rail_layout_title">Rail Position &amp; Alignment</string>
+    <string name="app_settings_rail_layout_desc">Place the sidebar independently of your cockpit theme</string>
+    <string name="app_settings_rail_position_label">Position</string>
+    <string name="app_settings_rail_alignment_label">Alignment</string>
+    <string name="app_settings_rail_align_left">Left</string>
+    <string name="app_settings_rail_align_top">Top</string>
+    <string name="app_settings_rail_align_center">Center</string>
+    <string name="app_settings_rail_align_right">Right</string>
+    <string name="app_settings_rail_align_bottom">Bottom</string>
+
+    <string name="night_clock_style_digital">Digital Clean</string>
+    <string name="night_clock_style_analog_chrono">Analog Chrono</string>
+    <string name="night_clock_style_analog_minimal">Analog Minimal</string>
+    <string name="night_clock_style_flip">Flip Retro</string>
+    <string name="night_clock_style_hud">Dash HUD</string>
+    <string name="app_settings_night_clock_open_title">Launch Night Clock</string>
+    <string name="app_settings_shamsi_date">Shamsi (Solar Hijri) Date</string>
+    <string name="app_settings_shamsi_date_body">Show Persian calendar date on the Night Clock screen</string>
+
+    <string name="app_settings_speed_limit_desc">Soft ring alert before &amp; above your target</string>
+    <string name="app_settings_phone_notifications">System &amp; Phone Notifications</string>
+    <string name="app_settings_phone_notifications_body">Add a swipeable card for phone and system alerts</string>
+    <string name="phone_notif_permission_body">Allow notification access to view phone and system alerts</string>
+    <string name="phone_notif_empty_title">No notifications</string>
+    <string name="phone_notif_empty_body">New system and phone alerts will appear here</string>
+    <string name="phone_notif_more_badge">+%1$d more</string>
+    <string name="cd_open_phone_notif">Open notification from %1$s</string>
+    <string name="cd_switch_to_phone_notif">Show system and phone notifications</string>
+
+    <string name="playlist_recent_title">Recent Session Tracks</string>
+    <string name="playlist_recent_subtitle">%1$d played · Queue not shared</string>
+    <string name="playlist_recent_hint">Tap a track to request playback or open the player</string>
+    <string name="cd_refresh_playlist">Refresh playlist queue</string>
+
+    <string name="visualizer_status_active">Live audio</string>
+    <string name="visualizer_status_permission">Mic permission</string>
+    <string name="visualizer_status_unavailable">Animated flow</string>
+    <string name="visualizer_status_idle">Idle flow</string>
+    <string name="app_settings_visualizer_intensity">Visualizer Intensity</string>
+    <string name="app_settings_visualizer_size">Visualizer Size</string>
+    <string name="app_settings_visualizer_size_desc">Grow or shrink the visualizer ring around album art</string>
+    <string name="app_settings_visualizer_color_title">Glow &amp; Ring Colors</string>
+    <string name="app_settings_visualizer_color_body">Applies to Ambient Glow and Pulse Rings styles</string>
+    <string name="app_settings_visualizer_color_auto">Auto</string>
+    <string name="app_settings_visualizer_color_manual">Manual</string>
 </resources>

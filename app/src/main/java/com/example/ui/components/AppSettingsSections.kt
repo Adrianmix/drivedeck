@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,7 +34,6 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Equalizer
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LinearScale
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Repeat
@@ -57,6 +59,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -85,13 +89,17 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.apps.InstalledApp
 import com.example.data.DashboardTheme
+import com.example.data.LauncherPreferences
 import com.example.data.SpeedUnit
 import com.example.data.ThemeMode
+import com.example.data.VisualizerColorMode
 import com.example.data.VisualizerStyle
+import com.example.media.VisualizerCaptureStatus
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.PureObsidian
 import com.example.ui.theme.TabularFigures
+import kotlin.math.roundToInt
 
 @Composable
 internal fun DisplaySettingsSection(
@@ -103,83 +111,49 @@ internal fun DisplaySettingsSection(
     sunsetTimeText: String?,
     compactHeight: Boolean,
     onSelectThemeMode: (ThemeMode) -> Unit,
-    onOpenThemes: () -> Unit,
     onToggleFullscreen: (Boolean) -> Unit,
     onToggleAutoSunsetTheme: (Boolean) -> Unit,
-    onOpenNightClock: () -> Unit,
     onCustomizeRailOrder: () -> Unit,
 ) {
-    val autoColors = DriveDeckTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(if (compactHeight) 10.dp else 14.dp)) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val sideBySide = maxWidth >= 620.dp
-            val brightnessCard: @Composable (Modifier) -> Unit = { mod ->
-                SettingsGroupCard(
-                    title = stringResource(R.string.app_settings_theme_label),
-                    description = stringResource(R.string.app_settings_section_theme_desc),
-                    modifier = mod,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        ThemeSwatchCard(
-                            mode = ThemeMode.SYSTEM,
-                            dashboardTheme = dashboardTheme,
-                            title = stringResource(R.string.theme_label_auto),
-                            subtitle = stringResource(R.string.app_settings_theme_auto_sub),
-                            selected = themeMode == ThemeMode.SYSTEM,
-                            onClick = { onSelectThemeMode(ThemeMode.SYSTEM) },
-                            modifier = Modifier.weight(1f),
-                        )
-                        ThemeSwatchCard(
-                            mode = ThemeMode.LIGHT,
-                            dashboardTheme = dashboardTheme,
-                            title = stringResource(R.string.theme_label_light),
-                            subtitle = stringResource(R.string.app_settings_theme_light_sub),
-                            selected = themeMode == ThemeMode.LIGHT,
-                            onClick = { onSelectThemeMode(ThemeMode.LIGHT) },
-                            modifier = Modifier.weight(1f),
-                        )
-                        ThemeSwatchCard(
-                            mode = ThemeMode.DARK,
-                            dashboardTheme = dashboardTheme,
-                            title = stringResource(R.string.theme_label_dark),
-                            subtitle = stringResource(R.string.app_settings_theme_dark_sub),
-                            selected = themeMode == ThemeMode.DARK,
-                            onClick = { onSelectThemeMode(ThemeMode.DARK) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-
-            if (sideBySide) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    brightnessCard(Modifier.weight(1.15f))
-                    ActiveThemeSpotlightCard(
-                        dashboardTheme = dashboardTheme,
-                        previewDark = autoColors.isDark,
-                        onBrowseThemes = onOpenThemes,
-                        modifier = Modifier.weight(0.95f),
-                    )
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    brightnessCard(Modifier.fillMaxWidth())
-                    ActiveThemeSpotlightCard(
-                        dashboardTheme = dashboardTheme,
-                        previewDark = autoColors.isDark,
-                        onBrowseThemes = onOpenThemes,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+        SettingsGroupCard(
+            title = stringResource(R.string.app_settings_theme_label),
+            description = stringResource(R.string.app_settings_section_theme_desc),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ThemeSwatchCard(
+                    mode = ThemeMode.SYSTEM,
+                    dashboardTheme = dashboardTheme,
+                    title = stringResource(R.string.theme_label_auto),
+                    subtitle = stringResource(R.string.app_settings_theme_auto_sub),
+                    selected = themeMode == ThemeMode.SYSTEM,
+                    onClick = { onSelectThemeMode(ThemeMode.SYSTEM) },
+                    modifier = Modifier.weight(1f),
+                )
+                ThemeSwatchCard(
+                    mode = ThemeMode.LIGHT,
+                    dashboardTheme = dashboardTheme,
+                    title = stringResource(R.string.theme_label_light),
+                    subtitle = stringResource(R.string.app_settings_theme_light_sub),
+                    selected = themeMode == ThemeMode.LIGHT,
+                    onClick = { onSelectThemeMode(ThemeMode.LIGHT) },
+                    modifier = Modifier.weight(1f),
+                )
+                ThemeSwatchCard(
+                    mode = ThemeMode.DARK,
+                    dashboardTheme = dashboardTheme,
+                    title = stringResource(R.string.theme_label_dark),
+                    subtitle = stringResource(R.string.app_settings_theme_dark_sub),
+                    selected = themeMode == ThemeMode.DARK,
+                    onClick = { onSelectThemeMode(ThemeMode.DARK) },
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
 
@@ -189,21 +163,15 @@ internal fun DisplaySettingsSection(
                 title = stringResource(R.string.app_settings_fullscreen),
                 subtitle = stringResource(R.string.app_settings_fullscreen_body),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    ScreenFramePreview(fullscreenEnabled = fullscreenEnabled)
-                    Switch(
-                        checked = fullscreenEnabled,
-                        onCheckedChange = onToggleFullscreen,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                            checkedTrackColor = MaterialTheme.colorScheme.primary,
-                        ),
-                        modifier = Modifier.testTag("settings_fullscreen_switch"),
-                    )
-                }
+                Switch(
+                    checked = fullscreenEnabled,
+                    onCheckedChange = onToggleFullscreen,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.testTag("settings_fullscreen_switch"),
+                )
             }
 
             SettingsHairlineDivider()
@@ -236,18 +204,6 @@ internal fun DisplaySettingsSection(
             SettingsHairlineDivider()
 
             SettingsRowItem(
-                icon = Icons.Rounded.Bedtime,
-                title = stringResource(R.string.app_settings_night_clock),
-                subtitle = stringResource(R.string.app_settings_night_clock_body),
-                onClick = onOpenNightClock,
-                testTag = "settings_night_clock_button",
-            ) {
-                ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
-            }
-
-            SettingsHairlineDivider()
-
-            SettingsRowItem(
                 icon = Icons.AutoMirrored.Rounded.ViewSidebar,
                 title = stringResource(R.string.app_settings_rail_order),
                 subtitle = stringResource(R.string.app_settings_rail_order_body),
@@ -266,10 +222,12 @@ internal fun DrivingSettingsSection(
     speedUnit: SpeedUnit,
     speedLimitValue: Int,
     autoShowNavCard: Boolean,
+    showPhoneNotifications: Boolean,
     journalEntryCount: Int,
     onSelectSpeedUnit: (SpeedUnit) -> Unit,
     onSetSpeedLimit: (Int) -> Unit,
     onToggleAutoShowNavCard: (Boolean) -> Unit,
+    onToggleShowPhoneNotifications: (Boolean) -> Unit,
     onOpenJournal: () -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
@@ -297,7 +255,7 @@ internal fun DrivingSettingsSection(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         SettingsSegmentedControl(
                             options = listOf(
@@ -309,25 +267,6 @@ internal fun DrivingSettingsSection(
                             tagPrefix = "settings_speed_unit",
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Speed,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = stringResource(
-                                    if (speedUnit == SpeedUnit.KMH) R.string.app_settings_speed_limit_hint
-                                    else R.string.app_settings_speed_limit_hint_mph,
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
                     }
                 }
             }
@@ -335,13 +274,14 @@ internal fun DrivingSettingsSection(
             val limitCard: @Composable (Modifier) -> Unit = { mod ->
                 SettingsGroupCard(
                     title = stringResource(R.string.app_settings_speed_limit),
+                    description = stringResource(R.string.app_settings_speed_limit_desc),
                     modifier = mod,
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -485,78 +425,114 @@ internal fun DrivingSettingsSection(
                                     .background(autoColors.speedWarning.copy(alpha = if (speedLimitValue > 0) 0.95f else 0.25f)),
                             )
                         }
+
+                        // Hint moved inside Speed Limit Alert card
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Speed,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (speedUnit == SpeedUnit.KMH) R.string.app_settings_speed_limit_hint
+                                    else R.string.app_settings_speed_limit_hint_mph,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
+                        SettingsHairlineDivider()
+
+                        // Quick Presets moved directly under Speed Limit Alert
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = stringResource(R.string.app_settings_speed_presets),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                presets.forEach { preset ->
+                                    val isSelected = speedLimitValue == preset
+                                    val label = if (preset == 0) {
+                                        stringResource(R.string.app_settings_speed_limit_off)
+                                    } else {
+                                        "$preset $unitLabel"
+                                    }
+                                    val bg by animateColorAsState(
+                                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surface,
+                                        animationSpec = tween(150),
+                                        label = "preset_bg",
+                                    )
+                                    val interaction = remember { MutableInteractionSource() }
+                                    Box(
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .widthIn(min = 68.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(bg)
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (isSelected) MaterialTheme.colorScheme.primary else autoColors.cardBorder,
+                                                shape = RoundedCornerShape(12.dp),
+                                            )
+                                            .clickable(
+                                                interactionSource = interaction,
+                                                indication = ripple(bounded = true),
+                                                onClick = { onSetSpeedLimit(preset) },
+                                            )
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                                fontFeatureSettings = TabularFigures,
+                                            ),
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                            else MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
             if (sideBySide) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    unitCard(Modifier.weight(0.85f))
-                    limitCard(Modifier.weight(1.25f))
+                    unitCard(
+                        Modifier
+                            .weight(0.75f)
+                            .fillMaxHeight(),
+                    )
+                    limitCard(
+                        Modifier
+                            .weight(1.35f)
+                            .fillMaxHeight(),
+                    )
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     unitCard(Modifier.fillMaxWidth())
                     limitCard(Modifier.fillMaxWidth())
-                }
-            }
-        }
-
-        // Glove-friendly Quick Presets Strip
-        SettingsGroupCard(title = stringResource(R.string.app_settings_speed_presets)) {
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                presets.forEach { preset ->
-                    val isSelected = speedLimitValue == preset
-                    val label = if (preset == 0) {
-                        stringResource(R.string.app_settings_speed_limit_off)
-                    } else {
-                        "$preset $unitLabel"
-                    }
-                    val bg by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.surface,
-                        animationSpec = tween(150),
-                        label = "preset_bg",
-                    )
-                    val interaction = remember { MutableInteractionSource() }
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .widthIn(min = 68.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(bg)
-                            .border(
-                                width = 1.dp,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else autoColors.cardBorder,
-                                shape = RoundedCornerShape(12.dp),
-                            )
-                            .clickable(
-                                interactionSource = interaction,
-                                indication = ripple(bounded = true),
-                                onClick = { onSetSpeedLimit(preset) },
-                            )
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                fontFeatureSettings = TabularFigures,
-                            ),
-                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
                 }
             }
         }
@@ -582,6 +558,24 @@ internal fun DrivingSettingsSection(
             SettingsHairlineDivider()
 
             SettingsRowItem(
+                icon = Icons.Rounded.NotificationsActive,
+                title = stringResource(R.string.app_settings_phone_notifications),
+                subtitle = stringResource(R.string.app_settings_phone_notifications_body),
+            ) {
+                Switch(
+                    checked = showPhoneNotifications,
+                    onCheckedChange = onToggleShowPhoneNotifications,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.testTag("settings_phone_notifications_switch"),
+                )
+            }
+
+            SettingsHairlineDivider()
+
+            SettingsRowItem(
                 icon = Icons.AutoMirrored.Rounded.MenuBook,
                 title = stringResource(R.string.app_settings_drive_journal),
                 subtitle = if (journalEntryCount == 1) {
@@ -601,6 +595,11 @@ internal fun DrivingSettingsSection(
 @Composable
 internal fun MediaSettingsSection(
     visualizerStyle: VisualizerStyle,
+    visualizerIntensity: Float,
+    visualizerScale: Float,
+    visualizerColorMode: VisualizerColorMode,
+    visualizerManualColorArgb: Long,
+    visualizerCaptureStatus: VisualizerCaptureStatus,
     btAutoPlay: Boolean,
     autoPlayOnStart: Boolean,
     hasNotificationAccess: Boolean,
@@ -613,6 +612,10 @@ internal fun MediaSettingsSection(
     showMediaRepeat: Boolean,
     showMediaEqButton: Boolean,
     onSelectVisualizerStyle: (VisualizerStyle) -> Unit,
+    onChangeVisualizerIntensity: (Float) -> Unit,
+    onChangeVisualizerScale: (Float) -> Unit,
+    onSelectVisualizerColorMode: (VisualizerColorMode) -> Unit,
+    onSelectVisualizerManualColor: (Long) -> Unit,
     onToggleBtAutoPlay: (Boolean) -> Unit,
     onToggleAutoPlayOnStart: (Boolean) -> Unit,
     onToggleShowMediaSeekBar: (Boolean) -> Unit,
@@ -696,6 +699,188 @@ internal fun MediaSettingsSection(
                                 )
                             }
                             Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            SettingsHairlineDivider()
+
+            // Live audio spectrum status + intensity slider + Ambient Glow/Pulse color mode
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Capture status badge
+                val (statusTextRes, statusTint) = when (visualizerCaptureStatus) {
+                    VisualizerCaptureStatus.ACTIVE -> R.string.visualizer_status_active to autoColors.statusSuccess
+                    VisualizerCaptureStatus.PERMISSION_NEEDED -> R.string.visualizer_status_permission to autoColors.statusWarning
+                    VisualizerCaptureStatus.UNAVAILABLE -> R.string.visualizer_status_unavailable to MaterialTheme.colorScheme.onSurfaceVariant
+                    VisualizerCaptureStatus.IDLE -> R.string.visualizer_status_idle to MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(statusTint.copy(alpha = 0.12f))
+                        .border(1.dp, statusTint.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("settings_visualizer_capture_status"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(statusTint),
+                    )
+                    Text(
+                        text = stringResource(statusTextRes),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                // Visualizer intensity slider
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val percent = (visualizerIntensity * 100f).roundToInt()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.app_settings_visualizer_intensity),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "$percent%",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = DisplayFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = TabularFigures,
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("settings_visualizer_intensity_value"),
+                        )
+                    }
+                    Slider(
+                        value = visualizerIntensity,
+                        onValueChange = onChangeVisualizerIntensity,
+                        valueRange = LauncherPreferences.MIN_VISUALIZER_INTENSITY..LauncherPreferences.MAX_VISUALIZER_INTENSITY,
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        ),
+                        modifier = Modifier.testTag("settings_visualizer_intensity_slider"),
+                    )
+                }
+
+                // Visualizer size slider
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val sizePercent = (visualizerScale * 100f).roundToInt()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.app_settings_visualizer_size),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "$sizePercent%",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = DisplayFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = TabularFigures,
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("settings_visualizer_size_value"),
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.app_settings_visualizer_size_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Slider(
+                        value = visualizerScale,
+                        onValueChange = onChangeVisualizerScale,
+                        valueRange = LauncherPreferences.MIN_VISUALIZER_SCALE..LauncherPreferences.MAX_VISUALIZER_SCALE,
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        ),
+                        modifier = Modifier.testTag("settings_visualizer_size_slider"),
+                    )
+                }
+
+                SettingsHairlineDivider()
+
+                // Ambient Glow & Pulse Rings color mode (Auto by artwork / Manual swatch)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.app_settings_visualizer_color_title),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.app_settings_visualizer_color_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SettingsSegmentedControl(
+                        options = listOf(
+                            VisualizerColorMode.AUTO to stringResource(R.string.app_settings_visualizer_color_auto),
+                            VisualizerColorMode.MANUAL to stringResource(R.string.app_settings_visualizer_color_manual),
+                        ),
+                        selected = visualizerColorMode,
+                        onSelect = onSelectVisualizerColorMode,
+                        tagPrefix = "settings_vis_color_mode",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (visualizerColorMode == VisualizerColorMode.MANUAL) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            LauncherPreferences.VISUALIZER_COLOR_SWATCHES.forEach { argb ->
+                                val selected = argb == visualizerManualColorArgb
+                                val swatchColor = Color(argb.toInt())
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onSelectVisualizerManualColor(argb) }
+                                        .testTag("settings_vis_color_swatch_${argb.toString(16)}"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(if (selected) 34.dp else 28.dp)
+                                            .clip(CircleShape)
+                                            .background(swatchColor)
+                                            .border(
+                                                width = if (selected) 2.5.dp else 1.dp,
+                                                color = if (selected) MaterialTheme.colorScheme.onSurface else autoColors.overlayBorder,
+                                                shape = CircleShape,
+                                            ),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1099,7 +1284,7 @@ internal fun SettingsGroupCard(
 }
 
 @Composable
-private fun SettingsHairlineDivider() {
+internal fun SettingsHairlineDivider() {
     HorizontalDivider(
         modifier = Modifier.padding(start = 68.dp, end = 16.dp),
         thickness = 1.dp,
@@ -1390,7 +1575,7 @@ private fun VisualizerShowcaseTile(
 }
 
 @Composable
-private fun <T> SettingsSegmentedControl(
+internal fun <T> SettingsSegmentedControl(
     options: List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,

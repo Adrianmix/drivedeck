@@ -3,8 +3,13 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -106,6 +111,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.LauncherPreferences
+import com.example.data.VisualizerColorMode
 import com.example.data.VisualizerStyle
 import com.example.media.AudioSpectrumState
 import com.example.media.MediaPlaybackState
@@ -151,18 +158,40 @@ fun MediaCard(
     showNext: Boolean = true,
     showRepeat: Boolean = true,
     showEqButton: Boolean = true,
+    visualizerIntensity: Float = LauncherPreferences.DEFAULT_VISUALIZER_INTENSITY,
+    visualizerScale: Float = LauncherPreferences.DEFAULT_VISUALIZER_SCALE,
+    visualizerColorMode: VisualizerColorMode = VisualizerColorMode.AUTO,
+    visualizerManualColorArgb: Long = LauncherPreferences.DEFAULT_VISUALIZER_MANUAL_COLOR_ARGB,
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
     val cardShape = RoundedCornerShape(autoColors.cardCornerRadius)
+    val safeIntensity = LauncherPreferences.clampVisualizerIntensity(visualizerIntensity)
+    val safeVisualizerScale = LauncherPreferences.clampVisualizerScale(visualizerScale)
 
-    val rawAccent = remember(media.artAccentColorArgb, autoColors.artFallbackAccent) {
-        media.artAccentColorArgb?.let { Color(it) } ?: autoColors.artFallbackAccent
+    val useManualGlow = visualizerColorMode == VisualizerColorMode.MANUAL &&
+        (visualizerStyle == VisualizerStyle.AMBIENT_GLOW || visualizerStyle == VisualizerStyle.DUAL_PULSE)
+    val rawAccent = remember(media.artAccentColorArgb, autoColors.artFallbackAccent, useManualGlow, visualizerManualColorArgb) {
+        when {
+            useManualGlow -> Color(visualizerManualColorArgb)
+            else -> media.artAccentColorArgb?.let { Color(it) } ?: autoColors.artFallbackAccent
+        }
     }
     val ambientAccent by animateColorAsState(
         targetValue = rawAccent,
         animationSpec = tween(durationMillis = 500),
         label = "media_ambient_accent",
+    )
+
+    val glowPulseTransition = rememberInfiniteTransition(label = "media_glow_pulse")
+    val idleMusicPulse by glowPulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "media_glow_pulse_value",
     )
 
     BoxWithConstraints(
@@ -174,27 +203,30 @@ fun MediaCard(
                 ),
             )
             .drawBehind {
-                // Soft ambient radial tint derived from album art + live audio energy
-                val audioBoost = if (media.isPlaying && audioSpectrum.isLiveActive) {
-                    audioSpectrum.overallEnergy * 0.14f
-                } else {
-                    0f
-                }
-                val glowAlpha = if (media.hasActiveSession && media.albumArt != null) {
-                    if (media.isPlaying) {
-                        (0.22f + audioBoost).coerceIn(0f, 0.36f)
-                    } else {
-                        0.10f
+                // Soft ambient radial tint driven by album art/manual color + live audio energy (or rhythmic pulse)
+                val musicEnergy = when {
+                    media.isPlaying && audioSpectrum.isLiveActive -> {
+                        (audioSpectrum.overallEnergy * 0.85f + audioSpectrum.bassEnergy * 0.35f) * safeIntensity
                     }
-                } else {
-                    0.07f
+                    media.isPlaying -> {
+                        (0.28f + 0.42f * idleMusicPulse) * safeIntensity
+                    }
+                    else -> {
+                        0.08f * safeIntensity
+                    }
                 }
-                val glowRadius = size.maxDimension * 0.72f
+                val baseAlpha = if (media.hasActiveSession && (media.albumArt != null || useManualGlow)) {
+                    if (media.isPlaying) 0.16f * safeIntensity else 0.10f * safeIntensity
+                } else {
+                    0.07f * safeIntensity
+                }
+                val glowAlpha = (baseAlpha + musicEnergy * 0.28f).coerceIn(0.05f, 0.54f)
+                val glowRadius = size.maxDimension * (0.68f + (musicEnergy * 0.14f).coerceAtMost(0.20f))
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
                             ambientAccent.copy(alpha = glowAlpha),
-                            ambientAccent.copy(alpha = glowAlpha * 0.32f),
+                            ambientAccent.copy(alpha = glowAlpha * 0.38f),
                             ambientAccent.copy(alpha = 0f),
                         ),
                         center = Offset(size.width * 0.24f, size.height * 0.42f),
@@ -272,7 +304,7 @@ fun MediaCard(
                     sectionGap * gapCount
                 ).coerceAtLeast(48.dp)
 
-            val haloFactor = if (visualizerStyle.isCircularArtwork) 1.50f else 1.28f
+            val haloFactor = computeVisualizerHaloFactor(visualizerStyle, safeVisualizerScale)
             val maxArtByHeight = (remainingHeroHeight / haloFactor).coerceAtLeast(36.dp)
             val maxArtByWidth = (
                 usableWidth * when {
@@ -460,6 +492,11 @@ fun MediaCard(
                                 bitmap = media.albumArt,
                                 size = artSizeAdjusted,
                                 visualizerStyle = visualizerStyle,
+                                visualizerIntensity = safeIntensity,
+                                visualizerScale = safeVisualizerScale,
+                                visualizerColorMode = visualizerColorMode,
+                                visualizerManualColorArgb = visualizerManualColorArgb,
+                                haloContainerSize = artFrameSize,
                                 isPlaying = media.isPlaying,
                                 accentColor = ambientAccent,
                                 spectrum = audioSpectrum,
@@ -1183,6 +1220,11 @@ private fun AlbumArtwork(
     bitmap: ImageBitmap?,
     size: Dp,
     visualizerStyle: VisualizerStyle,
+    visualizerIntensity: Float,
+    visualizerScale: Float,
+    visualizerColorMode: VisualizerColorMode,
+    visualizerManualColorArgb: Long,
+    haloContainerSize: Dp,
     isPlaying: Boolean,
     accentColor: Color,
     spectrum: AudioSpectrumState,
@@ -1193,13 +1235,13 @@ private fun AlbumArtwork(
     val cornerDp = if (size >= 140.dp) 22.dp else 16.dp
     val shape = if (visualizerStyle.isCircularArtwork) CircleShape else RoundedCornerShape(cornerDp)
     val peakHighlightColor = MaterialTheme.colorScheme.onSurface
-    val haloContainerSize = size * if (visualizerStyle.isCircularArtwork) 1.50f else 1.28f
+    val resolvedHaloSize = haloContainerSize.coerceAtLeast(size)
 
+    // Outer container reserves the full halo bounds so Compose never clamps the visualizer canvas down to `size`
     Box(
-        modifier = Modifier.size(size),
+        modifier = Modifier.size(resolvedHaloSize),
         contentAlignment = Alignment.Center,
     ) {
-        // Render visualizer behind the album art without inflating row layout height
         AlbumVisualizerBackdrop(
             style = visualizerStyle,
             spectrum = spectrum,
@@ -1208,8 +1250,12 @@ private fun AlbumArtwork(
             peakHighlightColor = peakHighlightColor,
             artworkSize = size,
             cornerRadiusDp = cornerDp,
+            intensity = visualizerIntensity,
+            visualizerScale = visualizerScale,
+            colorMode = visualizerColorMode,
+            manualColorArgb = visualizerManualColorArgb,
             modifier = Modifier
-                .size(haloContainerSize)
+                .size(resolvedHaloSize)
                 .graphicsLayer { }
                 .testTag("media_album_visualizer_${visualizerStyle.name.lowercase()}"),
         )
@@ -1267,6 +1313,16 @@ private fun AlbumArtwork(
                 )
             }
         }
+    }
+}
+
+internal fun computeVisualizerHaloFactor(style: VisualizerStyle, scale: Float): Float {
+    val clamped = LauncherPreferences.clampVisualizerScale(scale)
+    val delta = clamped - LauncherPreferences.MIN_VISUALIZER_SCALE
+    return if (style.isCircularArtwork) {
+        1.28f + delta * 0.56f
+    } else {
+        1.18f + delta * 0.36f
     }
 }
 

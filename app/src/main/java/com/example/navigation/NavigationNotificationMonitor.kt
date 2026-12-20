@@ -36,6 +36,17 @@ data class NavigationNotificationState(
     val postedTimeMs: Long = 0L,
 )
 
+data class PhoneNotificationState(
+    val key: String,
+    val packageName: String,
+    val appName: String,
+    val title: String,
+    val text: String,
+    val icon: ImageBitmap? = null,
+    val contentIntent: PendingIntent? = null,
+    val postedTimeMs: Long = 0L,
+)
+
 internal data class NavigationNotificationCandidate(
     val key: String,
     val packageName: String,
@@ -85,12 +96,19 @@ object NavigationNotificationRepository {
     private val lock = Any()
     private val activeNotifications = LinkedHashMap<String, NavigationNotificationState>()
     private val rawCandidateMeta = LinkedHashMap<String, NavigationNotificationCandidate>()
+    private val phoneNotificationsMap = LinkedHashMap<String, PhoneNotificationState>()
 
     @Volatile
     private var preferredPackage: String = ""
 
+    @Volatile
+    private var showPhoneNotifications: Boolean = false
+
     private val _state = MutableStateFlow(NavigationNotificationState())
     val state: StateFlow<NavigationNotificationState> = _state.asStateFlow()
+
+    private val _phoneNotifications = MutableStateFlow<List<PhoneNotificationState>>(emptyList())
+    val phoneNotifications: StateFlow<List<PhoneNotificationState>> = _phoneNotifications.asStateFlow()
 
     fun setPreferredPackage(packageName: String) {
         val trimmed = packageName.trim()
@@ -101,15 +119,25 @@ object NavigationNotificationRepository {
         }
     }
 
+    fun setShowPhoneNotifications(enabled: Boolean) {
+        synchronized(lock) {
+            if (showPhoneNotifications == enabled) return
+            showPhoneNotifications = enabled
+            publishPhoneNotificationsLocked()
+        }
+    }
+
     fun onListenerConnected(context: Context, notifications: Array<StatusBarNotification>?) {
         val appContext = context.applicationContext
         synchronized(lock) {
             activeNotifications.clear()
             rawCandidateMeta.clear()
+            phoneNotificationsMap.clear()
             notifications?.forEach { sbn ->
                 ingestLocked(appContext, sbn)
             }
             publishLocked()
+            publishPhoneNotificationsLocked()
         }
     }
 
@@ -117,7 +145,9 @@ object NavigationNotificationRepository {
         synchronized(lock) {
             activeNotifications.clear()
             rawCandidateMeta.clear()
+            phoneNotificationsMap.clear()
             _state.value = NavigationNotificationState()
+            _phoneNotifications.value = emptyList()
         }
     }
 
@@ -126,6 +156,7 @@ object NavigationNotificationRepository {
         synchronized(lock) {
             ingestLocked(appContext, sbn)
             publishLocked()
+            publishPhoneNotificationsLocked()
         }
     }
 
@@ -134,14 +165,35 @@ object NavigationNotificationRepository {
             val key = sbn.key ?: return
             val removedState = activeNotifications.remove(key)
             rawCandidateMeta.remove(key)
+            val removedPhone = phoneNotificationsMap.remove(key)
             if (removedState != null) {
                 publishLocked()
+            }
+            if (removedPhone != null) {
+                publishPhoneNotificationsLocked()
             }
         }
     }
 
     fun reevaluateFromSystem(context: Context, notifications: Array<StatusBarNotification>?) {
         onListenerConnected(context, notifications)
+    }
+
+    internal fun isPhoneNotificationCandidate(
+        packageName: String,
+        ownPackageName: String,
+        category: String?,
+        isOngoing: Boolean,
+        isGroupSummary: Boolean,
+        hasMediaSession: Boolean,
+        isNavCandidate: Boolean,
+    ): Boolean {
+        if (packageName.isBlank() || packageName == ownPackageName) return false
+        if (isOngoing || isGroupSummary || hasMediaSession || isNavCandidate) return false
+        if (category == Notification.CATEGORY_TRANSPORT || category == Notification.CATEGORY_NAVIGATION) {
+            return false
+        }
+        return true
     }
 
     internal fun isNavigationCandidate(
@@ -181,11 +233,45 @@ object NavigationNotificationRepository {
         // Ignore own app notifications and group summary headers without turn content.
         if (pkg == context.packageName) return
         val isSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+        val isNav = isNavigationCandidate(pkg, notification.category, preferredPackage)
+        val hasMediaSession = notification.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true
 
-        if (!isNavigationCandidate(pkg, notification.category, preferredPackage)) {
+        if (!isNav) {
             activeNotifications.remove(key)
             rawCandidateMeta.remove(key)
+            if (isPhoneNotificationCandidate(
+                    packageName = pkg,
+                    ownPackageName = context.packageName,
+                    category = notification.category,
+                    isOngoing = sbn.isOngoing,
+                    isGroupSummary = isSummary,
+                    hasMediaSession = hasMediaSession,
+                    isNavCandidate = false,
+                )
+            ) {
+                val extracted = extractTextFields(context, pkg, notification)
+                val title = extracted.title
+                val text = extracted.text.ifBlank { extracted.subText }
+                if (title.isNotBlank() || text.isNotBlank()) {
+                    phoneNotificationsMap[key] = PhoneNotificationState(
+                        key = key,
+                        packageName = pkg,
+                        appName = resolveAppName(context, pkg),
+                        title = title.ifBlank { resolveAppName(context, pkg) },
+                        text = text,
+                        icon = extractIcon(context, pkg, notification),
+                        contentIntent = notification.contentIntent,
+                        postedTimeMs = sbn.postTime,
+                    )
+                } else {
+                    phoneNotificationsMap.remove(key)
+                }
+            } else {
+                phoneNotificationsMap.remove(key)
+            }
             return
+        } else {
+            phoneNotificationsMap.remove(key)
         }
 
         val extracted = extractTextFields(context, pkg, notification)
@@ -231,6 +317,18 @@ object NavigationNotificationRepository {
         val bestKey = selectBestCandidateKey(rawCandidateMeta.values, preferredPackage)
         _state.value = bestKey?.let { activeNotifications[it] } ?: NavigationNotificationState()
     }
+
+    private fun publishPhoneNotificationsLocked() {
+        _phoneNotifications.value = if (showPhoneNotifications) {
+            phoneNotificationsMap.values
+                .sortedByDescending { it.postedTimeMs }
+                .take(MAX_PHONE_NOTIFICATIONS)
+        } else {
+            emptyList()
+        }
+    }
+
+    private const val MAX_PHONE_NOTIFICATIONS = 10
 
     private data class ExtractedText(
         val title: String,

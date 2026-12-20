@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.apps.InstalledApp
 import com.example.navigation.NavigationNotificationState
+import com.example.navigation.PhoneNotificationState
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.PersianFontFamily
@@ -77,15 +79,19 @@ fun MediaSourcesCard(
     navigationNotification: NavigationNotificationState,
     hasNotificationAccess: Boolean,
     autoShowNavCard: Boolean,
+    phoneNotifications: List<PhoneNotificationState> = emptyList(),
+    showPhoneNotifications: Boolean = false,
     onLaunchApp: (InstalledApp) -> Unit,
     onAddQuickAppClick: () -> Unit,
     onOpenNavigationNotification: () -> Unit,
+    onOpenPhoneNotification: (PhoneNotificationState) -> Unit = {},
     onOpenNotificationAccess: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
     val cardShape = RoundedCornerShape(autoColors.cardSmallCornerRadius)
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val pageCount = if (showPhoneNotifications) 3 else 2
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
     val scope = rememberCoroutineScope()
     var wasNavActive by remember { mutableStateOf(navigationNotification.isActive) }
 
@@ -172,13 +178,28 @@ fun MediaSourcesCard(
                                 .padding(start = padH, end = padH, top = padTop),
                         )
                     }
+
+                    2 -> {
+                        PhoneNotificationsPage(
+                            notifications = phoneNotifications,
+                            hasNotificationAccess = hasNotificationAccess,
+                            compact = compact,
+                            onOpenNotification = onOpenPhoneNotification,
+                            onOpenNotificationAccess = onOpenNotificationAccess,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(start = padH, end = padH, top = padTop),
+                        )
+                    }
                 }
             }
 
             // Dedicated non-overlapping bottom switcher bar (tap or swipe left/right)
             SwipePageIndicator(
                 currentPage = pagerState.currentPage,
+                pageCount = pageCount,
                 hasActiveNotification = navigationNotification.isActive,
+                hasPhoneNotifications = phoneNotifications.isNotEmpty(),
                 onSelectPage = { target ->
                     scope.launch { pagerState.animateScrollToPage(target) }
                 },
@@ -447,22 +468,224 @@ private fun NavigationNotificationPage(
 }
 
 @Composable
+private fun PhoneNotificationsPage(
+    notifications: List<PhoneNotificationState>,
+    hasNotificationAccess: Boolean,
+    compact: Boolean,
+    onOpenNotification: (PhoneNotificationState) -> Unit,
+    onOpenNotificationAccess: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val autoColors = DriveDeckTheme.colors
+    when {
+        !hasNotificationAccess -> {
+            Row(
+                modifier = modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onOpenNotificationAccess)
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .testTag("phone_notification_permission_card"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(if (compact) 42.dp else 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(autoColors.statusWarning.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.NotificationsActive,
+                        contentDescription = null,
+                        tint = autoColors.statusWarning,
+                        modifier = Modifier.size(if (compact) 22.dp else 24.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.nav_notif_permission_title),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(R.string.phone_notif_permission_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (compact) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        notifications.isEmpty() -> {
+            Row(
+                modifier = modifier
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .testTag("phone_notifications_empty"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(if (compact) 42.dp else 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Notifications,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(if (compact) 21.dp else 24.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.phone_notif_empty_title),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = stringResource(R.string.phone_notif_empty_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (compact) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        else -> {
+            val latest = notifications.first()
+            val extraCount = (notifications.size - 1).coerceAtLeast(0)
+            val isPersianTitle = remember(latest.title) { containsPersianOrArabic(latest.title) }
+            val isPersianText = remember(latest.text) { containsPersianOrArabic(latest.text) }
+            val cd = stringResource(R.string.cd_open_phone_notif, latest.appName)
+
+            Row(
+                modifier = modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = { onOpenNotification(latest) })
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .semantics(mergeDescendants = true) { contentDescription = cd }
+                    .testTag("phone_notification_card"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(if (compact) 44.dp else 52.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (latest.icon != null) {
+                        Image(
+                            bitmap = latest.icon,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(6.dp)
+                                .clip(RoundedCornerShape(8.dp)),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(if (compact) 22.dp else 26.dp),
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = latest.appName,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (extraCount > 0) {
+                            Text(
+                                text = stringResource(R.string.phone_notif_more_badge, extraCount),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = latest.title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = if (isPersianTitle) PersianFontFamily else DisplayFontFamily,
+                            fontSize = if (compact) 13.sp else 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textDirection = TextDirection.Content,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (latest.text.isNotBlank()) {
+                        Text(
+                            text = latest.text,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = if (isPersianText) PersianFontFamily else MaterialTheme.typography.bodySmall.fontFamily,
+                                fontSize = if (compact) 11.sp else 12.sp,
+                                textDirection = TextDirection.Content,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SwipePageIndicator(
     currentPage: Int,
+    pageCount: Int,
     hasActiveNotification: Boolean,
+    hasPhoneNotifications: Boolean,
     onSelectPage: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
     val appsCd = stringResource(R.string.cd_switch_to_quick_apps)
     val notifCd = stringResource(R.string.cd_switch_to_nav_notif)
+    val phoneCd = stringResource(R.string.cd_switch_to_phone_notif)
 
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        val pages = listOf(0 to appsCd, 1 to notifCd)
+        val pages = buildList {
+            add(0 to appsCd)
+            add(1 to notifCd)
+            if (pageCount >= 3) add(2 to phoneCd)
+        }
         pages.forEach { (page, cd) ->
             val selected = currentPage == page
             val pillWidth by animateDpAsState(
@@ -474,6 +697,7 @@ private fun SwipePageIndicator(
                 targetValue = when {
                     selected -> MaterialTheme.colorScheme.primary
                     page == 1 && hasActiveNotification -> autoColors.statusSuccess
+                    page == 2 && hasPhoneNotifications -> autoColors.statusWarning
                     else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
                 },
                 animationSpec = tween(180),

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -254,7 +255,7 @@ fun DriveJournalOverlay(
                     // Save current trip action
                     Row(
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(50))
                             .background(
                                 if (activeTripDistanceMeters >= SpeedometerTracker.MIN_SAVEABLE_TRIP_METERS) {
@@ -289,7 +290,7 @@ fun DriveJournalOverlay(
                     // Add note/fuel/service button
                     Row(
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(50))
                             .background(MaterialTheme.colorScheme.primary)
                             .clickable { isComposerOpen = !isComposerOpen }
@@ -382,7 +383,8 @@ fun DriveJournalOverlay(
                             val interaction = remember { MutableInteractionSource() }
                             Box(
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
+                                    .width(92.dp)
+                                    .height(48.dp)
                                     .clip(RoundedCornerShape(50))
                                     .background(
                                         if (selected) MaterialTheme.colorScheme.primary
@@ -398,7 +400,7 @@ fun DriveJournalOverlay(
                                         indication = ripple(bounded = true),
                                         onClick = { selectedFilter = filter },
                                     )
-                                    .padding(horizontal = 14.dp)
+                                    .padding(horizontal = 8.dp)
                                     .testTag("journal_filter_${filter.name.lowercase()}"),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -409,7 +411,9 @@ fun DriveJournalOverlay(
                                     ),
                                     color = if (selected) MaterialTheme.colorScheme.onPrimary
                                     else MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }

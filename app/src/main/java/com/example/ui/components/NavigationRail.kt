@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
+import com.example.data.RailAlignment
 import com.example.data.RailButtonId
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.TabularFigures
@@ -109,6 +110,7 @@ fun NavigationRailBar(
     onDragReorderStart: () -> Unit,
     modifier: Modifier = Modifier,
     railWidth: Dp = 78.dp,
+    railAlignment: RailAlignment = RailAlignment.CENTER,
 ) {
     val autoColors = DriveDeckTheme.colors
     val haptics = LocalHapticFeedback.current
@@ -179,6 +181,12 @@ fun NavigationRailBar(
             if (isVolumeOpen) R.string.cd_close_volume else R.string.cd_open_volume,
         )
 
+        val verticalArrangement = when (railAlignment) {
+            RailAlignment.START -> Arrangement.Top
+            RailAlignment.CENTER -> Arrangement.Center
+            RailAlignment.END -> Arrangement.Bottom
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -189,7 +197,7 @@ fun NavigationRailBar(
                 )
                 .padding(vertical = padV, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+            verticalArrangement = verticalArrangement,
         ) {
             Box(
                 modifier = Modifier
@@ -363,6 +371,8 @@ fun NavigationDockBar(
     onToggleVolume: () -> Unit,
     modifier: Modifier = Modifier,
     dockHeight: Dp = 62.dp,
+    railAlignment: RailAlignment = RailAlignment.CENTER,
+    isTopDock: Boolean = false,
 ) {
     val autoColors = DriveDeckTheme.colors
     val visibleOrder = remember(buttonOrder, hiddenButtons) {
@@ -385,22 +395,30 @@ fun NavigationDockBar(
         if (isVolumeOpen) R.string.cd_close_volume else R.string.cd_open_volume,
     )
 
+    val boxAlignment = when (railAlignment) {
+        RailAlignment.START -> Alignment.CenterStart
+        RailAlignment.CENTER -> Alignment.Center
+        RailAlignment.END -> Alignment.CenterEnd
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(autoColors.railBackground)
-            .testTag("navigation_dock_bar"),
+            .testTag(if (isTopDock) "navigation_top_dock_bar" else "navigation_dock_bar"),
     ) {
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = autoColors.railDivider.copy(alpha = 0.7f),
-        )
+        if (!isTopDock) {
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = autoColors.railDivider.copy(alpha = 0.7f),
+            )
+        }
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(dockHeight)
                 .padding(horizontal = 16.dp),
-            contentAlignment = Alignment.Center,
+            contentAlignment = boxAlignment,
         ) {
             val buttonSize = if (maxWidth < 420.dp || dockHeight < 58.dp) 48.dp else 52.dp
             val horizontalGap = when {
@@ -475,6 +493,12 @@ fun NavigationDockBar(
                     )
                 }
             }
+        }
+        if (isTopDock) {
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = autoColors.railDivider.copy(alpha = 0.7f),
+            )
         }
     }
 }

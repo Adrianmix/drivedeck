@@ -4,6 +4,48 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.2] (versionCode 14) — 2026-12-20
+
+Fixes the flicker when the idle or fallback album-art visualizer animation loops back to its starting frame.
+
+### Fixed
+- **Seamless Visualizer Loop (No Flicker):** Aligned all phase multipliers across `computeVisualizerHarmonics`, `fillBandsInto`, **Silk Waves**, and **Prism RGB** to exact integer cycles over `0..2π`, so both idle and fallback playback animations wrap back to frame 0 with matching position and velocity.
+
+## [3.1] (versionCode 13) — 2026-12-20
+
+Fixes invisible/crushed album-art visualizers, restores vivid colored Prism RGB waves, adds a Visualizer Size control, expands playlist loading up to 500 tracks with `MediaBrowser` library fallback, and adds a dimmed now-playing line to Night Clock.
+
+### Added
+- **Visualizer Size Control:** Added a **Visualizer Size** slider (`75%–185%`) under **App Settings → Media** to grow or shrink the visualizer frame around album artwork across all 5 styles.
+- **Full Playlist Track Loading:** Increased queue limit from `25` to `500` tracks, added framework `MediaController.queue` fallback with delayed retries for lazy players, and added safe `MediaBrowserCompat` browsing so compatible 3rd-party players (Poweramp, jetAudio, etc.) populate full track lists playable via `playFromMediaId`.
+- **Night Clock Now-Playing Line:** Added a glare-free dimmed **`Song Title - Artist Name`** line (with marquee scrolling and Persian/Arabic font support) across all 5 Night Clock styles.
+
+### Fixed
+- **Album-Art Visualizer Crushed Behind Artwork:** Fixed `AlbumArtwork`'s outer `Box` clamping `AlbumVisualizerBackdrop` to the artwork's exact size (limiting every style to a tiny `4 dp` sliver) so all 5 styles now render at full halo radius.
+- **Prism RGB Appearing White & Tiny:** Switched dark-mode `Prism RGB` blending from additive `BlendMode.Plus` to vibrant `BlendMode.Screen`, scaled ribbon thickness and wave separation proportionally with halo size, and thinned the inner artwork border ring so RGB colors stay rich and distinct.
+
+## [3.0] (versionCode 12) — 2026-12-20
+
+Major head-unit upgrade: resilient audio visualizer & color controls, 3rd-party queue fallback, 5 theme-independent Night Clock styles with Shamsi date, decoupled rail placement, phone notifications, and automatic trip recording.
+
+### Added
+- **Queue Refresh & Recent Session Tracks Fallback:** Added a refresh button to the Playlist overlay and a deduplicated **Recent Session Tracks** fallback view for 3rd-party players (Poweramp, jetAudio, etc.) that do not publish a `MediaSession` queue.
+- **Visualizer Intensity & Manual/Auto Colors:** Added a **Visualizer Intensity** slider (`40%–180%`), an honest capture status badge (`Live audio`, `Mic permission`, `Animated flow`, `Idle flow`), and **Auto (by artwork)** vs **Manual** color swatch selection for **Ambient Glow** and **Pulse Rings**.
+- **Night Clock Overhaul & Shamsi Date:** Added 5 completely theme-independent obsidian Night Clock styles (**Digital Clean**, **Analog Chrono**, **Analog Minimal**, **Flip Retro**, **Dash HUD**), weather condition icon beside temperature, and an optional **Shamsi (Solar Hijri)** Persian date toggle.
+- **Independent Rail Position & Alignment:** Decoupled sidebar placement (`Left`, `Right`, `Top`, `Bottom`) and button alignment (`Start`/`Left`/`Top`, `Center`, `End`/`Right`/`Bottom`) from cockpit themes in **App Settings → Themes**, including a new horizontal **Top Dock**.
+- **System & Phone Notifications Card:** Added a **System & Phone Notifications** toggle under **App Settings → Driving → Trip & Navigation** that adds a swipeable third page to the Quick Apps card.
+- **Automatic Drive Journal Recording:** Automatically logs trips ≥ 100 m when parked (~5 min stationary after driving) or when DriveDeck stops, with deduplication across manual saves and resets.
+- **Top Bar Weather Refresh Icon:** Added a visible refresh icon beside weather in the top bar that spins while loading.
+
+### Changed
+- **Dark Mode Default:** Fresh installs now default to **Dark** mode (`ThemeMode.DARK`).
+- **Display & Themes Tab Cleanup:** Added icons to Brightness Mode cards (`Auto`/`Light`/`Dark`), removed the duplicate Cockpit Theme spotlight and fullscreen square preview from **Display**, moved **Night Clock** to **Themes**, and removed duplicate dark/light/auto switches from the **Themes** hero preview card.
+- **Driving Tab Alignment:** Added a description subtitle to **Speed Limit Alert** so Speed Unit and Speed Limit Alert cards match height side-by-side, and moved the caution-zone hint and **Quick Presets** inside the **Speed Limit Alert** card.
+- **Drive Journal Visual Polish:** Matched header **Save Trip** and **Add Note** button heights (`48.dp`) and gave all filter chips (`All`, `Drives`, `Fuel`, `Service`, `Notes`) a uniform fixed width.
+
+### Fixed
+- **Audio Spectrum Capture on Head Units:** Removed premature `AudioEffect.queryEffects()` bailout, added capture-size fallbacks and session-change re-attach retries, boosted waveform/FFT sensitivity, and made the ambient glow behind album art pulse dynamically with music energy.
+
 ## [2.6] (versionCode 11) — 2026-12-19
 
 Continuous idle visualizer flow and consistent APK update signing.

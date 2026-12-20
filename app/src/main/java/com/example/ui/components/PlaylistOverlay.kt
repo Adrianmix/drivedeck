@@ -26,7 +26,9 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -53,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.media.MediaQueueItemState
+import com.example.media.MediaTrackHistoryItem
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.TabularFigures
@@ -60,6 +63,7 @@ import com.example.ui.theme.TabularFigures
 @Composable
 fun PlaylistOverlay(
     queue: List<MediaQueueItemState>,
+    trackHistory: List<MediaTrackHistoryItem> = emptyList(),
     sourceAppName: String,
     hasActiveSession: Boolean,
     isPlaying: Boolean,
@@ -67,6 +71,8 @@ fun PlaylistOverlay(
     onPlayAll: () -> Unit,
     onShuffleAll: () -> Unit,
     onSelectTrack: (Long) -> Unit,
+    onSelectHistoryTrack: (MediaTrackHistoryItem) -> Unit = {},
+    onRefreshQueue: () -> Unit = {},
     onOpenPlayer: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -115,7 +121,11 @@ fun PlaylistOverlay(
                 )
                 Column {
                     Text(
-                        text = stringResource(R.string.playlist_title),
+                        text = if (queue.isNotEmpty() || trackHistory.isEmpty()) {
+                            stringResource(R.string.playlist_title)
+                        } else {
+                            stringResource(R.string.playlist_recent_title)
+                        },
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFamily = DisplayFontFamily,
                             fontWeight = FontWeight.SemiBold,
@@ -135,8 +145,28 @@ fun PlaylistOverlay(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                         )
+                    } else if (trackHistory.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.playlist_recent_subtitle, trackHistory.size),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
+            }
+
+            IconButton(
+                onClick = onRefreshQueue,
+                modifier = Modifier.testTag("playlist_refresh_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = stringResource(R.string.cd_refresh_playlist),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
             }
 
             IconButton(
@@ -154,7 +184,7 @@ fun PlaylistOverlay(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        if (queue.isEmpty()) {
+        if (queue.isEmpty() && trackHistory.isEmpty()) {
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -221,6 +251,61 @@ fun PlaylistOverlay(
                             modifier = Modifier.size(16.dp),
                         )
                     }
+                }
+            }
+        } else if (queue.isEmpty()) {
+            // Fallback for 3rd-party players (Poweramp, jetAudio, etc.) that don't expose live queue items
+            Text(
+                text = stringResource(R.string.playlist_recent_hint),
+                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 15.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 8.dp, bottom = 8.dp),
+            )
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(end = 8.dp)
+                    .testTag("playlist_history_list"),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                contentPadding = PaddingValues(bottom = 4.dp),
+            ) {
+                itemsIndexed(items = trackHistory, key = { _, item -> item.key }) { index, item ->
+                    PlaylistHistoryRow(
+                        item = item,
+                        isCurrent = index == 0,
+                        isPlaying = index == 0 && isPlaying,
+                        onClick = { onSelectHistoryTrack(item) },
+                    )
+                }
+            }
+            if (hasActiveSession && sourceAppName.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                FilledTonalButton(
+                    onClick = {
+                        onDismiss()
+                        onOpenPlayer()
+                    },
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 8.dp)
+                        .heightIn(min = 48.dp)
+                        .testTag("playlist_open_player_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.playlist_open_player, sourceAppName),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
                 }
             }
         } else {
@@ -306,7 +391,10 @@ fun PlaylistOverlay(
                 verticalArrangement = Arrangement.spacedBy(5.dp),
                 contentPadding = PaddingValues(bottom = 4.dp),
             ) {
-                itemsIndexed(items = queue, key = { _, item -> item.queueId }) { index, item ->
+                itemsIndexed(
+                    items = queue,
+                    key = { index, item -> item.mediaId ?: "${item.queueId}_$index" },
+                ) { index, item ->
                     PlaylistTrackRow(
                         index = index + 1,
                         item = item,
@@ -401,6 +489,97 @@ private fun PlaylistTrackRow(
             if (item.subtitle.isNotBlank()) {
                 Text(
                     text = item.subtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistHistoryRow(
+    item: MediaTrackHistoryItem,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+) {
+    val autoColors = DriveDeckTheme.colors
+    val rowShape = RoundedCornerShape(12.dp)
+    val cd = stringResource(R.string.cd_play_queue_item, item.title)
+    val interaction = remember { MutableInteractionSource() }
+    val subtitleText = listOf(item.artist, item.sourceAppName)
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(rowShape)
+            .background(
+                if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            )
+            .border(
+                width = 1.dp,
+                color = if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.42f) else autoColors.cardBorder,
+                shape = rowShape,
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(bounded = true),
+                onClick = onClick,
+            )
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .semantics(mergeDescendants = true) { contentDescription = cd }
+            .testTag("playlist_history_item_${item.title.lowercase().replace(' ', '_')}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.width(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                isPlaying -> Icon(
+                    imageVector = Icons.Rounded.GraphicEq,
+                    contentDescription = null,
+                    tint = autoColors.statusSuccess,
+                    modifier = Modifier.size(18.dp),
+                )
+                isCurrent -> Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                else -> Icon(
+                    imageVector = Icons.Rounded.History,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.sp,
+                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitleText.isNotBlank()) {
+                Text(
+                    text = subtitleText,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

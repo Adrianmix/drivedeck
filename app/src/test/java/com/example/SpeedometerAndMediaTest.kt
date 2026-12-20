@@ -4,10 +4,18 @@ import com.example.apps.InstalledApp
 import com.example.apps.InstalledAppsRepository
 import com.example.data.DashboardTheme
 import com.example.data.LauncherPreferences
+import com.example.data.LauncherSettings
+import com.example.data.NightClockStyle
+import com.example.data.RailAlignment
 import com.example.data.RailButtonId
+import com.example.data.RailPosition
+import com.example.data.ThemeMode
+import com.example.data.VisualizerColorMode
 import com.example.data.VisualizerStyle
+import com.example.media.AudioSpectrumState
 import com.example.media.AudioVisualizerMonitor
 import com.example.media.MediaSessionHelper
+import com.example.system.ShamsiDate
 import com.example.system.SpeedLimitAlert
 import com.example.system.SpeedometerTracker
 import com.example.system.SystemStatusMonitor
@@ -17,7 +25,13 @@ import android.app.Notification
 import com.example.navigation.NavigationNotificationCandidate
 import com.example.navigation.NavigationNotificationRepository
 import com.example.system.WeatherTracker
+import com.example.ui.components.computeVisualizerHaloFactor
+import com.example.ui.components.computeVisualizerHarmonics
+import com.example.ui.components.fillBandsInto
+import com.example.ui.components.formatNightClockTrackLine
 import com.example.ui.theme.containsPersianOrArabic
+import java.time.LocalDate
+import kotlin.math.PI
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -595,5 +609,244 @@ class SpeedometerAndMediaTest {
         assertEquals(btApp, LauncherViewModel.resolveAppByKey(btApp.id, apps))
         assertEquals(dspApp, LauncherViewModel.resolveAppByKey("com.car.audio", apps))
         assertEquals(null, LauncherViewModel.resolveAppByKey("   ", apps))
+    }
+
+    @Test
+    fun defaultsToDarkModeAndDecodesV3PreferencesSafely() {
+        val defaults = LauncherSettings()
+        assertEquals(ThemeMode.DARK, defaults.themeMode)
+        assertEquals(RailPosition.LEFT, defaults.railPosition)
+        assertEquals(RailAlignment.CENTER, defaults.railAlignment)
+        assertEquals(NightClockStyle.DIGITAL_CLEAN, defaults.nightClockStyle)
+        assertEquals(VisualizerColorMode.AUTO, defaults.visualizerColorMode)
+        assertEquals(false, defaults.showShamsiDate)
+        assertEquals(false, defaults.showPhoneNotifications)
+
+        assertEquals(RailPosition.TOP, LauncherPreferences.decodeRailPosition("TOP"))
+        assertEquals(RailPosition.LEFT, LauncherPreferences.decodeRailPosition("INVALID"))
+        assertEquals(RailAlignment.END, LauncherPreferences.decodeRailAlignment("END"))
+        assertEquals(RailAlignment.CENTER, LauncherPreferences.decodeRailAlignment(null))
+        assertEquals(5, NightClockStyle.entries.size)
+        assertEquals(NightClockStyle.ANALOG_CHRONO, LauncherPreferences.decodeNightClockStyle("ANALOG_CHRONO"))
+        assertEquals(NightClockStyle.DIGITAL_CLEAN, LauncherPreferences.decodeNightClockStyle("UNKNOWN"))
+        assertEquals(VisualizerColorMode.MANUAL, LauncherPreferences.decodeVisualizerColorMode("MANUAL"))
+        assertEquals(VisualizerColorMode.AUTO, LauncherPreferences.decodeVisualizerColorMode("NOPE"))
+
+        assertEquals(
+            LauncherPreferences.MIN_VISUALIZER_INTENSITY,
+            LauncherPreferences.clampVisualizerIntensity(0.05f),
+            0.001f,
+        )
+        assertEquals(
+            LauncherPreferences.MAX_VISUALIZER_INTENSITY,
+            LauncherPreferences.clampVisualizerIntensity(3.5f),
+            0.001f,
+        )
+    }
+
+    @Test
+    fun convertsGregorianToShamsiDatesAccurately() {
+        // Nowruz 1405 (2026-03-21)
+        val nowruz = ShamsiDate.fromGregorian(LocalDate.of(2026, 3, 21))
+        assertEquals("1405/01/01", nowruz.formatNumeric())
+
+        // Persian leap year day (Esfand 30, 1403 = 2025-03-20)
+        val leapDay = ShamsiDate.fromGregorian(LocalDate.of(2025, 3, 20))
+        assertEquals("1403/12/30", leapDay.formatNumeric())
+
+        // 2026-12-20 = 29 Azar 1405
+        val dec20 = ShamsiDate.fromGregorian(LocalDate.of(2026, 12, 20))
+        assertEquals("1405/09/29", dec20.formatNumeric())
+        assertTrue(dec20.formatPersian().contains("آذر"))
+    }
+
+    @Test
+    fun deduplicatesAndOrdersMediaTrackHistory() {
+        val h1 = MediaSessionHelper.appendTrackHistory(
+            existing = emptyList(),
+            title = "Track One",
+            artist = "Artist A",
+            sourcePackage = "com.maxmpz.audioplayer",
+            sourceAppName = "Poweramp",
+            timestampMs = 1_000L,
+        )
+        assertEquals(1, h1.size)
+
+        // Repeating the top item is a no-op
+        val h1Dup = MediaSessionHelper.appendTrackHistory(
+            existing = h1,
+            title = "track one",
+            artist = "artist a",
+            sourcePackage = "com.maxmpz.audioplayer",
+            sourceAppName = "Poweramp",
+            timestampMs = 2_000L,
+        )
+        assertEquals(1, h1Dup.size)
+
+        val h2 = MediaSessionHelper.appendTrackHistory(
+            existing = h1Dup,
+            title = "Track Two",
+            artist = "Artist B",
+            sourcePackage = "com.jetappfactory.jetaudio",
+            sourceAppName = "jetAudio",
+            timestampMs = 3_000L,
+        )
+        assertEquals(2, h2.size)
+        assertEquals("Track Two", h2.first().title)
+
+        // Re-playing Track One promotes it back to top without duplicating
+        val h3 = MediaSessionHelper.appendTrackHistory(
+            existing = h2,
+            title = "Track One",
+            artist = "Artist A",
+            sourcePackage = "com.maxmpz.audioplayer",
+            sourceAppName = "Poweramp",
+            timestampMs = 4_000L,
+        )
+        assertEquals(2, h3.size)
+        assertEquals("Track One", h3.first().title)
+    }
+
+    @Test
+    fun filtersPhoneNotificationCandidatesCorrectly() {
+        assertTrue(
+            NavigationNotificationRepository.isPhoneNotificationCandidate(
+                packageName = "com.android.mms",
+                ownPackageName = "com.aistudio.drivedeck.vrmkpx",
+                category = Notification.CATEGORY_MESSAGE,
+                isOngoing = false,
+                isGroupSummary = false,
+                hasMediaSession = false,
+                isNavCandidate = false,
+            ),
+        )
+        // Own app ignored
+        assertFalse(
+            NavigationNotificationRepository.isPhoneNotificationCandidate(
+                packageName = "com.aistudio.drivedeck.vrmkpx",
+                ownPackageName = "com.aistudio.drivedeck.vrmkpx",
+                category = null,
+                isOngoing = false,
+                isGroupSummary = false,
+                hasMediaSession = false,
+                isNavCandidate = false,
+            ),
+        )
+        // Ongoing, media session, transport, and navigation excluded
+        assertFalse(
+            NavigationNotificationRepository.isPhoneNotificationCandidate(
+                packageName = "com.spotify.music",
+                ownPackageName = "com.aistudio.drivedeck.vrmkpx",
+                category = Notification.CATEGORY_TRANSPORT,
+                isOngoing = true,
+                isGroupSummary = false,
+                hasMediaSession = true,
+                isNavCandidate = false,
+            ),
+        )
+        assertFalse(
+            NavigationNotificationRepository.isPhoneNotificationCandidate(
+                packageName = "com.google.android.apps.maps",
+                ownPackageName = "com.aistudio.drivedeck.vrmkpx",
+                category = Notification.CATEGORY_NAVIGATION,
+                isOngoing = true,
+                isGroupSummary = false,
+                hasMediaSession = false,
+                isNavCandidate = true,
+            ),
+        )
+    }
+
+    @Test
+    fun clampsVisualizerScaleAndGrowsHaloFactorAcrossStyles() {
+        assertEquals(
+            LauncherPreferences.DEFAULT_VISUALIZER_SCALE,
+            LauncherSettings().visualizerScale,
+            0.001f,
+        )
+        assertEquals(
+            LauncherPreferences.MIN_VISUALIZER_SCALE,
+            LauncherPreferences.clampVisualizerScale(0.2f),
+            0.001f,
+        )
+        assertEquals(
+            LauncherPreferences.MAX_VISUALIZER_SCALE,
+            LauncherPreferences.clampVisualizerScale(4.0f),
+            0.001f,
+        )
+
+        val smallCircular = computeVisualizerHaloFactor(VisualizerStyle.PRISM_RGB, 0.75f)
+        val defaultCircular = computeVisualizerHaloFactor(VisualizerStyle.PRISM_RGB, 1.25f)
+        val largeCircular = computeVisualizerHaloFactor(VisualizerStyle.PRISM_RGB, 1.85f)
+        assertTrue(smallCircular > 1.2f)
+        assertTrue(defaultCircular > smallCircular)
+        assertTrue(largeCircular > defaultCircular)
+
+        val smallRect = computeVisualizerHaloFactor(VisualizerStyle.AMBIENT_GLOW, 0.75f)
+        val largeRect = computeVisualizerHaloFactor(VisualizerStyle.AMBIENT_GLOW, 1.85f)
+        assertTrue(largeRect > smallRect)
+    }
+
+    @Test
+    fun prioritizesFullPlaylistBrowseFoldersAndFormatsNightClockTrackLine() {
+        assertTrue(MediaSessionHelper.MAX_QUEUE_ITEMS >= 500)
+
+        val folders = listOf(
+            "artists" to "Artists",
+            "recent" to "Recently Played",
+            "playlists" to "Playlists",
+            "songs" to "All Songs",
+            "queue" to "Current Queue",
+        )
+        val preferred = MediaSessionHelper.selectPreferredBrowseNodeIds(folders, maxBranches = 3)
+        assertEquals(listOf("queue", "playlists", "songs"), preferred)
+
+        assertEquals(
+            "Zemestan - Alireza Ghorbani",
+            formatNightClockTrackLine(" Zemestan ", " Alireza Ghorbani "),
+        )
+        assertEquals(
+            "Zemestan",
+            formatNightClockTrackLine("Zemestan", "   "),
+        )
+        assertEquals("", formatNightClockTrackLine("  ", "Alireza Ghorbani"))
+    }
+
+    @Test
+    fun visualizerHarmonicsAndBandsWrapSeamlesslyAtTwoPi() {
+        val twoPi = (PI * 2.0).toFloat()
+        val eps = 0.005f
+        val emptySpectrum = AudioSpectrumState()
+
+        for (isPlaying in listOf(false, true)) {
+            val hStart = computeVisualizerHarmonics(0f, isPlaying = isPlaying, intensity = 1f)
+            val hEnd = computeVisualizerHarmonics(twoPi, isPlaying = isPlaying, intensity = 1f)
+            assertEquals(hStart.energy, hEnd.energy, 0.001f)
+            assertEquals(hStart.bass, hEnd.bass, 0.001f)
+            assertEquals(hStart.mid, hEnd.mid, 0.001f)
+            assertEquals(hStart.treble, hEnd.treble, 0.001f)
+
+            // Verify matching slope across wrap seam (no derivative flip)
+            val hAfter = computeVisualizerHarmonics(eps, isPlaying = isPlaying, intensity = 1f)
+            val hBefore = computeVisualizerHarmonics(twoPi - eps, isPlaying = isPlaying, intensity = 1f)
+            assertEquals(hAfter.energy - hStart.energy, hEnd.energy - hBefore.energy, 0.001f)
+            assertEquals(hAfter.bass - hStart.bass, hEnd.bass - hBefore.bass, 0.001f)
+            assertEquals(hAfter.mid - hStart.mid, hEnd.mid - hBefore.mid, 0.001f)
+            assertEquals(hAfter.treble - hStart.treble, hEnd.treble - hBefore.treble, 0.001f)
+
+            val bandsStart = FloatArray(12)
+            val bandsEnd = FloatArray(12)
+            val bandsAfter = FloatArray(12)
+            val bandsBefore = FloatArray(12)
+            fillBandsInto(bandsStart, emptySpectrum, liveActive = false, isPlaying = isPlaying, phase = 0f, intensity = 1f)
+            fillBandsInto(bandsEnd, emptySpectrum, liveActive = false, isPlaying = isPlaying, phase = twoPi, intensity = 1f)
+            fillBandsInto(bandsAfter, emptySpectrum, liveActive = false, isPlaying = isPlaying, phase = eps, intensity = 1f)
+            fillBandsInto(bandsBefore, emptySpectrum, liveActive = false, isPlaying = isPlaying, phase = twoPi - eps, intensity = 1f)
+
+            for (i in bandsStart.indices) {
+                assertEquals(bandsStart[i], bandsEnd[i], 0.001f)
+                assertEquals(bandsAfter[i] - bandsStart[i], bandsEnd[i] - bandsBefore[i], 0.001f)
+            }
+        }
     }
 }

@@ -13,17 +13,23 @@ import com.example.data.JournalEntry
 import com.example.data.JournalTag
 import com.example.data.LauncherPreferences
 import com.example.data.LauncherSettings
+import com.example.data.NightClockStyle
+import com.example.data.RailAlignment
 import com.example.data.RailButtonId
+import com.example.data.RailPosition
 import com.example.data.SpeedUnit
 import com.example.data.ThemeMode
+import com.example.data.VisualizerColorMode
 import com.example.data.VisualizerStyle
 import com.example.media.AudioSpectrumState
 import com.example.media.AudioVisualizerMonitor
 import com.example.media.HeadUnitNotificationListenerService
 import com.example.media.MediaPlaybackState
 import com.example.media.MediaSessionHelper
+import com.example.media.MediaTrackHistoryItem
 import com.example.navigation.NavigationNotificationRepository
 import com.example.navigation.NavigationNotificationState
+import com.example.navigation.PhoneNotificationState
 import com.example.system.BluetoothStatus
 import com.example.system.LocationSpeedState
 import com.example.system.NetworkType
@@ -121,8 +127,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var previousBluetoothStatus: BluetoothStatus? = null
     private var hasAttemptedStartupAutoPlay: Boolean = false
     private var startupAutoPlayJob: Job? = null
+    private var wasMovingInSession: Boolean = false
+    private var stationarySinceMs: Long = 0L
+    private var tripSessionStartLocationLabel: String = ""
+    private var autoSaveStationaryJob: Job? = null
+    private val lastAutoLoggedDistanceByTrip = mutableMapOf<ActiveTrip, Double>()
 
     init {
+        mediaSessionHelper.onSessionChanged = { audioVisualizerMonitor.onMediaSessionChanged() }
         viewModelScope.launch {
             val initial = preferences.settingsFlow.first()
             speedometerTracker.hydratePersistedStats(
@@ -156,6 +168,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     ) {
                         persistCurrentTripStats()
                     }
+                    handleAutoTripRecordingState(loc, now)
                 }
         }
         viewModelScope.launch {
@@ -210,6 +223,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     systemStatusMonitor.setUse24HourClock(use24h)
                 }
         }
+        viewModelScope.launch {
+            preferences.settingsFlow
+                .map { it.showPhoneNotifications }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    NavigationNotificationRepository.setShowPhoneNotifications(enabled)
+                    HeadUnitNotificationListenerService.refreshNavigationNotifications(getApplication())
+                }
+        }
     }
 
     private val appsSnapshot = combine(
@@ -221,6 +243,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     val audioSpectrum: StateFlow<AudioSpectrumState> = audioVisualizerMonitor.state
     val navigationNotification: StateFlow<NavigationNotificationState> = NavigationNotificationRepository.state
+    val phoneNotifications: StateFlow<List<PhoneNotificationState>> = NavigationNotificationRepository.phoneNotifications
 
     private val hardwareSnapshot = combine(
         systemStatusMonitor.state,
@@ -339,6 +362,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onStop() {
+        autoSaveStationaryJob?.cancel()
+        autoSaveStationaryJob = null
+        autoSaveActiveTripIfEligible(autoRecorded = true)
         persistCurrentTripStats()
         systemStatusMonitor.stop()
         speedometerTracker.stop()
@@ -380,6 +406,38 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun setRailPosition(position: RailPosition) {
+        viewModelScope.launch {
+            preferences.setRailPosition(position)
+        }
+    }
+
+    fun setRailAlignment(alignment: RailAlignment) {
+        viewModelScope.launch {
+            preferences.setRailAlignment(alignment)
+        }
+    }
+
+    fun setNightClockStyle(style: NightClockStyle) {
+        viewModelScope.launch {
+            preferences.setNightClockStyle(style)
+        }
+    }
+
+    fun setShowShamsiDate(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setShowShamsiDate(enabled)
+        }
+    }
+
+    fun setShowPhoneNotifications(enabled: Boolean) {
+        NavigationNotificationRepository.setShowPhoneNotifications(enabled)
+        HeadUnitNotificationListenerService.refreshNavigationNotifications(getApplication())
+        viewModelScope.launch {
+            preferences.setShowPhoneNotifications(enabled)
+        }
+    }
+
     fun toggleSpeedUnit() {
         val nextUnit = if (uiState.value.settings.speedUnit == SpeedUnit.KMH) {
             SpeedUnit.MPH
@@ -402,29 +460,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Resets the currently active trip (A or B) and auto-logs trips >= 100 m to the Drive Journal.
-     * Returns true when a completed trip was saved to the Journal.
+     * Resets the currently active trip (A or B) and auto-logs trips >= 100 m to the Drive Journal
+     * if they contain unlogged distance. Returns true when a completed trip was saved.
      */
     fun resetTrip(): Boolean {
         val snapshot = speedometerTracker.resetTrip()
         persistCurrentTripStats()
-        if (snapshot != null && snapshot.distanceMeters >= AUTO_JOURNAL_MIN_DISTANCE_METERS) {
-            val location = buildCurrentLocationLabel()
-            val label = if (snapshot.trip == ActiveTrip.TRIP_A) "Trip A" else "Trip B"
-            driveJournalRepository.addEntry(
-                JournalEntry(
-                    tag = JournalTag.DRIVE,
-                    timestampMs = snapshot.endedAtMs,
-                    title = label,
-                    distanceMeters = snapshot.distanceMeters,
-                    durationMs = snapshot.durationMs,
-                    maxSpeedKmh = snapshot.maxSpeedKmh,
-                    avgSpeedKmh = snapshot.avgSpeedKmh,
-                    locationLabel = location,
-                    odometerMeters = snapshot.odometerMeters,
-                ),
-            )
-            return true
+        autoSaveStationaryJob?.cancel()
+        autoSaveStationaryJob = null
+        wasMovingInSession = false
+        stationarySinceMs = 0L
+        val startLoc = tripSessionStartLocationLabel
+        tripSessionStartLocationLabel = ""
+        if (snapshot != null) {
+            val previouslyLogged = lastAutoLoggedDistanceByTrip[snapshot.trip] ?: 0.0
+            lastAutoLoggedDistanceByTrip[snapshot.trip] = 0.0
+            if (snapshot.distanceMeters >= AUTO_JOURNAL_MIN_DISTANCE_METERS &&
+                (snapshot.distanceMeters - previouslyLogged) >= AUTO_JOURNAL_MIN_DISTANCE_METERS
+            ) {
+                recordTripSnapshot(snapshot, startLoc, autoRecorded = true)
+                return true
+            }
         }
         return false
     }
@@ -436,13 +492,65 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun saveCurrentTripToJournal(): Boolean {
         val snapshot = speedometerTracker.captureCurrentTripSnapshot() ?: return false
-        val location = buildCurrentLocationLabel()
-        val label = if (snapshot.trip == ActiveTrip.TRIP_A) "Trip A" else "Trip B"
+        recordTripSnapshot(snapshot, tripSessionStartLocationLabel, autoRecorded = false)
+        lastAutoLoggedDistanceByTrip[snapshot.trip] = snapshot.distanceMeters
+        return true
+    }
+
+    private fun handleAutoTripRecordingState(loc: LocationSpeedState, nowMs: Long) {
+        if (loc.isMoving) {
+            if (tripSessionStartLocationLabel.isBlank()) {
+                tripSessionStartLocationLabel = buildCurrentLocationLabel()
+            }
+            wasMovingInSession = true
+            stationarySinceMs = 0L
+            autoSaveStationaryJob?.cancel()
+            autoSaveStationaryJob = null
+        } else if (wasMovingInSession && stationarySinceMs == 0L) {
+            stationarySinceMs = nowMs
+            autoSaveStationaryJob?.cancel()
+            autoSaveStationaryJob = viewModelScope.launch {
+                delay(AUTO_JOURNAL_STATIONARY_MS)
+                autoSaveActiveTripIfEligible(autoRecorded = true)
+            }
+        }
+    }
+
+    private fun autoSaveActiveTripIfEligible(autoRecorded: Boolean) {
+        val snapshot = speedometerTracker.captureCurrentTripSnapshot() ?: return
+        val previouslyLogged = lastAutoLoggedDistanceByTrip[snapshot.trip] ?: 0.0
+        val unloggedDelta = snapshot.distanceMeters - previouslyLogged
+        if (snapshot.distanceMeters < AUTO_JOURNAL_MIN_DISTANCE_METERS ||
+            unloggedDelta < AUTO_JOURNAL_MIN_DISTANCE_METERS
+        ) {
+            return
+        }
+        recordTripSnapshot(snapshot, tripSessionStartLocationLabel, autoRecorded = autoRecorded)
+        lastAutoLoggedDistanceByTrip[snapshot.trip] = snapshot.distanceMeters
+        wasMovingInSession = false
+        stationarySinceMs = 0L
+    }
+
+    private fun recordTripSnapshot(
+        snapshot: com.example.system.CompletedTripSnapshot,
+        startLocation: String,
+        autoRecorded: Boolean,
+    ) {
+        val endLocation = buildCurrentLocationLabel()
+        val location = when {
+            startLocation.isNotBlank() && endLocation.isNotBlank() && startLocation != endLocation ->
+                "$startLocation → $endLocation"
+            endLocation.isNotBlank() -> endLocation
+            startLocation.isNotBlank() -> startLocation
+            else -> ""
+        }
+        val tripName = if (snapshot.trip == ActiveTrip.TRIP_A) "Trip A" else "Trip B"
+        val title = if (autoRecorded) "Auto · $tripName" else tripName
         driveJournalRepository.addEntry(
             JournalEntry(
                 tag = JournalTag.DRIVE,
                 timestampMs = snapshot.endedAtMs,
-                title = label,
+                title = title,
                 distanceMeters = snapshot.distanceMeters,
                 durationMs = snapshot.durationMs,
                 maxSpeedKmh = snapshot.maxSpeedKmh,
@@ -451,7 +559,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 odometerMeters = snapshot.odometerMeters,
             ),
         )
-        return true
     }
 
     fun addManualJournalEntry(tag: JournalTag, title: String, note: String) {
@@ -569,6 +676,30 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setVisualizerStyle(style: VisualizerStyle) {
         viewModelScope.launch {
             preferences.setVisualizerStyle(style)
+        }
+    }
+
+    fun setVisualizerIntensity(intensity: Float) {
+        viewModelScope.launch {
+            preferences.setVisualizerIntensity(intensity)
+        }
+    }
+
+    fun setVisualizerScale(scale: Float) {
+        viewModelScope.launch {
+            preferences.setVisualizerScale(scale)
+        }
+    }
+
+    fun setVisualizerColorMode(mode: VisualizerColorMode) {
+        viewModelScope.launch {
+            preferences.setVisualizerColorMode(mode)
+        }
+    }
+
+    fun setVisualizerManualColorArgb(argb: Long) {
+        viewModelScope.launch {
+            preferences.setVisualizerManualColorArgb(argb)
         }
     }
 
@@ -1021,6 +1152,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun skipToQueueItem(queueId: Long) = mediaSessionHelper.skipToQueueItem(queueId)
 
+    fun refreshMediaQueue() = mediaSessionHelper.refreshQueue()
+
+    fun playTrackHistoryItem(item: MediaTrackHistoryItem): Boolean =
+        mediaSessionHelper.playHistoryItem(item)
+
     fun playAllFromQueue() = mediaSessionHelper.playAllFromQueue()
 
     fun shuffleAndPlayQueue() = mediaSessionHelper.shuffleAndPlayQueue()
@@ -1031,9 +1167,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun selectMediaSession(packageName: String) = mediaSessionHelper.selectSession(packageName)
 
+    fun buildPackageLaunchIntent(packageName: String): Intent? =
+        installedAppsRepository.buildLaunchIntentForPackage(packageName)
+
     override fun onCleared() {
         startupAutoPlayJob?.cancel()
         startupAutoPlayJob = null
+        autoSaveStationaryJob?.cancel()
+        autoSaveStationaryJob = null
         onStop()
         super.onCleared()
     }
@@ -1041,6 +1182,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     companion object {
         private const val DEFAULT_QUICK_APPS_COUNT = 4
         private const val AUTO_JOURNAL_MIN_DISTANCE_METERS = 100.0
+        private const val AUTO_JOURNAL_STATIONARY_MS = 5 * 60_000L
         private const val TRIP_PERSIST_DISTANCE_METERS = 50.0
         private const val TRIP_PERSIST_INTERVAL_MS = 15_000L
         private const val STARTUP_AUTO_PLAY_MAX_ATTEMPTS = 8

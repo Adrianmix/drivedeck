@@ -53,13 +53,19 @@ import com.example.apps.InstalledApp
 import com.example.data.ActiveTrip
 import com.example.data.DashboardTheme
 import com.example.data.JournalTag
+import com.example.data.NightClockStyle
+import com.example.data.RailAlignment
 import com.example.data.RailButtonId
+import com.example.data.RailPosition
 import com.example.data.SpeedUnit
 import com.example.data.ThemeMode
+import com.example.data.VisualizerColorMode
 import com.example.data.VisualizerStyle
 import com.example.media.AudioSpectrumState
 import com.example.media.MediaPlaybackState
+import com.example.media.MediaTrackHistoryItem
 import com.example.navigation.NavigationNotificationState
+import com.example.navigation.PhoneNotificationState
 import com.example.system.WeatherTracker
 import kotlinx.coroutines.flow.StateFlow
 import com.example.ui.components.AppDrawerOverlay
@@ -87,9 +93,15 @@ fun DriveDeckDashboard(
     state: LauncherUiState,
     audioSpectrumFlow: StateFlow<AudioSpectrumState>,
     navigationNotificationFlow: StateFlow<NavigationNotificationState>,
+    phoneNotificationsFlow: StateFlow<List<PhoneNotificationState>>,
     snackbarHostState: SnackbarHostState,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectDashboardTheme: (DashboardTheme) -> Unit,
+    onSelectRailPosition: (RailPosition) -> Unit,
+    onSelectRailAlignment: (RailAlignment) -> Unit,
+    onSelectNightClockStyle: (NightClockStyle) -> Unit,
+    onToggleShowShamsiDate: (Boolean) -> Unit,
+    onToggleShowPhoneNotifications: (Boolean) -> Unit,
     onToggleAppDrawer: () -> Unit,
     onCloseAppDrawer: () -> Unit,
     onAppSearchQueryChange: (String) -> Unit,
@@ -116,6 +128,10 @@ fun DriveDeckDashboard(
     onSelectSpeedUnit: (SpeedUnit) -> Unit,
     onSetSpeedLimit: (Int) -> Unit,
     onSelectVisualizerStyle: (VisualizerStyle) -> Unit,
+    onChangeVisualizerIntensity: (Float) -> Unit,
+    onChangeVisualizerScale: (Float) -> Unit,
+    onSelectVisualizerColorMode: (VisualizerColorMode) -> Unit,
+    onSelectVisualizerManualColor: (Long) -> Unit,
     onResetTrip: () -> Unit,
     onSwitchActiveTrip: (ActiveTrip) -> Unit,
     onOpenJournal: () -> Unit,
@@ -139,6 +155,8 @@ fun DriveDeckDashboard(
     onForward10s: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSkipQueueItem: (Long) -> Unit,
+    onSelectHistoryTrack: (MediaTrackHistoryItem) -> Unit,
+    onRefreshQueue: () -> Unit,
     onPlayAllQueue: () -> Unit,
     onShuffleQueue: () -> Unit,
     onToggleShuffle: () -> Unit,
@@ -231,8 +249,12 @@ fun DriveDeckDashboard(
             val volumeAnchorTop = volumeIndex < railCount / 2
 
             val dashboardTheme = state.settings.dashboardTheme
-            val isRightRail = dashboardTheme == DashboardTheme.EMERALD_EV
-            val isBottomDock = dashboardTheme == DashboardTheme.AMBER_RETRO
+            val railPosition = state.settings.railPosition
+            val railAlignment = state.settings.railAlignment
+            val isRightRail = railPosition == RailPosition.RIGHT
+            val isTopDock = railPosition == RailPosition.TOP
+            val isBottomDock = railPosition == RailPosition.BOTTOM
+            val isHorizontalDock = isTopDock || isBottomDock
             val dockHeight = if (veryCompactHeight) 56.dp else 62.dp
 
             val onRailOpenNightClock: () -> Unit = {
@@ -276,6 +298,10 @@ fun DriveDeckDashboard(
                     media = state.media,
                     audioSpectrumFlow = audioSpectrumFlow,
                     visualizerStyle = state.settings.visualizerStyle,
+                    visualizerIntensity = state.settings.visualizerIntensity,
+                    visualizerScale = state.settings.visualizerScale,
+                    visualizerColorMode = state.settings.visualizerColorMode,
+                    visualizerManualColorArgb = state.settings.visualizerManualColorArgb,
                     onTogglePlayPause = onTogglePlayPause,
                     onSkipPrevious = onSkipPrevious,
                     onSkipNext = onSkipNext,
@@ -335,6 +361,8 @@ fun DriveDeckDashboard(
                     activeSourcePackage = state.media.sourcePackage,
                     isPlaying = state.media.isPlaying,
                     navigationNotificationFlow = navigationNotificationFlow,
+                    phoneNotificationsFlow = phoneNotificationsFlow,
+                    showPhoneNotifications = state.settings.showPhoneNotifications,
                     hasNotificationAccess = state.media.hasNotificationAccess,
                     autoShowNavCard = state.settings.autoShowNavCard,
                     onLaunchApp = onLaunchApp,
@@ -359,6 +387,7 @@ fun DriveDeckDashboard(
                 ) {
                     PlaylistOverlay(
                         queue = state.media.queue,
+                        trackHistory = state.media.trackHistory,
                         sourceAppName = state.media.sourceAppName,
                         hasActiveSession = state.media.hasActiveSession,
                         isPlaying = state.media.isPlaying,
@@ -366,6 +395,8 @@ fun DriveDeckDashboard(
                         onPlayAll = onPlayAllQueue,
                         onShuffleAll = onShuffleQueue,
                         onSelectTrack = onSkipQueueItem,
+                        onSelectHistoryTrack = onSelectHistoryTrack,
+                        onRefreshQueue = onRefreshQueue,
                         onOpenPlayer = onOpenActivePlayer,
                         onDismiss = onClosePlaylist,
                     )
@@ -397,6 +428,7 @@ fun DriveDeckDashboard(
                         isVolumeOpen = false
                     },
                     railWidth = railWidth,
+                    railAlignment = railAlignment,
                 )
             }
 
@@ -726,14 +758,24 @@ fun DriveDeckDashboard(
                         AppSettingsOverlay(
                             themeMode = state.settings.themeMode,
                             dashboardTheme = state.settings.dashboardTheme,
+                            railPosition = state.settings.railPosition,
+                            railAlignment = state.settings.railAlignment,
+                            nightClockStyle = state.settings.nightClockStyle,
+                            showShamsiDate = state.settings.showShamsiDate,
                             speedUnit = state.settings.speedUnit,
                             speedLimitValue = state.settings.speedLimitValue,
                             visualizerStyle = state.settings.visualizerStyle,
+                            visualizerIntensity = state.settings.visualizerIntensity,
+                            visualizerScale = state.settings.visualizerScale,
+                            visualizerColorMode = state.settings.visualizerColorMode,
+                            visualizerManualColorArgb = state.settings.visualizerManualColorArgb,
+                            audioSpectrumFlow = audioSpectrumFlow,
                             fullscreenEnabled = state.settings.fullscreenEnabled,
                             autoSunsetTheme = state.settings.autoSunsetTheme,
                             sunriseTimeText = sunriseText,
                             sunsetTimeText = sunsetText,
                             autoShowNavCard = state.settings.autoShowNavCard,
+                            showPhoneNotifications = state.settings.showPhoneNotifications,
                             btAutoPlay = state.settings.btAutoPlay,
                             autoPlayOnStart = state.settings.autoPlayOnStart,
                             journalEntryCount = state.journalEntries.size,
@@ -753,12 +795,21 @@ fun DriveDeckDashboard(
                             showMediaEqButton = state.settings.showMediaEqButton,
                             onSelectThemeMode = onSelectThemeMode,
                             onSelectDashboardTheme = onSelectDashboardTheme,
+                            onSelectRailPosition = onSelectRailPosition,
+                            onSelectRailAlignment = onSelectRailAlignment,
+                            onSelectNightClockStyle = onSelectNightClockStyle,
+                            onToggleShowShamsiDate = onToggleShowShamsiDate,
                             onSelectSpeedUnit = onSelectSpeedUnit,
                             onSetSpeedLimit = onSetSpeedLimit,
                             onSelectVisualizerStyle = onSelectVisualizerStyle,
+                            onChangeVisualizerIntensity = onChangeVisualizerIntensity,
+                            onChangeVisualizerScale = onChangeVisualizerScale,
+                            onSelectVisualizerColorMode = onSelectVisualizerColorMode,
+                            onSelectVisualizerManualColor = onSelectVisualizerManualColor,
                             onToggleFullscreen = onToggleFullscreen,
                             onToggleAutoSunsetTheme = onToggleAutoSunsetTheme,
                             onToggleAutoShowNavCard = onToggleAutoShowNavCard,
+                            onToggleShowPhoneNotifications = onToggleShowPhoneNotifications,
                             onToggleBtAutoPlay = onToggleBtAutoPlay,
                             onToggleAutoPlayOnStart = onToggleAutoPlayOnStart,
                             onToggleShowMediaSeekBar = onToggleShowMediaSeekBar,
@@ -929,17 +980,26 @@ fun DriveDeckDashboard(
                         )
                     }
 
-                    val popoverMaxHeight = (availableHeight - cardGap * 2 - if (isBottomDock) dockHeight else 0.dp)
+                    val popoverMaxHeight = (availableHeight - cardGap * 2 - if (isHorizontalDock) dockHeight else 0.dp)
                         .coerceAtLeast(180.dp)
                     val popoverHeight = (availableHeight * 0.72f).coerceIn(200.dp, 310.dp)
                         .coerceAtMost(popoverMaxHeight)
 
+                    val dockAlignEnd = railAlignment == RailAlignment.END ||
+                        (railAlignment == RailAlignment.CENTER && !volumeAnchorStart)
                     val volumeEnter = when {
+                        isTopDock -> fadeIn(tween(150)) +
+                            slideInVertically(tween(170)) { -it / 3 } +
+                            scaleIn(
+                                initialScale = 0.92f,
+                                transformOrigin = TransformOrigin(if (dockAlignEnd) 1f else 0f, 0f),
+                                animationSpec = tween(170),
+                            )
                         isBottomDock -> fadeIn(tween(150)) +
                             slideInVertically(tween(170)) { it / 3 } +
                             scaleIn(
                                 initialScale = 0.92f,
-                                transformOrigin = TransformOrigin(if (volumeAnchorStart) 0f else 1f, 1f),
+                                transformOrigin = TransformOrigin(if (dockAlignEnd) 1f else 0f, 1f),
                                 animationSpec = tween(170),
                             )
                         isRightRail -> fadeIn(tween(150)) +
@@ -958,11 +1018,18 @@ fun DriveDeckDashboard(
                             )
                     }
                     val volumeExit = when {
+                        isTopDock -> fadeOut(tween(120)) +
+                            slideOutVertically(tween(120)) { -it / 4 } +
+                            scaleOut(
+                                targetScale = 0.94f,
+                                transformOrigin = TransformOrigin(if (dockAlignEnd) 1f else 0f, 0f),
+                                animationSpec = tween(120),
+                            )
                         isBottomDock -> fadeOut(tween(120)) +
                             slideOutVertically(tween(120)) { it / 4 } +
                             scaleOut(
                                 targetScale = 0.94f,
-                                transformOrigin = TransformOrigin(if (volumeAnchorStart) 0f else 1f, 1f),
+                                transformOrigin = TransformOrigin(if (dockAlignEnd) 1f else 0f, 1f),
                                 animationSpec = tween(120),
                             )
                         isRightRail -> fadeOut(tween(120)) +
@@ -981,11 +1048,18 @@ fun DriveDeckDashboard(
                             )
                     }
                     val volumeMod = when {
-                        isBottomDock -> Modifier
-                            .align(if (volumeAnchorStart) Alignment.BottomStart else Alignment.BottomEnd)
+                        isTopDock -> Modifier
+                            .align(if (dockAlignEnd) Alignment.TopEnd else Alignment.TopStart)
                             .padding(
-                                start = if (volumeAnchorStart) cardGap else 0.dp,
-                                end = if (volumeAnchorStart) 0.dp else cardGap,
+                                start = if (dockAlignEnd) 0.dp else cardGap,
+                                end = if (dockAlignEnd) cardGap else 0.dp,
+                                top = cardGap,
+                            )
+                        isBottomDock -> Modifier
+                            .align(if (dockAlignEnd) Alignment.BottomEnd else Alignment.BottomStart)
+                            .padding(
+                                start = if (dockAlignEnd) 0.dp else cardGap,
+                                end = if (dockAlignEnd) cardGap else 0.dp,
                                 bottom = cardGap,
                             )
                         isRightRail -> Modifier
@@ -1026,6 +1100,39 @@ fun DriveDeckDashboard(
             }
 
             when {
+                isTopDock -> {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        NavigationDockBar(
+                            buttonOrder = railButtonOrder,
+                            hiddenButtons = hiddenRailButtons,
+                            isAppDrawerOpen = state.isAppDrawerOpen,
+                            isSettingsActive = state.isAppSettingsOpen,
+                            isNightClockOpen = state.isNightClockOpen,
+                            isVolumeOpen = isVolumeOpen,
+                            volume = state.systemStatus.volume,
+                            minVolume = state.systemStatus.minVolume,
+                            maxVolume = state.systemStatus.maxVolume,
+                            isMuted = state.systemStatus.isMuted,
+                            onOpenNightClock = onRailOpenNightClock,
+                            onToggleAppDrawer = onRailToggleApps,
+                            onToggleSettingsMenu = onRailToggleSettings,
+                            onReturnHome = onRailReturnHome,
+                            onOpenNavigation = onRailOpenNav,
+                            onOpenPhone = onRailOpenPhone,
+                            onOpenBluetoothPlayer = onRailOpenBluetoothPlayer,
+                            onToggleVolume = onRailToggleVolume,
+                            dockHeight = dockHeight,
+                            railAlignment = railAlignment,
+                            isTopDock = true,
+                        )
+                        mainWorkspace(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        )
+                    }
+                }
+
                 isBottomDock -> {
                     Column(modifier = Modifier.fillMaxSize()) {
                         mainWorkspace(
@@ -1053,6 +1160,8 @@ fun DriveDeckDashboard(
                             onOpenBluetoothPlayer = onRailOpenBluetoothPlayer,
                             onToggleVolume = onRailToggleVolume,
                             dockHeight = dockHeight,
+                            railAlignment = railAlignment,
+                            isTopDock = false,
                         )
                     }
                 }
@@ -1102,6 +1211,11 @@ fun DriveDeckDashboard(
                 locationSpeed = state.locationSpeed,
                 weather = state.weather,
                 speedUnit = state.settings.speedUnit,
+                clockStyle = state.settings.nightClockStyle,
+                showShamsiDate = state.settings.showShamsiDate,
+                mediaTitle = state.media.title,
+                mediaArtist = state.media.artist,
+                isMediaPlaying = state.media.isPlaying,
                 onDismiss = onCloseNightClock,
             )
         }
@@ -1120,6 +1234,10 @@ private fun ReactiveMediaCard(
     media: MediaPlaybackState,
     audioSpectrumFlow: StateFlow<AudioSpectrumState>,
     visualizerStyle: VisualizerStyle,
+    visualizerIntensity: Float,
+    visualizerScale: Float,
+    visualizerColorMode: VisualizerColorMode,
+    visualizerManualColorArgb: Long,
     onTogglePlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
@@ -1150,6 +1268,10 @@ private fun ReactiveMediaCard(
         media = media,
         audioSpectrum = audioSpectrum,
         visualizerStyle = visualizerStyle,
+        visualizerIntensity = visualizerIntensity,
+        visualizerScale = visualizerScale,
+        visualizerColorMode = visualizerColorMode,
+        visualizerManualColorArgb = visualizerManualColorArgb,
         onTogglePlayPause = onTogglePlayPause,
         onSkipPrevious = onSkipPrevious,
         onSkipNext = onSkipNext,
@@ -1183,6 +1305,8 @@ private fun ReactiveMediaSourcesCard(
     activeSourcePackage: String,
     isPlaying: Boolean,
     navigationNotificationFlow: StateFlow<NavigationNotificationState>,
+    phoneNotificationsFlow: StateFlow<List<PhoneNotificationState>>,
+    showPhoneNotifications: Boolean,
     hasNotificationAccess: Boolean,
     autoShowNavCard: Boolean,
     onLaunchApp: (InstalledApp) -> Unit,
@@ -1192,6 +1316,7 @@ private fun ReactiveMediaSourcesCard(
     modifier: Modifier = Modifier,
 ) {
     val navNotification by navigationNotificationFlow.collectAsStateWithLifecycle()
+    val phoneNotifications by phoneNotificationsFlow.collectAsStateWithLifecycle()
     MediaSourcesCard(
         quickApps = quickApps,
         activeSourcePackage = activeSourcePackage,
@@ -1199,6 +1324,8 @@ private fun ReactiveMediaSourcesCard(
         navigationNotification = navNotification,
         hasNotificationAccess = hasNotificationAccess,
         autoShowNavCard = autoShowNavCard,
+        phoneNotifications = phoneNotifications,
+        showPhoneNotifications = showPhoneNotifications,
         onLaunchApp = onLaunchApp,
         onAddQuickAppClick = onAddQuickAppClick,
         onOpenNavigationNotification = {
@@ -1209,6 +1336,9 @@ private fun ReactiveMediaSourcesCard(
             } else {
                 onOpenNavigationNotification()
             }
+        },
+        onOpenPhoneNotification = { notification ->
+            notification.contentIntent?.let { pi -> runCatching { pi.send() } }
         },
         onOpenNotificationAccess = onOpenNotificationAccess,
         modifier = modifier,

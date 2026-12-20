@@ -4,19 +4,25 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioManager
-import android.media.audiofx.AudioEffect
 import android.media.audiofx.Visualizer
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.sqrt
+
+enum class VisualizerCaptureStatus {
+    IDLE,
+    ACTIVE,
+    PERMISSION_NEEDED,
+    UNAVAILABLE,
+}
 
 data class AudioSpectrumState(
     val bands: List<Float> = List(AudioVisualizerMonitor.DEFAULT_BAND_COUNT) { 0f },
@@ -26,6 +32,7 @@ data class AudioSpectrumState(
     val overallEnergy: Float = 0f,
     val isLiveActive: Boolean = false,
     val hasPermission: Boolean = false,
+    val captureStatus: VisualizerCaptureStatus = VisualizerCaptureStatus.IDLE,
 )
 
 class AudioVisualizerMonitor(context: Context) {
@@ -33,14 +40,18 @@ class AudioVisualizerMonitor(context: Context) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val _state = MutableStateFlow(
-        AudioSpectrumState(hasPermission = hasAudioPermission()),
+        AudioSpectrumState(
+            hasPermission = hasAudioPermission(),
+            captureStatus = if (hasAudioPermission()) VisualizerCaptureStatus.IDLE else VisualizerCaptureStatus.PERMISSION_NEEDED,
+        ),
     )
     val state: StateFlow<AudioSpectrumState> = _state.asStateFlow()
 
     private var visualizer: Visualizer? = null
     private var isStarted = false
     private var isPlaybackActive = false
-    private var visualizerUnavailable = false
+    private var consecutiveFailures = 0
+    private var lastFailureRealtimeMs = 0L
     private var lastPermissionGranted = hasAudioPermission()
     private val smoothedBands = FloatArray(DEFAULT_BAND_COUNT)
     private val rawBandBuffer = FloatArray(DEFAULT_BAND_COUNT)
@@ -96,6 +107,7 @@ class AudioVisualizerMonitor(context: Context) {
             val overall = (bass * 0.48f + mid * 0.34f + treble * 0.18f).coerceIn(0f, 1f)
             val listCopy = smoothedBands.toList()
 
+            val liveNow = hasEnergy || (_state.value.isLiveActive && overall > 0.02f)
             _state.update {
                 it.copy(
                     bands = listCopy,
@@ -103,8 +115,9 @@ class AudioVisualizerMonitor(context: Context) {
                     midEnergy = mid,
                     trebleEnergy = treble,
                     overallEnergy = overall,
-                    isLiveActive = hasEnergy || (it.isLiveActive && overall > 0.025f),
+                    isLiveActive = liveNow,
                     hasPermission = true,
+                    captureStatus = if (liveNow) VisualizerCaptureStatus.ACTIVE else VisualizerCaptureStatus.IDLE,
                 )
             }
         }
@@ -122,16 +135,26 @@ class AudioVisualizerMonitor(context: Context) {
     }
 
     fun setPlaybackActive(playing: Boolean) {
-        if (isPlaybackActive == playing) return
+        val changed = isPlaybackActive != playing
         isPlaybackActive = playing
+        if (playing && changed) {
+            // Audio focus or a new track just started; allow retrying a previously failed init.
+            consecutiveFailures = 0
+        }
+        refreshState()
+    }
+
+    fun onMediaSessionChanged() {
+        consecutiveFailures = 0
+        lastFailureRealtimeMs = 0L
         refreshState()
     }
 
     fun onPermissionUpdated() {
         val grantedNow = hasAudioPermission()
         if (grantedNow && !lastPermissionGranted) {
-            // Permission just transitioned denied -> granted; allow a fresh init attempt
-            visualizerUnavailable = false
+            consecutiveFailures = 0
+            lastFailureRealtimeMs = 0L
         }
         lastPermissionGranted = grantedNow
         refreshState()
@@ -149,56 +172,96 @@ class AudioVisualizerMonitor(context: Context) {
     private fun refreshState() {
         val granted = hasAudioPermission()
         lastPermissionGranted = granted
-        _state.update { it.copy(hasPermission = granted) }
+        if (!granted) {
+            releaseVisualizer()
+            resetLevels(VisualizerCaptureStatus.PERMISSION_NEEDED)
+            _state.update {
+                it.copy(
+                    hasPermission = false,
+                    captureStatus = VisualizerCaptureStatus.PERMISSION_NEEDED,
+                )
+            }
+            return
+        }
 
-        val shouldCapture = isStarted && isAudioActive() && granted
+        _state.update { it.copy(hasPermission = true) }
+
+        val shouldCapture = isStarted && isAudioActive()
         if (!shouldCapture) {
             releaseVisualizer()
-            if (!isAudioActive() || !granted) {
-                resetLevels()
-            }
+            resetLevels(VisualizerCaptureStatus.IDLE)
             return
         }
 
-        if (visualizer != null || visualizerUnavailable) return
+        if (visualizer != null) return
 
-        if (!isVisualizerEffectAvailable()) {
-            visualizerUnavailable = true
-            _state.update { it.copy(isLiveActive = false) }
+        val now = SystemClock.elapsedRealtime()
+        if (consecutiveFailures >= MAX_TRANSIENT_RETRIES &&
+            (now - lastFailureRealtimeMs) < RETRY_COOLDOWN_MS
+        ) {
             return
         }
 
-        runCatching {
-            val sizeRange = Visualizer.getCaptureSizeRange()
-            val desiredSize = 512.coerceIn(sizeRange[0], sizeRange[1])
-            val maxRate = Visualizer.getMaxCaptureRate()
-            val captureRate = (maxRate * 3 / 4).coerceIn(2_000, 20_000)
-
-            val instance = Visualizer(0).apply {
-                captureSize = desiredSize
-                scalingMode = Visualizer.SCALING_MODE_NORMALIZED
-                setDataCaptureListener(
-                    captureListener,
-                    captureRate,
-                    true,
-                    true,
+        val initialized = tryCreateVisualizer()
+        if (initialized != null) {
+            visualizer = initialized
+            consecutiveFailures = 0
+            _state.update {
+                it.copy(
+                    hasPermission = true,
+                    captureStatus = VisualizerCaptureStatus.IDLE,
                 )
-                enabled = true
             }
-            visualizer = instance
-        }.onFailure {
-            // Latch unavailable so devices/emulators that reject output-mix Visualizer
-            // never repeatedly spam AudioFlinger / JNI errors into logcat.
-            visualizerUnavailable = true
+        } else {
+            consecutiveFailures++
+            lastFailureRealtimeMs = now
             releaseVisualizer()
-            _state.update { it.copy(isLiveActive = false) }
+            _state.update {
+                it.copy(
+                    isLiveActive = false,
+                    captureStatus = VisualizerCaptureStatus.UNAVAILABLE,
+                )
+            }
         }
     }
 
-    private fun isVisualizerEffectAvailable(): Boolean = runCatching {
-        val effects = AudioEffect.queryEffects()
-        effects?.any { it.type == EFFECT_TYPE_VISUALIZER_UUID } == true
-    }.getOrDefault(false)
+    private fun tryCreateVisualizer(): Visualizer? {
+        val sizeRange = runCatching { Visualizer.getCaptureSizeRange() }.getOrNull() ?: return null
+        if (sizeRange.size < 2) return null
+        val minSize = sizeRange[0].coerceAtLeast(128)
+        val maxSize = sizeRange[1].coerceAtLeast(minSize)
+        val candidates = listOf(512, 256, 128, minSize)
+            .map { it.coerceIn(minSize, maxSize) }
+            .distinct()
+        val maxRate = runCatching { Visualizer.getMaxCaptureRate() }.getOrDefault(20_000)
+        val captureRate = (maxRate * 3 / 4).coerceIn(2_000, 20_000)
+
+        for (captureSizeCandidate in candidates) {
+            var instance: Visualizer? = null
+            val ok = runCatching {
+                instance = Visualizer(0).apply {
+                    captureSize = captureSizeCandidate
+                    runCatching { scalingMode = Visualizer.SCALING_MODE_NORMALIZED }
+                    runCatching { measurementMode = Visualizer.MEASUREMENT_MODE_NONE }
+                    setDataCaptureListener(
+                        captureListener,
+                        captureRate,
+                        true,
+                        true,
+                    )
+                    enabled = true
+                }
+            }.isSuccess
+            if (ok && instance != null) {
+                return instance
+            }
+            runCatching {
+                instance?.enabled = false
+                instance?.release()
+            }
+        }
+        return null
+    }
 
     private fun releaseVisualizer() {
         visualizer?.let { instance ->
@@ -210,7 +273,13 @@ class AudioVisualizerMonitor(context: Context) {
         visualizer = null
     }
 
-    private fun resetLevels() {
+    private fun resetLevels(
+        nextStatus: VisualizerCaptureStatus = if (hasAudioPermission()) {
+            VisualizerCaptureStatus.IDLE
+        } else {
+            VisualizerCaptureStatus.PERMISSION_NEEDED
+        },
+    ) {
         smoothedBands.fill(0f)
         lastWaveformEnergy = 0f
         val current = _state.value
@@ -218,7 +287,8 @@ class AudioVisualizerMonitor(context: Context) {
             current.overallEnergy == 0f &&
             current.bassEnergy == 0f &&
             current.midEnergy == 0f &&
-            current.trebleEnergy == 0f
+            current.trebleEnergy == 0f &&
+            current.captureStatus == nextStatus
         ) {
             return
         }
@@ -230,6 +300,7 @@ class AudioVisualizerMonitor(context: Context) {
                 trebleEnergy = 0f,
                 overallEnergy = 0f,
                 isLiveActive = false,
+                captureStatus = nextStatus,
             )
         }
     }
@@ -237,10 +308,10 @@ class AudioVisualizerMonitor(context: Context) {
     companion object {
         const val DEFAULT_BAND_COUNT = 12
         private val ZERO_BANDS: List<Float> = List(DEFAULT_BAND_COUNT) { 0f }
-        private val EFFECT_TYPE_VISUALIZER_UUID: UUID =
-            UUID.fromString("e46b26a0-dddd-11db-8afd-0002a5d5c51b")
-        private const val ATTACK_FACTOR = 0.78f
-        private const val DECAY_FACTOR = 0.28f
+        private const val ATTACK_FACTOR = 0.82f
+        private const val DECAY_FACTOR = 0.24f
+        private const val MAX_TRANSIENT_RETRIES = 3
+        private const val RETRY_COOLDOWN_MS = 12_000L
 
         /**
          * Computes normalized amplitude energy (0f..1f) from Android's unsigned 8-bit PCM
@@ -257,8 +328,8 @@ class AudioVisualizerMonitor(context: Context) {
             }
             val rms = sqrt(sumSq / waveformBytes.size.toDouble())
             val blended = rms * 0.65 + peak * 0.35
-            if (blended < 0.015) return 0f
-            return (blended * 1.85).toFloat().coerceIn(0f, 1f)
+            if (blended < 0.01) return 0f
+            return (blended * 2.25).toFloat().coerceIn(0f, 1f)
         }
 
         /**
@@ -309,8 +380,8 @@ class AudioVisualizerMonitor(context: Context) {
                 if (peak < 1.2) {
                     out[band] = 0f
                 } else {
-                    val bandBoost = 1.0 + (band.toDouble() / safeCount.toDouble()) * 0.65
-                    val normalized = (ln(1.0 + peak * 0.72) / ln(1.0 + 128.0 * 0.72)) * bandBoost
+                    val bandBoost = 1.08 + (band.toDouble() / safeCount.toDouble()) * 0.72
+                    val normalized = (ln(1.0 + peak * 0.90) / ln(1.0 + 128.0 * 0.90)) * bandBoost
                     out[band] = normalized.toFloat().coerceIn(0f, 1f)
                 }
             }

@@ -65,16 +65,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.R
 import com.example.apps.InstalledApp
 import com.example.data.DashboardTheme
+import com.example.data.NightClockStyle
+import com.example.data.RailAlignment
+import com.example.data.RailPosition
 import com.example.data.SpeedUnit
 import com.example.data.ThemeMode
+import com.example.data.VisualizerColorMode
 import com.example.data.VisualizerStyle
+import com.example.media.AudioSpectrumState
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.TabularFigures
+import kotlinx.coroutines.flow.StateFlow
 
 internal enum class SettingsCategory(
     val titleRes: Int,
@@ -117,14 +124,24 @@ internal enum class SettingsCategory(
 fun AppSettingsOverlay(
     themeMode: ThemeMode,
     dashboardTheme: DashboardTheme,
+    railPosition: RailPosition,
+    railAlignment: RailAlignment,
+    nightClockStyle: NightClockStyle,
+    showShamsiDate: Boolean,
     speedUnit: SpeedUnit,
     speedLimitValue: Int,
     visualizerStyle: VisualizerStyle,
+    visualizerIntensity: Float,
+    visualizerScale: Float,
+    visualizerColorMode: VisualizerColorMode,
+    visualizerManualColorArgb: Long,
+    audioSpectrumFlow: StateFlow<AudioSpectrumState>,
     fullscreenEnabled: Boolean,
     autoSunsetTheme: Boolean,
     sunriseTimeText: String?,
     sunsetTimeText: String?,
     autoShowNavCard: Boolean,
+    showPhoneNotifications: Boolean,
     btAutoPlay: Boolean,
     autoPlayOnStart: Boolean,
     journalEntryCount: Int,
@@ -144,12 +161,21 @@ fun AppSettingsOverlay(
     showMediaEqButton: Boolean,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectDashboardTheme: (DashboardTheme) -> Unit,
+    onSelectRailPosition: (RailPosition) -> Unit,
+    onSelectRailAlignment: (RailAlignment) -> Unit,
+    onSelectNightClockStyle: (NightClockStyle) -> Unit,
+    onToggleShowShamsiDate: (Boolean) -> Unit,
     onSelectSpeedUnit: (SpeedUnit) -> Unit,
     onSetSpeedLimit: (Int) -> Unit,
     onSelectVisualizerStyle: (VisualizerStyle) -> Unit,
+    onChangeVisualizerIntensity: (Float) -> Unit,
+    onChangeVisualizerScale: (Float) -> Unit,
+    onSelectVisualizerColorMode: (VisualizerColorMode) -> Unit,
+    onSelectVisualizerManualColor: (Long) -> Unit,
     onToggleFullscreen: (Boolean) -> Unit,
     onToggleAutoSunsetTheme: (Boolean) -> Unit,
     onToggleAutoShowNavCard: (Boolean) -> Unit,
+    onToggleShowPhoneNotifications: (Boolean) -> Unit,
     onToggleBtAutoPlay: (Boolean) -> Unit,
     onToggleAutoPlayOnStart: (Boolean) -> Unit,
     onToggleShowMediaSeekBar: (Boolean) -> Unit,
@@ -320,58 +346,77 @@ fun AppSettingsOverlay(
                                 sunsetTimeText = sunsetTimeText,
                                 compactHeight = compactHeight,
                                 onSelectThemeMode = onSelectThemeMode,
-                                onOpenThemes = { selectedCategory = SettingsCategory.THEMES },
                                 onToggleFullscreen = onToggleFullscreen,
                                 onToggleAutoSunsetTheme = onToggleAutoSunsetTheme,
-                                onOpenNightClock = onOpenNightClock,
                                 onCustomizeRailOrder = onCustomizeRailOrder,
                             )
 
                             SettingsCategory.THEMES -> ThemesSettingsSection(
-                                themeMode = themeMode,
                                 dashboardTheme = dashboardTheme,
+                                railPosition = railPosition,
+                                railAlignment = railAlignment,
+                                nightClockStyle = nightClockStyle,
+                                showShamsiDate = showShamsiDate,
                                 compactHeight = compactHeight,
-                                onSelectThemeMode = onSelectThemeMode,
                                 onSelectDashboardTheme = onSelectDashboardTheme,
+                                onSelectRailPosition = onSelectRailPosition,
+                                onSelectRailAlignment = onSelectRailAlignment,
+                                onSelectNightClockStyle = onSelectNightClockStyle,
+                                onToggleShowShamsiDate = onToggleShowShamsiDate,
+                                onOpenNightClock = onOpenNightClock,
                             )
 
                             SettingsCategory.DRIVING -> DrivingSettingsSection(
                                 speedUnit = speedUnit,
                                 speedLimitValue = speedLimitValue,
                                 autoShowNavCard = autoShowNavCard,
+                                showPhoneNotifications = showPhoneNotifications,
                                 journalEntryCount = journalEntryCount,
                                 onSelectSpeedUnit = onSelectSpeedUnit,
                                 onSetSpeedLimit = onSetSpeedLimit,
                                 onToggleAutoShowNavCard = onToggleAutoShowNavCard,
+                                onToggleShowPhoneNotifications = onToggleShowPhoneNotifications,
                                 onOpenJournal = onOpenJournal,
                             )
 
-                            SettingsCategory.MEDIA -> MediaSettingsSection(
-                                visualizerStyle = visualizerStyle,
-                                btAutoPlay = btAutoPlay,
-                                autoPlayOnStart = autoPlayOnStart,
-                                hasNotificationAccess = hasNotificationAccess,
-                                showMediaSeekBar = showMediaSeekBar,
-                                showMediaShuffle = showMediaShuffle,
-                                showMediaPrevious = showMediaPrevious,
-                                showMediaRewind10 = showMediaRewind10,
-                                showMediaForward10 = showMediaForward10,
-                                showMediaNext = showMediaNext,
-                                showMediaRepeat = showMediaRepeat,
-                                showMediaEqButton = showMediaEqButton,
-                                onSelectVisualizerStyle = onSelectVisualizerStyle,
-                                onToggleBtAutoPlay = onToggleBtAutoPlay,
-                                onToggleAutoPlayOnStart = onToggleAutoPlayOnStart,
-                                onToggleShowMediaSeekBar = onToggleShowMediaSeekBar,
-                                onToggleShowMediaShuffle = onToggleShowMediaShuffle,
-                                onToggleShowMediaPrevious = onToggleShowMediaPrevious,
-                                onToggleShowMediaRewind10 = onToggleShowMediaRewind10,
-                                onToggleShowMediaForward10 = onToggleShowMediaForward10,
-                                onToggleShowMediaNext = onToggleShowMediaNext,
-                                onToggleShowMediaRepeat = onToggleShowMediaRepeat,
-                                onToggleShowMediaEqButton = onToggleShowMediaEqButton,
-                                onOpenNotificationAccess = onOpenNotificationAccess,
-                            )
+                            SettingsCategory.MEDIA -> {
+                                val audioSpectrum by audioSpectrumFlow.collectAsStateWithLifecycle()
+                                MediaSettingsSection(
+                                    visualizerStyle = visualizerStyle,
+                                    visualizerIntensity = visualizerIntensity,
+                                    visualizerScale = visualizerScale,
+                                    visualizerColorMode = visualizerColorMode,
+                                    visualizerManualColorArgb = visualizerManualColorArgb,
+                                    visualizerCaptureStatus = audioSpectrum.captureStatus,
+                                    btAutoPlay = btAutoPlay,
+                                    autoPlayOnStart = autoPlayOnStart,
+                                    hasNotificationAccess = hasNotificationAccess,
+                                    showMediaSeekBar = showMediaSeekBar,
+                                    showMediaShuffle = showMediaShuffle,
+                                    showMediaPrevious = showMediaPrevious,
+                                    showMediaRewind10 = showMediaRewind10,
+                                    showMediaForward10 = showMediaForward10,
+                                    showMediaNext = showMediaNext,
+                                    showMediaRepeat = showMediaRepeat,
+                                    showMediaEqButton = showMediaEqButton,
+                                    onSelectVisualizerStyle = onSelectVisualizerStyle,
+                                    onChangeVisualizerIntensity = onChangeVisualizerIntensity,
+                                    onChangeVisualizerScale = onChangeVisualizerScale,
+                                    onSelectVisualizerColorMode = onSelectVisualizerColorMode,
+                                    onSelectVisualizerManualColor = onSelectVisualizerManualColor,
+                                    onToggleBtAutoPlay = onToggleBtAutoPlay,
+                                    onToggleAutoPlayOnStart = onToggleAutoPlayOnStart,
+                                    onToggleShowMediaSeekBar = onToggleShowMediaSeekBar,
+                                    onToggleShowMediaShuffle = onToggleShowMediaShuffle,
+                                    onToggleShowMediaPrevious = onToggleShowMediaPrevious,
+                                    onToggleShowMediaRewind10 = onToggleShowMediaRewind10,
+                                    onToggleShowMediaForward10 = onToggleShowMediaForward10,
+                                    onToggleShowMediaNext = onToggleShowMediaNext,
+                                    onToggleShowMediaRepeat = onToggleShowMediaRepeat,
+                                    onToggleShowMediaEqButton = onToggleShowMediaEqButton,
+                                    onOpenNotificationAccess = onOpenNotificationAccess,
+                                )
+                            }
 
                             SettingsCategory.SYSTEM -> SystemSettingsSection(
                                 selectedNavigationApp = selectedNavigationApp,

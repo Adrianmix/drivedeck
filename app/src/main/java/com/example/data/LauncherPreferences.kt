@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -58,6 +59,32 @@ enum class VisualizerStyle {
         get() = this != AMBIENT_GLOW
 }
 
+enum class VisualizerColorMode {
+    AUTO,
+    MANUAL,
+}
+
+enum class NightClockStyle {
+    DIGITAL_CLEAN,
+    ANALOG_CHRONO,
+    ANALOG_MINIMAL,
+    FLIP_RETRO,
+    DASH_HUD,
+}
+
+enum class RailPosition {
+    LEFT,
+    RIGHT,
+    TOP,
+    BOTTOM,
+}
+
+enum class RailAlignment {
+    START,
+    CENTER,
+    END,
+}
+
 enum class RailButtonId {
     NIGHT_CLOCK,
     APPS,
@@ -83,7 +110,7 @@ enum class RailButtonId {
 }
 
 data class LauncherSettings(
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeMode: ThemeMode = ThemeMode.DARK,
     val dashboardTheme: DashboardTheme = DashboardTheme.CLASSIC,
     val speedUnit: SpeedUnit = SpeedUnit.KMH,
     val speedLimitValue: Int = 0,
@@ -96,9 +123,18 @@ data class LauncherSettings(
     val fullscreenEnabled: Boolean = true,
     val railButtonOrder: List<RailButtonId> = RailButtonId.DEFAULT_ORDER,
     val hiddenRailButtons: Set<RailButtonId> = emptySet(),
+    val railPosition: RailPosition = RailPosition.LEFT,
+    val railAlignment: RailAlignment = RailAlignment.CENTER,
     val visualizerStyle: VisualizerStyle = VisualizerStyle.SILK_WAVES,
+    val visualizerIntensity: Float = LauncherPreferences.DEFAULT_VISUALIZER_INTENSITY,
+    val visualizerScale: Float = LauncherPreferences.DEFAULT_VISUALIZER_SCALE,
+    val visualizerColorMode: VisualizerColorMode = VisualizerColorMode.AUTO,
+    val visualizerManualColorArgb: Long = LauncherPreferences.DEFAULT_VISUALIZER_MANUAL_COLOR_ARGB,
+    val nightClockStyle: NightClockStyle = NightClockStyle.DIGITAL_CLEAN,
+    val showShamsiDate: Boolean = false,
     val autoSunsetTheme: Boolean = false,
     val autoShowNavCard: Boolean = true,
+    val showPhoneNotifications: Boolean = false,
     val btAutoPlay: Boolean = false,
     val autoPlayOnStart: Boolean = false,
     val use24HourClock: Boolean = false,
@@ -137,9 +173,18 @@ class LauncherPreferences(private val context: Context) {
         val FULLSCREEN_ENABLED = booleanPreferencesKey("fullscreen_enabled")
         val RAIL_BUTTON_ORDER = stringPreferencesKey("rail_button_order")
         val HIDDEN_RAIL_BUTTONS = stringPreferencesKey("hidden_rail_buttons")
+        val RAIL_POSITION = stringPreferencesKey("rail_position")
+        val RAIL_ALIGNMENT = stringPreferencesKey("rail_alignment")
         val VISUALIZER_STYLE = stringPreferencesKey("visualizer_style")
+        val VISUALIZER_INTENSITY = floatPreferencesKey("visualizer_intensity")
+        val VISUALIZER_SCALE = floatPreferencesKey("visualizer_scale")
+        val VISUALIZER_COLOR_MODE = stringPreferencesKey("visualizer_color_mode")
+        val VISUALIZER_MANUAL_COLOR = longPreferencesKey("visualizer_manual_color_argb")
+        val NIGHT_CLOCK_STYLE = stringPreferencesKey("night_clock_style")
+        val SHOW_SHAMSI_DATE = booleanPreferencesKey("show_shamsi_date")
         val AUTO_SUNSET_THEME = booleanPreferencesKey("auto_sunset_theme")
         val AUTO_SHOW_NAV_CARD = booleanPreferencesKey("auto_show_nav_card")
+        val SHOW_PHONE_NOTIFICATIONS = booleanPreferencesKey("show_phone_notifications")
         val BT_AUTO_PLAY = booleanPreferencesKey("bt_auto_play")
         val AUTO_PLAY_ON_START = booleanPreferencesKey("auto_play_on_start")
         val USE_24_HOUR_CLOCK = booleanPreferencesKey("use_24_hour_clock")
@@ -165,7 +210,7 @@ class LauncherPreferences(private val context: Context) {
     val settingsFlow: Flow<LauncherSettings> = context.launcherDataStore.data.map { prefs ->
         val theme = prefs[Keys.THEME_MODE]?.let { raw ->
             ThemeMode.entries.firstOrNull { it.name == raw }
-        } ?: ThemeMode.SYSTEM
+        } ?: ThemeMode.DARK
         val dashboardTheme = decodeDashboardTheme(prefs[Keys.DASHBOARD_THEME])
         val unit = prefs[Keys.SPEED_UNIT]?.let { raw ->
             SpeedUnit.entries.firstOrNull { it.name == raw }
@@ -180,9 +225,24 @@ class LauncherPreferences(private val context: Context) {
         val fullscreen = prefs[Keys.FULLSCREEN_ENABLED] ?: true
         val railOrder = decodeRailOrder(prefs[Keys.RAIL_BUTTON_ORDER].orEmpty())
         val hiddenRailButtons = decodeHiddenRailButtons(prefs[Keys.HIDDEN_RAIL_BUTTONS].orEmpty())
+        val railPosition = decodeRailPosition(prefs[Keys.RAIL_POSITION])
+        val railAlignment = decodeRailAlignment(prefs[Keys.RAIL_ALIGNMENT])
         val visualizerStyle = decodeVisualizerStyle(prefs[Keys.VISUALIZER_STYLE])
+        val visualizerIntensity = clampVisualizerIntensity(
+            prefs[Keys.VISUALIZER_INTENSITY] ?: DEFAULT_VISUALIZER_INTENSITY,
+        )
+        val visualizerScale = clampVisualizerScale(
+            prefs[Keys.VISUALIZER_SCALE] ?: DEFAULT_VISUALIZER_SCALE,
+        )
+        val visualizerColorMode = decodeVisualizerColorMode(prefs[Keys.VISUALIZER_COLOR_MODE])
+        val visualizerManualColor = prefs[Keys.VISUALIZER_MANUAL_COLOR]
+            ?.takeIf { it != 0L }
+            ?: DEFAULT_VISUALIZER_MANUAL_COLOR_ARGB
+        val nightClockStyle = decodeNightClockStyle(prefs[Keys.NIGHT_CLOCK_STYLE])
+        val showShamsiDate = prefs[Keys.SHOW_SHAMSI_DATE] ?: false
         val autoSunset = prefs[Keys.AUTO_SUNSET_THEME] ?: false
         val autoShowNav = prefs[Keys.AUTO_SHOW_NAV_CARD] ?: true
+        val showPhoneNotifications = prefs[Keys.SHOW_PHONE_NOTIFICATIONS] ?: false
         val btAutoPlay = prefs[Keys.BT_AUTO_PLAY] ?: false
         val autoPlayOnStart = prefs[Keys.AUTO_PLAY_ON_START] ?: false
         val use24h = prefs[Keys.USE_24_HOUR_CLOCK] ?: false
@@ -204,9 +264,18 @@ class LauncherPreferences(private val context: Context) {
             fullscreenEnabled = fullscreen,
             railButtonOrder = railOrder,
             hiddenRailButtons = hiddenRailButtons,
+            railPosition = railPosition,
+            railAlignment = railAlignment,
             visualizerStyle = visualizerStyle,
+            visualizerIntensity = visualizerIntensity,
+            visualizerScale = visualizerScale,
+            visualizerColorMode = visualizerColorMode,
+            visualizerManualColorArgb = visualizerManualColor,
+            nightClockStyle = nightClockStyle,
+            showShamsiDate = showShamsiDate,
             autoSunsetTheme = autoSunset,
             autoShowNavCard = autoShowNav,
+            showPhoneNotifications = showPhoneNotifications,
             btAutoPlay = btAutoPlay,
             autoPlayOnStart = autoPlayOnStart,
             use24HourClock = use24h,
@@ -307,9 +376,57 @@ class LauncherPreferences(private val context: Context) {
         }
     }
 
+    suspend fun setRailPosition(position: RailPosition) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.RAIL_POSITION] = position.name
+        }
+    }
+
+    suspend fun setRailAlignment(alignment: RailAlignment) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.RAIL_ALIGNMENT] = alignment.name
+        }
+    }
+
     suspend fun setVisualizerStyle(style: VisualizerStyle) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.VISUALIZER_STYLE] = style.name
+        }
+    }
+
+    suspend fun setVisualizerIntensity(intensity: Float) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.VISUALIZER_INTENSITY] = clampVisualizerIntensity(intensity)
+        }
+    }
+
+    suspend fun setVisualizerScale(scale: Float) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.VISUALIZER_SCALE] = clampVisualizerScale(scale)
+        }
+    }
+
+    suspend fun setVisualizerColorMode(mode: VisualizerColorMode) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.VISUALIZER_COLOR_MODE] = mode.name
+        }
+    }
+
+    suspend fun setVisualizerManualColorArgb(argb: Long) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.VISUALIZER_MANUAL_COLOR] = argb
+        }
+    }
+
+    suspend fun setNightClockStyle(style: NightClockStyle) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.NIGHT_CLOCK_STYLE] = style.name
+        }
+    }
+
+    suspend fun setShowShamsiDate(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.SHOW_SHAMSI_DATE] = enabled
         }
     }
 
@@ -322,6 +439,12 @@ class LauncherPreferences(private val context: Context) {
     suspend fun setAutoShowNavCard(enabled: Boolean) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.AUTO_SHOW_NAV_CARD] = enabled
+        }
+    }
+
+    suspend fun setShowPhoneNotifications(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.SHOW_PHONE_NOTIFICATIONS] = enabled
         }
     }
 
@@ -414,6 +537,31 @@ class LauncherPreferences(private val context: Context) {
     }
 
     companion object {
+        const val MIN_VISUALIZER_INTENSITY = 0.4f
+        const val MAX_VISUALIZER_INTENSITY = 1.8f
+        const val DEFAULT_VISUALIZER_INTENSITY = 1.15f
+        const val MIN_VISUALIZER_SCALE = 0.75f
+        const val MAX_VISUALIZER_SCALE = 1.85f
+        const val DEFAULT_VISUALIZER_SCALE = 1.25f
+        const val DEFAULT_VISUALIZER_MANUAL_COLOR_ARGB = 0xFF00D4FFL
+
+        val VISUALIZER_COLOR_SWATCHES: List<Long> = listOf(
+            0xFF00D4FFL, // Electric Cyan
+            0xFF38BDF8L, // Sky Blue
+            0xFF6366F1L, // Indigo
+            0xFFA855F7L, // Violet
+            0xFFEC4899L, // Magenta Rose
+            0xFFEF4444L, // Sport Red
+            0xFFF59E0BL, // Amber Gold
+            0xFF10B981L, // Emerald Green
+        )
+
+        fun clampVisualizerIntensity(value: Float): Float =
+            value.coerceIn(MIN_VISUALIZER_INTENSITY, MAX_VISUALIZER_INTENSITY)
+
+        fun clampVisualizerScale(value: Float): Float =
+            value.coerceIn(MIN_VISUALIZER_SCALE, MAX_VISUALIZER_SCALE)
+
         fun decodeDashboardTheme(raw: String?): DashboardTheme =
             raw?.let { token ->
                 DashboardTheme.entries.firstOrNull { it.name == token.trim() }
@@ -423,6 +571,26 @@ class LauncherPreferences(private val context: Context) {
             raw?.let { token ->
                 VisualizerStyle.entries.firstOrNull { it.name == token.trim() }
             } ?: VisualizerStyle.SILK_WAVES
+
+        fun decodeVisualizerColorMode(raw: String?): VisualizerColorMode =
+            raw?.let { token ->
+                VisualizerColorMode.entries.firstOrNull { it.name == token.trim() }
+            } ?: VisualizerColorMode.AUTO
+
+        fun decodeNightClockStyle(raw: String?): NightClockStyle =
+            raw?.let { token ->
+                NightClockStyle.entries.firstOrNull { it.name == token.trim() }
+            } ?: NightClockStyle.DIGITAL_CLEAN
+
+        fun decodeRailPosition(raw: String?): RailPosition =
+            raw?.let { token ->
+                RailPosition.entries.firstOrNull { it.name == token.trim() }
+            } ?: RailPosition.LEFT
+
+        fun decodeRailAlignment(raw: String?): RailAlignment =
+            raw?.let { token ->
+                RailAlignment.entries.firstOrNull { it.name == token.trim() }
+            } ?: RailAlignment.CENTER
         fun encodePackageList(packages: List<String>): String =
             packages
                 .map { it.trim() }
