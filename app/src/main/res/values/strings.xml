@@ -119,6 +119,11 @@
     <string name="app_settings_changelog_section">Changelog</string>
     <string name="app_settings_changelog_latest">Latest</string>
     <string name="app_settings_changelog_release_meta">%1$s · Build %2$d</string>
+    <string name="app_settings_changelog_v3_7_date">2026-12-25</string>
+    <string name="app_settings_changelog_v3_7_item_1">Added Performance Mode (Auto, On, Off) under App Settings → Display — activates automatically on head units with 2 GB RAM or less to lighten animations, shadows, and artwork memory</string>
+    <string name="app_settings_changelog_v3_7_item_2">Enabled R8 code shrinking and resource optimization for release builds, making scrolling and app launches much faster on head units</string>
+    <string name="app_settings_changelog_v3_7_item_3">Eliminated redundant app list reloads when returning from other apps, isolated playback progress ticks from dashboard state, cached gradients, and switched overlays to snappy fade transitions</string>
+    <string name="app_settings_changelog_v3_7_item_4">Pre-prepared smaller app icons and album art bitmaps off the main thread and added list content types for smoother App Drawer, Playlist, and Quick Apps scrolling</string>
     <string name="app_settings_changelog_v3_6_date">2026-12-20</string>
     <string name="app_settings_changelog_v3_6_item_1">Reorganized App Settings: grouped Auto Day/Night by Sun under Brightness Mode, arranged Player Controls in a 2-column grid on wide screens, and split System into Default Apps and Home &amp; Device cards</string>
     <string name="app_settings_changelog_v3_6_item_2">Removed unused theme preview composables and imports for a cleaner, leaner codebase</string>
@@ -584,4 +589,11 @@
     <!-- v3.6 Settings Reorganization -->
     <string name="app_settings_section_default_apps">Default Apps</string>
     <string name="app_settings_section_home_device">Home &amp; Device</string>
+
+    <!-- v3.7 Performance Mode -->
+    <string name="app_settings_performance_mode">Performance Mode</string>
+    <string name="app_settings_performance_mode_desc">Lighter animations, shadows &amp; artwork memory for smoother scrolling (Auto enables on ≤ 2 GB RAM)</string>
+    <string name="app_settings_performance_auto">Auto</string>
+    <string name="app_settings_performance_on">On</string>
+    <string name="app_settings_performance_off">Off</string>
 </resources>

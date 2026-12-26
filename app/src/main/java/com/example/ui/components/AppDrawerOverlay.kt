@@ -50,9 +50,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -67,6 +67,10 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.apps.InstalledApp
 import com.example.ui.theme.DriveDeckTheme
+
+private val DrawerSearchShape = RoundedCornerShape(16.dp)
+private val DrawerTileShape = RoundedCornerShape(18.dp)
+private val DrawerIconShape = RoundedCornerShape(16.dp)
 
 @Composable
 fun AppDrawerOverlay(
@@ -91,16 +95,22 @@ fun AppDrawerOverlay(
     }
 
     val autoColors = DriveDeckTheme.colors
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     val keyboardController = LocalSoftwareKeyboardController.current
     val backdropInteraction = remember { MutableInteractionSource() }
+    val scrimColor = remember(autoColors.drawerScrim, isPerfMode) {
+        if (isPerfMode) autoColors.drawerScrim.copy(alpha = 1f) else autoColors.drawerScrim
+    }
 
     val hiddenCount = remember(apps, hiddenAppIds) {
         apps.count { it.id in hiddenAppIds }
     }
 
     val filteredApps = remember(apps, hiddenAppIds, searchQuery, isManagingHidden) {
-        val trimmed = searchQuery.trim()
+        val trimmed = searchQuery.trim().lowercase()
         val base = if (isManagingHidden) {
+            apps
+        } else if (hiddenAppIds.isEmpty()) {
             apps
         } else {
             apps.filter { it.id !in hiddenAppIds }
@@ -109,9 +119,14 @@ fun AppDrawerOverlay(
             base
         } else {
             base.filter { app ->
-                app.label.contains(trimmed, ignoreCase = true) ||
-                    app.packageName.contains(trimmed, ignoreCase = true) ||
-                    app.activityName.contains(trimmed, ignoreCase = true)
+                val key = app.searchKey
+                if (key.isNotEmpty()) {
+                    key.contains(trimmed)
+                } else {
+                    app.label.contains(trimmed, ignoreCase = true) ||
+                        app.packageName.contains(trimmed, ignoreCase = true) ||
+                        app.activityName.contains(trimmed, ignoreCase = true)
+                }
             }
         }
         if (isManagingHidden) {
@@ -127,7 +142,7 @@ fun AppDrawerOverlay(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(autoColors.drawerScrim)
+            .background(scrimColor)
             .clickable(
                 interactionSource = backdropInteraction,
                 indication = null,
@@ -163,7 +178,7 @@ fun AppDrawerOverlay(
 
             Spacer(modifier = Modifier.width(4.dp))
 
-            val searchShape = RoundedCornerShape(16.dp)
+            val searchShape = DrawerSearchShape
             Row(
                 modifier = Modifier
                     .weight(1f)
@@ -350,8 +365,12 @@ fun AppDrawerOverlay(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    items(items = filteredApps, key = { it.id }) { app ->
-                        val isHidden = app.id in hiddenAppIds
+                    items(
+                        items = filteredApps,
+                        key = { it.id },
+                        contentType = { "app_tile" },
+                    ) { app ->
+                        val isHidden = isManagingHidden && app.id in hiddenAppIds
                         AppDrawerTile(
                             app = app,
                             isManagingHidden = isManagingHidden,
@@ -380,21 +399,30 @@ private fun AppDrawerTile(
     onClick: () -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
-    val tileShape = RoundedCornerShape(18.dp)
-    val iconShape = RoundedCornerShape(16.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val manageCd = if (isManagingHidden) {
         stringResource(if (isHidden) R.string.cd_show_app else R.string.cd_hide_app, app.label)
     } else {
         app.label
     }
+    val dimIcon = isManagingHidden && isHidden
+    val iconMod = if (dimIcon) {
+        Modifier
+            .size(56.dp)
+            .clip(DrawerIconShape)
+            .graphicsLayer { alpha = 0.42f }
+    } else {
+        Modifier
+            .size(56.dp)
+            .clip(DrawerIconShape)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(tileShape)
+            .clip(DrawerTileShape)
             .then(
-                if (isManagingHidden && isHidden) {
+                if (dimIcon) {
                     Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
                 } else {
                     Modifier
@@ -412,25 +440,18 @@ private fun AppDrawerTile(
         verticalArrangement = Arrangement.Center,
     ) {
         Box {
-            val contentAlpha = if (isManagingHidden && isHidden) 0.42f else 1f
             if (app.icon != null) {
                 Image(
                     bitmap = app.icon,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(iconShape)
-                        .alpha(contentAlpha),
+                    modifier = iconMod,
                 )
             } else {
                 Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(iconShape)
-                        .alpha(contentAlpha)
+                    modifier = iconMod
                         .background(MaterialTheme.colorScheme.surface)
-                        .border(1.dp, autoColors.cardBorder, iconShape),
+                        .border(1.dp, autoColors.cardBorder, DrawerIconShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(

@@ -4,6 +4,20 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.7] (versionCode 19) — 2026-12-25
+
+Major responsiveness and low-RAM head-unit optimization release targeting scrolling lag and app-launch stutter, plus an automatic **Performance Mode** toggle and R8-optimized release builds.
+
+### Added
+- **Performance Mode (`Auto` / `On` / `Off`):** Added a **Performance Mode** selector under **App Settings → Display**. **Auto** turns on automatically on devices with ≤ 2 GB RAM (or Android low-RAM flag), disabling heavy shadows, ambient gradients, marquee loops, speed-limit pulsing, idle visualizer animations, and offscreen `saveLayer` blending inside **Prism RGB**.
+
+### Changed
+- **R8 Release Build Optimization:** Enabled `isMinifyEnabled = true` and `isShrinkResources = true` for `release` builds with keep rules for `HeadUnitNotificationListenerService`, `MainActivity`, `BuildConfig`, `PowerampApiHelper`, and enums — significantly faster scrolling and launch performance compared to debug APKs.
+
+### Fixed
+- **App Return & Recomposition Stutter:** Stopped `InstalledAppsRepository.start()` from unconditionally reloading and re-decoding all app icons whenever returning from another app, debounced package-change reloads (`350 ms`), memoized resolved app lists against app-selection preferences only, and separated 1-second media playback position ticks (`positionMs`) from the root dashboard state.
+- **Scrolling & Overlay Open Lag:** Precomputed lowercase app search keys, lowered icon/artwork bitmap caps on low-RAM hardware (`72 px` icons, `256 px` artwork) and called `prepareToDraw()` off the main thread, added `contentType` keys to lazy lists/grids, cached `MediaSeekBar` and `AppSettingsOverlay` gradients with `drawWithCache`, used opaque scrims in Performance Mode, and replaced heavy full-screen `scaleIn`/`scaleOut` overlay transitions with snappy fade-only animations.
+
 ## [3.6] (versionCode 18) — 2026-12-20
 
 Reorganizes App Settings for faster scanning on wide car head-unit displays, cleans up unused code, and applies deep rendering and memory optimizations for smooth 60 fps performance on 2 GB RAM devices.

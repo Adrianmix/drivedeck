@@ -30,6 +30,12 @@ enum class ThemeMode {
     }
 }
 
+enum class PerformanceMode {
+    AUTO,
+    ON,
+    OFF,
+}
+
 enum class DashboardTheme {
     CLASSIC,
     PERFORMANCE,
@@ -121,6 +127,7 @@ data class LauncherSettings(
     val eqAppId: String = "",
     val bluetoothPlayerAppId: String = "",
     val fullscreenEnabled: Boolean = true,
+    val performanceMode: PerformanceMode = PerformanceMode.AUTO,
     val railButtonOrder: List<RailButtonId> = RailButtonId.DEFAULT_ORDER,
     val hiddenRailButtons: Set<RailButtonId> = emptySet(),
     val railPosition: RailPosition = RailPosition.LEFT,
@@ -173,6 +180,7 @@ class LauncherPreferences(private val context: Context) {
         val EQ_APP = stringPreferencesKey("eq_app_id")
         val BLUETOOTH_PLAYER_APP = stringPreferencesKey("bluetooth_player_app_id")
         val FULLSCREEN_ENABLED = booleanPreferencesKey("fullscreen_enabled")
+        val PERFORMANCE_MODE = stringPreferencesKey("performance_mode")
         val RAIL_BUTTON_ORDER = stringPreferencesKey("rail_button_order")
         val HIDDEN_RAIL_BUTTONS = stringPreferencesKey("hidden_rail_buttons")
         val RAIL_POSITION = stringPreferencesKey("rail_position")
@@ -228,6 +236,7 @@ class LauncherPreferences(private val context: Context) {
         val btPlayerApp = prefs[Keys.BLUETOOTH_PLAYER_APP].orEmpty()
         val fullscreen = prefs[Keys.FULLSCREEN_ENABLED] ?: true
         val railOrder = decodeRailOrder(prefs[Keys.RAIL_BUTTON_ORDER].orEmpty())
+        val performanceMode = decodePerformanceMode(prefs[Keys.PERFORMANCE_MODE])
         val hiddenRailButtons = decodeHiddenRailButtons(prefs[Keys.HIDDEN_RAIL_BUTTONS].orEmpty())
         val railPosition = decodeRailPosition(prefs[Keys.RAIL_POSITION])
         val railAlignment = decodeRailAlignment(prefs[Keys.RAIL_ALIGNMENT])
@@ -268,6 +277,7 @@ class LauncherPreferences(private val context: Context) {
             eqAppId = eqApp,
             bluetoothPlayerAppId = btPlayerApp,
             fullscreenEnabled = fullscreen,
+            performanceMode = performanceMode,
             railButtonOrder = railOrder,
             hiddenRailButtons = hiddenRailButtons,
             railPosition = railPosition,
@@ -369,6 +379,12 @@ class LauncherPreferences(private val context: Context) {
     suspend fun setFullscreenEnabled(enabled: Boolean) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.FULLSCREEN_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setPerformanceMode(mode: PerformanceMode) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.PERFORMANCE_MODE] = mode.name
         }
     }
 
@@ -611,6 +627,11 @@ class LauncherPreferences(private val context: Context) {
             raw?.let { token ->
                 RailAlignment.entries.firstOrNull { it.name == token.trim() }
             } ?: RailAlignment.CENTER
+
+        fun decodePerformanceMode(raw: String?): PerformanceMode =
+            raw?.let { token ->
+                PerformanceMode.entries.firstOrNull { it.name == token.trim() }
+            } ?: PerformanceMode.AUTO
         fun encodePackageList(packages: List<String>): String =
             packages
                 .map { it.trim() }

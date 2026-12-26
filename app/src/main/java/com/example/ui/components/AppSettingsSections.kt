@@ -92,6 +92,7 @@ import com.example.R
 import com.example.apps.InstalledApp
 import com.example.data.DashboardTheme
 import com.example.data.LauncherPreferences
+import com.example.data.PerformanceMode
 import com.example.data.SpeedUnit
 import com.example.data.ThemeMode
 import com.example.data.VisualizerColorMode
@@ -110,6 +111,7 @@ internal fun DisplaySettingsSection(
     fullscreenEnabled: Boolean,
     autoSunsetTheme: Boolean,
     homeShamsiDate: Boolean,
+    performanceMode: PerformanceMode,
     sunriseTimeText: String?,
     sunsetTimeText: String?,
     compactHeight: Boolean,
@@ -117,6 +119,7 @@ internal fun DisplaySettingsSection(
     onToggleFullscreen: (Boolean) -> Unit,
     onToggleAutoSunsetTheme: (Boolean) -> Unit,
     onToggleHomeShamsiDate: (Boolean) -> Unit,
+    onSelectPerformanceMode: (PerformanceMode) -> Unit,
     onCustomizeRailOrder: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(if (compactHeight) 10.dp else 14.dp)) {
@@ -233,6 +236,30 @@ internal fun DisplaySettingsSection(
                 testTag = "settings_rail_order_button",
             ) {
                 ActionPillLabel(label = stringResource(R.string.app_settings_action_customize))
+            }
+        }
+
+        SettingsGroupCard(
+            title = stringResource(R.string.app_settings_performance_mode),
+            description = stringResource(R.string.app_settings_performance_mode_desc),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+                SettingsSegmentedControl(
+                    options = listOf(
+                        PerformanceMode.AUTO to stringResource(R.string.app_settings_performance_auto),
+                        PerformanceMode.ON to stringResource(R.string.app_settings_performance_on),
+                        PerformanceMode.OFF to stringResource(R.string.app_settings_performance_off),
+                    ),
+                    selected = performanceMode,
+                    onSelect = onSelectPerformanceMode,
+                    tagPrefix = "settings_performance_mode",
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }

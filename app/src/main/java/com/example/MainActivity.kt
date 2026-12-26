@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.apps.InstalledApp
 import com.example.data.ThemeMode
+import com.example.system.DevicePerformance
 import com.example.system.GpsStatus
 import com.example.ui.DriveDeckDashboard
 import com.example.ui.theme.DriveDeckTheme
@@ -132,18 +133,27 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val isLowRamDevice = remember { DevicePerformance.isLowRamDevice(this@MainActivity) }
+            val isPerformanceMode = DevicePerformance.resolvePerformanceMode(
+                mode = uiState.settings.performanceMode,
+                isLowRamDevice = isLowRamDevice,
+            )
+
             DriveDeckTheme(
                 darkTheme = isDarkTheme,
                 dashboardTheme = uiState.settings.dashboardTheme,
+                performanceMode = isPerformanceMode,
             ) {
                 DriveDeckDashboard(
                     state = uiState,
                     audioSpectrumFlow = launcherViewModel.audioSpectrum,
+                    mediaPositionMsFlow = launcherViewModel.mediaPositionMs,
                     mediaDiagnosticsFlow = launcherViewModel.mediaDiagnostics,
                     navigationNotificationFlow = launcherViewModel.navigationNotification,
                     phoneNotificationsFlow = launcherViewModel.phoneNotifications,
                     snackbarHostState = snackbarHostState,
                     onSelectThemeMode = launcherViewModel::setThemeMode,
+                    onSelectPerformanceMode = launcherViewModel::setPerformanceMode,
                     onSelectDashboardTheme = launcherViewModel::setDashboardTheme,
                     onSelectRailPosition = launcherViewModel::setRailPosition,
                     onSelectRailAlignment = launcherViewModel::setRailAlignment,

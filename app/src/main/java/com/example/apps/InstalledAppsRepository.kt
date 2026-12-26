@@ -14,11 +14,13 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.example.system.DevicePerformance
 
 @Immutable
 data class InstalledApp(
@@ -30,6 +32,7 @@ data class InstalledApp(
     val isNavigationApp: Boolean = false,
     val isEqApp: Boolean = false,
     val isBluetoothPlayerApp: Boolean = false,
+    val searchKey: String = "",
 ) {
     val id: String get() = "$packageName/$activityName"
 }
@@ -50,9 +53,12 @@ class InstalledAppsRepository(
     private var isObserving = false
     private var reloadJob: kotlinx.coroutines.Job? = null
 
+    private val isLowRamDevice = DevicePerformance.isLowRamDevice(appContext)
+    private val iconSizePx = if (isLowRamDevice) LOW_RAM_ICON_SIZE_PX else ICON_SIZE_PX
+
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            reload()
+            reload(debounceMs = PACKAGE_CHANGE_DEBOUNCE_MS)
         }
     }
 
@@ -72,7 +78,10 @@ class InstalledAppsRepository(
                 ContextCompat.RECEIVER_EXPORTED,
             )
         }
-        reload()
+        // Only query on cold start or if empty; packageReceiver handles installs/updates/removals.
+        if (_apps.value.isEmpty()) {
+            reload()
+        }
     }
 
     fun stop() {
@@ -83,9 +92,10 @@ class InstalledAppsRepository(
         runCatching { appContext.unregisterReceiver(packageReceiver) }
     }
 
-    fun reload() {
+    fun reload(debounceMs: Long = 0L) {
         reloadJob?.cancel()
         reloadJob = scope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
             _isLoading.value = _apps.value.isEmpty()
             val loaded = withContext(Dispatchers.IO) { queryLaunchableApps() }
             _apps.value = loaded
@@ -130,7 +140,8 @@ class InstalledAppsRepository(
                     ?: pkg
                 val icon = runCatching {
                     info.loadIcon(packageManager)
-                        .toBitmap(width = ICON_SIZE_PX, height = ICON_SIZE_PX)
+                        .toBitmap(width = iconSizePx, height = iconSizePx)
+                        .apply { prepareToDraw() }
                         .asImageBitmap()
                 }.getOrNull()
                 val isMedia = isLikelyMediaApp(pkg, label, mediaPackages)
@@ -146,6 +157,7 @@ class InstalledAppsRepository(
                     isNavigationApp = isNav,
                     isEqApp = isEq,
                     isBluetoothPlayerApp = isBtPlayer,
+                    searchKey = "$label $pkg ${info.activityInfo.name}".lowercase(),
                 )
             }
             .sortedBy { it.label.lowercase() }
@@ -230,6 +242,8 @@ class InstalledAppsRepository(
 
     companion object {
         private const val ICON_SIZE_PX = 96
+        private const val LOW_RAM_ICON_SIZE_PX = 72
+        private const val PACKAGE_CHANGE_DEBOUNCE_MS = 350L
 
         private val MEDIA_KEYWORDS = listOf(
             "music", "audio", "radio", "podcast", "spotify", "deezer", "tidal",

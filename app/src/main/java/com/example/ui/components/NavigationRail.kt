@@ -555,11 +555,12 @@ private fun RailIconButton(
     }
     val interactionSource = remember { MutableInteractionSource() }
 
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     Box(
         modifier = modifier
             .size(size.coerceAtLeast(48.dp))
             .then(
-                if (isDragging) {
+                if (isDragging && !isPerfMode) {
                     Modifier.shadow(elevation = 10.dp, shape = shape, clip = false)
                 } else {
                     Modifier
@@ -637,9 +638,12 @@ fun VolumeSliderPopover(
         isMuted = isMuted && !isDragging,
     )
 
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     Column(
         modifier = modifier
-            .shadow(elevation = 14.dp, shape = shape, clip = false)
+            .then(
+                if (isPerfMode) Modifier else Modifier.shadow(elevation = 14.dp, shape = shape, clip = false),
+            )
             .clip(shape)
             .background(autoColors.overlaySurface)
             .border(1.dp, autoColors.overlayBorder, shape)

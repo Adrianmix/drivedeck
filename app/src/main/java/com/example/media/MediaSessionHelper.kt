@@ -120,6 +120,9 @@ class MediaSessionHelper(
     )
     val state: StateFlow<MediaPlaybackState> = _state.asStateFlow()
 
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+
     private val _diagnostics = MutableStateFlow(
         MediaDiagnosticsState(
             hasNotificationAccess = hasNotificationListenerAccess(appContext),
@@ -127,6 +130,12 @@ class MediaSessionHelper(
         )
     )
     val diagnostics: StateFlow<MediaDiagnosticsState> = _diagnostics.asStateFlow()
+
+    private val maxArtworkPx = if (com.example.system.DevicePerformance.isLowRamDevice(appContext)) {
+        LOW_RAM_ARTWORK_PX
+    } else {
+        MAX_ARTWORK_PX
+    }
 
     private var isStarted = false
     private var latestControllers: List<MediaController> = emptyList()
@@ -300,17 +309,17 @@ class MediaSessionHelper(
     }
 
     fun rewindBy(deltaMs: Long = SKIP_INTERVAL_MS) {
-        val current = _state.value
-        val target = (current.positionMs - deltaMs).coerceAtLeast(0L)
+        val target = (_positionMs.value - deltaMs).coerceAtLeast(0L)
         seekTo(target)
     }
 
     fun fastForwardBy(deltaMs: Long = SKIP_INTERVAL_MS) {
         val current = _state.value
+        val curPos = _positionMs.value
         val target = if (current.durationMs > 0L) {
-            (current.positionMs + deltaMs).coerceAtMost(current.durationMs)
+            (curPos + deltaMs).coerceAtMost(current.durationMs)
         } else {
-            current.positionMs + deltaMs
+            curPos + deltaMs
         }
         seekTo(target)
     }
@@ -321,6 +330,7 @@ class MediaSessionHelper(
         activeCompatController?.transportControls?.seekTo(clamped)
         lastBasePositionMs = clamped
         lastUpdateRealtimeMs = SystemClock.elapsedRealtime()
+        _positionMs.value = clamped
         _state.update { it.copy(positionMs = clamped) }
     }
 
@@ -980,6 +990,7 @@ class MediaSessionHelper(
             (playbackState.actions and PlaybackStateCompat.ACTION_SEEK_TO) != 0L
         val activeQueueId = playbackState?.activeQueueItemId?.takeIf { it != MediaSessionCompat.QueueItem.UNKNOWN_ID.toLong() }
 
+        _positionMs.value = clampedPos
         _state.update { current ->
             val updatedQueue = if (activeQueueId != current.activeQueueItemId) {
                 current.queue.map { item -> item.copy(isActive = item.queueId == activeQueueId) }
@@ -1526,7 +1537,9 @@ class MediaSessionHelper(
                 } else {
                     nextPos
                 }
-                _state.update { it.copy(positionMs = clamped) }
+                if (_positionMs.value != clamped) {
+                    _positionMs.value = clamped
+                }
 
                 // Some Bluetooth/AVRCP head units finish a track without firing a timely callback.
                 // Poll controller metadata and playback state once we hit the track end.
@@ -1556,12 +1569,17 @@ class MediaSessionHelper(
     }
 
     private fun scaleDownArtwork(bitmap: Bitmap): Bitmap {
-        val maxDim = MAX_ARTWORK_PX
-        if (bitmap.width <= maxDim && bitmap.height <= maxDim) return bitmap
-        val ratio = minOf(maxDim.toFloat() / bitmap.width, maxDim.toFloat() / bitmap.height)
-        val width = (bitmap.width * ratio).toInt().coerceAtLeast(1)
-        val height = (bitmap.height * ratio).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(bitmap, width, height, true)
+        val maxDim = maxArtworkPx
+        val result = if (bitmap.width <= maxDim && bitmap.height <= maxDim) {
+            bitmap
+        } else {
+            val ratio = minOf(maxDim.toFloat() / bitmap.width, maxDim.toFloat() / bitmap.height)
+            val width = (bitmap.width * ratio).toInt().coerceAtLeast(1)
+            val height = (bitmap.height * ratio).toInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(bitmap, width, height, true)
+        }
+        runCatching { result.prepareToDraw() }
+        return result
     }
 
     private fun mapRepeatMode(mode: Int): RepeatModeState = when (mode) {
@@ -1572,7 +1590,8 @@ class MediaSessionHelper(
     }
 
     companion object {
-        private const val MAX_ARTWORK_PX = 512
+        private const val MAX_ARTWORK_PX = 384
+        private const val LOW_RAM_ARTWORK_PX = 256
         private const val SOURCE_ICON_PX = 72
         const val MAX_QUEUE_ITEMS = 500
         private const val MAX_BROWSER_DEPTH = 2

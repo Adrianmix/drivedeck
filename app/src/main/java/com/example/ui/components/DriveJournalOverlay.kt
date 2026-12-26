@@ -567,7 +567,11 @@ fun DriveJournalOverlay(
                         contentPadding = PaddingValues(horizontal = padH, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(filteredEntries, key = { it.id }) { entry ->
+                        items(
+                            items = filteredEntries,
+                            key = { it.id },
+                            contentType = { it.tag },
+                        ) { entry ->
                             JournalEntryCard(
                                 entry = entry,
                                 useImperial = useImperial,

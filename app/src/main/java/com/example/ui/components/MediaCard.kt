@@ -165,11 +165,13 @@ fun MediaCard(
     visualizerScale: Float = LauncherPreferences.DEFAULT_VISUALIZER_SCALE,
     visualizerColorMode: VisualizerColorMode = VisualizerColorMode.AUTO,
     visualizerManualColorArgb: Long = LauncherPreferences.DEFAULT_VISUALIZER_MANUAL_COLOR_ARGB,
+    mediaPositionMsFlow: StateFlow<Long>? = null,
     isHomeVisible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
-    val cardShape = RoundedCornerShape(autoColors.cardCornerRadius)
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
+    val cardShape = remember(autoColors.cardCornerRadius) { RoundedCornerShape(autoColors.cardCornerRadius) }
     val safeIntensity = LauncherPreferences.clampVisualizerIntensity(visualizerIntensity)
     val safeVisualizerScale = LauncherPreferences.clampVisualizerScale(visualizerScale)
 
@@ -309,22 +311,6 @@ fun MediaCard(
                 (if (renderRepeat) 1 else 0)
             val iconOnlyPlaylist = inlinePlaylist && usableWidth < 340.dp
 
-            var isScrubbing by remember { mutableStateOf(false) }
-            var scrubFraction by remember { mutableFloatStateOf(0f) }
-            var showRemaining by remember { mutableStateOf(false) }
-
-            val liveFraction = if (media.durationMs > 0L) {
-                (media.positionMs.toFloat() / media.durationMs.toFloat()).coerceIn(0f, 1f)
-            } else {
-                0f
-            }
-            val displayedFraction = if (isScrubbing) scrubFraction else liveFraction
-            val displayedPositionMs = if (isScrubbing) {
-                (scrubFraction * media.durationMs).roundToLong()
-            } else {
-                media.positionMs
-            }
-
             val titleText = media.title.ifBlank { stringResource(R.string.media_no_track) }
             val artistText = if (media.hasActiveSession) {
                 media.artist.ifBlank { stringResource(R.string.media_unknown_artist) }
@@ -333,11 +319,6 @@ fun MediaCard(
             }
             val albumText = media.album.takeIf { media.hasActiveSession && it.isNotBlank() && it != artistText }
             val timeToggleCd = stringResource(R.string.cd_toggle_time_mode)
-            val rightTime = if (showRemaining && media.durationMs > 0L) {
-                MediaSessionHelper.formatRemaining(displayedPositionMs, media.durationMs)
-            } else {
-                MediaSessionHelper.formatDuration(media.durationMs)
-            }
 
             Column(
                 modifier = Modifier
@@ -525,14 +506,20 @@ fun MediaCard(
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     softWrap = false,
-                                    overflow = TextOverflow.Clip,
+                                    overflow = if (!isHomeVisible || isPerfMode) TextOverflow.Ellipsis else TextOverflow.Clip,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .basicMarquee(
-                                            iterations = Int.MAX_VALUE,
-                                            repeatDelayMillis = 2200,
-                                            initialDelayMillis = 1200,
-                                            velocity = 28.dp,
+                                        .then(
+                                            if (isHomeVisible && !isPerfMode) {
+                                                Modifier.basicMarquee(
+                                                    iterations = Int.MAX_VALUE,
+                                                    repeatDelayMillis = 2200,
+                                                    initialDelayMillis = 1200,
+                                                    velocity = 28.dp,
+                                                )
+                                            } else {
+                                                Modifier
+                                            },
                                         )
                                         .testTag("media_title"),
                                 )
@@ -562,14 +549,20 @@ fun MediaCard(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     softWrap = false,
-                                    overflow = TextOverflow.Clip,
+                                    overflow = if (!isHomeVisible || isPerfMode) TextOverflow.Ellipsis else TextOverflow.Clip,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .basicMarquee(
-                                            iterations = Int.MAX_VALUE,
-                                            repeatDelayMillis = 2400,
-                                            initialDelayMillis = 1600,
-                                            velocity = 24.dp,
+                                        .then(
+                                            if (isHomeVisible && !isPerfMode) {
+                                                Modifier.basicMarquee(
+                                                    iterations = Int.MAX_VALUE,
+                                                    repeatDelayMillis = 2400,
+                                                    initialDelayMillis = 1600,
+                                                    velocity = 24.dp,
+                                                )
+                                            } else {
+                                                Modifier
+                                            },
                                         )
                                         .testTag("media_artist"),
                                 )
@@ -587,14 +580,20 @@ fun MediaCard(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                                         maxLines = 1,
                                         softWrap = false,
-                                        overflow = TextOverflow.Clip,
+                                        overflow = if (!isHomeVisible || isPerfMode) TextOverflow.Ellipsis else TextOverflow.Clip,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .basicMarquee(
-                                                iterations = Int.MAX_VALUE,
-                                                repeatDelayMillis = 2600,
-                                                initialDelayMillis = 2000,
-                                                velocity = 22.dp,
+                                            .then(
+                                                if (isHomeVisible && !isPerfMode) {
+                                                    Modifier.basicMarquee(
+                                                        iterations = Int.MAX_VALUE,
+                                                        repeatDelayMillis = 2600,
+                                                        initialDelayMillis = 2000,
+                                                        velocity = 22.dp,
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                },
                                             )
                                             .testTag("media_album"),
                                     )
@@ -630,150 +629,18 @@ fun MediaCard(
                 // Playback progress stays strictly LTR universally across locales
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     if (showSeekBar) {
-                        if (inlineTimestamps) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(seekSectionHeight),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = MediaSessionHelper.formatDuration(displayedPositionMs),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 11.sp,
-                                        fontFeatureSettings = TabularFigures,
-                                        fontWeight = FontWeight.Medium,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    modifier = Modifier.testTag("media_time_elapsed"),
-                                )
-
-                                MediaSeekBar(
-                                    fraction = displayedFraction,
-                                    enabled = media.canSeek && media.durationMs > 0L,
-                                    isScrubbing = isScrubbing,
-                                    accentColor = ambientAccent,
-                                    onScrubStart = { frac ->
-                                        isScrubbing = true
-                                        scrubFraction = frac
-                                    },
-                                    onScrubMove = { frac ->
-                                        scrubFraction = frac
-                                    },
-                                    onScrubEnd = { frac ->
-                                        isScrubbing = false
-                                        if (media.durationMs > 0L) {
-                                            onSeekTo((frac * media.durationMs).roundToLong())
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("media_seek_bar"),
-                                )
-
-                                Box(
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { showRemaining = !showRemaining }
-                                        .padding(horizontal = 4.dp, vertical = 4.dp)
-                                        .semantics { contentDescription = timeToggleCd }
-                                        .testTag("media_time"),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = rightTime,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontSize = 11.sp,
-                                            fontFeatureSettings = TabularFigures,
-                                            fontWeight = FontWeight.Medium,
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        } else {
-                            // Shared baseline Row keeps left & right timestamps perfectly aligned under the seekbar
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(seekSectionHeight),
-                            ) {
-                                // Separate 48dp hit target behind the seekbar so drags on the bar are never intercepted
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .size(width = 76.dp, height = 48.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable { showRemaining = !showRemaining }
-                                        .semantics { contentDescription = timeToggleCd }
-                                        .testTag("media_time"),
-                                )
-
-                                Column(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.Top,
-                                ) {
-                                    MediaSeekBar(
-                                        fraction = displayedFraction,
-                                        enabled = media.canSeek && media.durationMs > 0L,
-                                        isScrubbing = isScrubbing,
-                                        accentColor = ambientAccent,
-                                        onScrubStart = { frac ->
-                                            isScrubbing = true
-                                            scrubFraction = frac
-                                        },
-                                        onScrubMove = { frac ->
-                                            scrubFraction = frac
-                                        },
-                                        onScrubEnd = { frac ->
-                                            isScrubbing = false
-                                            if (media.durationMs > 0L) {
-                                                onSeekTo((frac * media.durationMs).roundToLong())
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(28.dp)
-                                            .testTag("media_seek_bar"),
-                                    )
-
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 8.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = MediaSessionHelper.formatDuration(displayedPositionMs),
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontSize = if (spacious) 13.sp else 11.sp,
-                                                fontFeatureSettings = TabularFigures,
-                                                fontWeight = FontWeight.Medium,
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            modifier = Modifier.testTag("media_time_elapsed"),
-                                        )
-                                        Text(
-                                            text = rightTime,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontSize = if (spacious) 13.sp else 11.sp,
-                                                fontFeatureSettings = TabularFigures,
-                                                fontWeight = FontWeight.Medium,
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        MediaSeekSection(
+                            mediaPositionMsFlow = mediaPositionMsFlow,
+                            fallbackPositionMs = media.positionMs,
+                            durationMs = media.durationMs,
+                            canSeek = media.canSeek && media.durationMs > 0L,
+                            inlineTimestamps = inlineTimestamps,
+                            spacious = spacious,
+                            seekSectionHeight = seekSectionHeight,
+                            accentColor = ambientAccent,
+                            timeToggleCd = timeToggleCd,
+                            onSeekTo = onSeekTo,
+                        )
                     }
 
                     // Bottom playback transport bar (fixed height, LTR universally across locales)
@@ -858,7 +725,13 @@ fun MediaCard(
                                     scaleX = playScale
                                     scaleY = playScale
                                 }
-                                .shadow(elevation = if (media.isPlaying) 12.dp else 4.dp, shape = CircleShape, clip = false)
+                                .then(
+                                    if (isPerfMode) {
+                                        Modifier
+                                    } else {
+                                        Modifier.shadow(elevation = if (media.isPlaying) 12.dp else 4.dp, shape = CircleShape, clip = false)
+                                    },
+                                )
                                 .clip(CircleShape)
                                 .background(autoColors.playButtonContainer)
                                 .clickable(
@@ -1197,9 +1070,10 @@ private fun MediaAmbientGlowBackdrop(
     isActive: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     val spectrumState = audioSpectrumFlow.collectAsStateWithLifecycle()
     val staticZero = remember { mutableFloatStateOf(0f) }
-    val pulseState: State<Float> = if (isActive && isPlaying) {
+    val pulseState: State<Float> = if (isActive && isPlaying && !isPerfMode) {
         val transition = rememberInfiniteTransition(label = "media_glow_pulse")
         transition.animateFloat(
             initialValue = 0f,
@@ -1322,13 +1196,20 @@ private fun AlbumArtwork(
                 shape = shape,
             )
         }
+        val isPerfMode = DriveDeckTheme.isPerformanceMode
         Box(
             modifier = modifier
                 .size(size)
-                .shadow(
-                    elevation = innerElevation,
-                    shape = shape,
-                    clip = false,
+                .then(
+                    if (isPerfMode || innerElevation == 0.dp) {
+                        Modifier
+                    } else {
+                        Modifier.shadow(
+                            elevation = innerElevation,
+                            shape = shape,
+                            clip = false,
+                        )
+                    },
                 )
                 .clip(shape)
                 .then(innerBorderModifier),
@@ -1381,6 +1262,185 @@ internal fun computeVisualizerHaloFactor(style: VisualizerStyle, scale: Float): 
 }
 
 @Composable
+private fun MediaSeekSection(
+    mediaPositionMsFlow: StateFlow<Long>?,
+    fallbackPositionMs: Long,
+    durationMs: Long,
+    canSeek: Boolean,
+    inlineTimestamps: Boolean,
+    spacious: Boolean,
+    seekSectionHeight: Dp,
+    accentColor: Color,
+    timeToggleCd: String,
+    onSeekTo: (Long) -> Unit,
+) {
+    val livePositionMs = if (mediaPositionMsFlow != null) {
+        mediaPositionMsFlow.collectAsStateWithLifecycle().value
+    } else {
+        fallbackPositionMs
+    }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubFraction by remember { mutableFloatStateOf(0f) }
+    var showRemaining by remember { mutableStateOf(false) }
+
+    val liveFraction = if (durationMs > 0L) {
+        (livePositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val displayedFraction = if (isScrubbing) scrubFraction else liveFraction
+    val displayedPositionMs = if (isScrubbing) {
+        (scrubFraction * durationMs).roundToLong()
+    } else {
+        livePositionMs
+    }
+    val rightTime = if (showRemaining && durationMs > 0L) {
+        MediaSessionHelper.formatRemaining(displayedPositionMs, durationMs)
+    } else {
+        MediaSessionHelper.formatDuration(durationMs)
+    }
+
+    if (inlineTimestamps) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(seekSectionHeight),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = MediaSessionHelper.formatDuration(displayedPositionMs),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 11.sp,
+                    fontFeatureSettings = TabularFigures,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.testTag("media_time_elapsed"),
+            )
+
+            MediaSeekBar(
+                fraction = displayedFraction,
+                enabled = canSeek,
+                isScrubbing = isScrubbing,
+                accentColor = accentColor,
+                onScrubStart = { frac ->
+                    isScrubbing = true
+                    scrubFraction = frac
+                },
+                onScrubMove = { frac -> scrubFraction = frac },
+                onScrubEnd = { frac ->
+                    isScrubbing = false
+                    if (durationMs > 0L) {
+                        onSeekTo((frac * durationMs).roundToLong())
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("media_seek_bar"),
+            )
+
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { showRemaining = !showRemaining }
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .semantics { contentDescription = timeToggleCd }
+                    .testTag("media_time"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = rightTime,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 11.sp,
+                        fontFeatureSettings = TabularFigures,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(seekSectionHeight),
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(width = 76.dp, height = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { showRemaining = !showRemaining }
+                    .semantics { contentDescription = timeToggleCd }
+                    .testTag("media_time"),
+            )
+
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.Top,
+            ) {
+                MediaSeekBar(
+                    fraction = displayedFraction,
+                    enabled = canSeek,
+                    isScrubbing = isScrubbing,
+                    accentColor = accentColor,
+                    onScrubStart = { frac ->
+                        isScrubbing = true
+                        scrubFraction = frac
+                    },
+                    onScrubMove = { frac -> scrubFraction = frac },
+                    onScrubEnd = { frac ->
+                        isScrubbing = false
+                        if (durationMs > 0L) {
+                            onSeekTo((frac * durationMs).roundToLong())
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(28.dp)
+                        .testTag("media_seek_bar"),
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = MediaSessionHelper.formatDuration(displayedPositionMs),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = if (spacious) 13.sp else 11.sp,
+                            fontFeatureSettings = TabularFigures,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.testTag("media_time_elapsed"),
+                    )
+                    Text(
+                        text = rightTime,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = if (spacious) 13.sp else 11.sp,
+                            fontFeatureSettings = TabularFigures,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun MediaSeekBar(
     fraction: Float,
     enabled: Boolean,
@@ -1403,7 +1463,7 @@ private fun MediaSeekBar(
     val latestMove by rememberUpdatedState(onScrubMove)
     val latestEnd by rememberUpdatedState(onScrubEnd)
 
-    Canvas(
+    Spacer(
         modifier = modifier
             .semantics { contentDescription = seekCd }
             .pointerInput(enabled) {
@@ -1427,48 +1487,49 @@ private fun MediaSeekBar(
                     }
                     latestEnd(lastFrac)
                 }
-            },
-    ) {
-        val padX = 8.dp.toPx()
-        val centerY = size.height / 2f
-        val startX = padX
-        val endX = (size.width - padX).coerceAtLeast(startX + 1f)
-        val clamped = fraction.coerceIn(0f, 1f)
-        val thumbX = startX + (endX - startX) * clamped
-        val stroke = 4.5.dp.toPx()
-
-        drawLine(
-            color = autoColors.seekTrack,
-            start = Offset(startX, centerY),
-            end = Offset(endX, centerY),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
-        )
-
-        if (clamped > 0f) {
-            drawLine(
-                brush = Brush.horizontalGradient(
+            }
+            .drawWithCache {
+                val padX = 8.dp.toPx()
+                val centerY = size.height / 2f
+                val startX = padX
+                val endX = (size.width - padX).coerceAtLeast(startX + 1f)
+                val stroke = 4.5.dp.toPx()
+                val activeBrush = Brush.horizontalGradient(
                     colors = listOf(autoColors.seekActive, accentColor),
                     startX = startX,
-                    endX = thumbX.coerceAtLeast(startX + 1f),
-                ),
-                start = Offset(startX, centerY),
-                end = Offset(thumbX, centerY),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-            )
-        }
-
-        if (enabled && size.height >= stroke) {
-            val clampedRadius = thumbRadius.toPx()
-                .coerceAtMost((size.height / 2f).coerceAtLeast(stroke * 0.75f))
-            drawCircle(
-                color = autoColors.seekThumb,
-                radius = clampedRadius,
-                center = Offset(thumbX, centerY),
-            )
-        }
-    }
+                    endX = endX,
+                )
+                onDrawBehind {
+                    val clamped = fraction.coerceIn(0f, 1f)
+                    val thumbX = startX + (endX - startX) * clamped
+                    drawLine(
+                        color = autoColors.seekTrack,
+                        start = Offset(startX, centerY),
+                        end = Offset(endX, centerY),
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round,
+                    )
+                    if (clamped > 0f) {
+                        drawLine(
+                            brush = activeBrush,
+                            start = Offset(startX, centerY),
+                            end = Offset(thumbX, centerY),
+                            strokeWidth = stroke,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                    if (enabled && size.height >= stroke) {
+                        val clampedRadius = thumbRadius.toPx()
+                            .coerceAtMost((size.height / 2f).coerceAtLeast(stroke * 0.75f))
+                        drawCircle(
+                            color = autoColors.seekThumb,
+                            radius = clampedRadius,
+                            center = Offset(thumbX, centerY),
+                        )
+                    }
+                }
+            },
+    )
 }
 
 @Composable

@@ -156,7 +156,8 @@ fun SpeedometerCard(
         label = "speedometer_fraction",
     )
 
-    val pulseMultiplier = if (limitAlert == SpeedLimitAlert.EXCEEDED) {
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
+    val pulseMultiplier = if (limitAlert == SpeedLimitAlert.EXCEEDED && !isPerfMode) {
         val infiniteTransition = rememberInfiniteTransition(label = "speed_limit_pulse")
         val animatedPulse by infiniteTransition.animateFloat(
             initialValue = 0.72f,

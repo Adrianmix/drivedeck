@@ -214,13 +214,15 @@ fun AlbumVisualizerBackdrop(
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     val spectrumState = audioSpectrumFlow.collectAsStateWithLifecycle()
 
     val staticZero = remember { mutableFloatStateOf(0f) }
     val phaseState: State<Float>
     val pulsePhaseState: State<Float>
+    val shouldAnimate = isActive && (!isPerfMode || isPlaying)
 
-    if (isActive) {
+    if (shouldAnimate) {
         val infinite = rememberInfiniteTransition(label = "visualizer_clock")
         phaseState = infinite.animateFloat(
             initialValue = 0f,
@@ -335,6 +337,7 @@ fun AlbumVisualizerBackdrop(
                 layerRect = drawCache.layerRect,
                 ringThicknessPx = (maxOutset * 0.26f * (0.85f + 0.15f * safeScale))
                     .coerceIn(4.dp.toPx(), 10.dp.toPx()),
+                skipSaveLayer = isPerfMode,
             )
 
             VisualizerStyle.RADIAL_BARS -> drawRadialBars(
@@ -666,6 +669,7 @@ private fun DrawScope.drawPrismRgb(
     path: Path,
     layerRect: RectF,
     ringThicknessPx: Float = 8.dp.toPx(),
+    skipSaveLayer: Boolean = false,
 ) {
     val activeFactor = volume
     val effectiveCore = ringThicknessPx.coerceIn(
@@ -678,8 +682,9 @@ private fun DrawScope.drawPrismRgb(
     // guaranteeing an unbroken solid white ring hugging the artwork with zero gap.
     val maxDrift = minOf(budget * 0.24f, effectiveCore * 0.44f)
     val maxLobe = (budget - maxDrift).coerceAtLeast(1.5f)
-    val blendMode = if (colors.isDark) BlendMode.Plus else BlendMode.SrcOver
-    val channelAlpha = if (colors.isDark) 1f else 0.74f
+    val useAdditive = colors.isDark && !skipSaveLayer
+    val blendMode = if (useAdditive) BlendMode.Plus else BlendMode.SrcOver
+    val channelAlpha = if (useAdditive) 1f else 0.74f
 
     fun drawRgbChannel(
         color: Color,
@@ -717,7 +722,7 @@ private fun DrawScope.drawPrismRgb(
         )
     }
 
-    if (colors.isDark) {
+    if (colors.isDark && !skipSaveLayer) {
         val bound = baseRadius + maxOutset + 2f
         layerRect.set(
             (center.x - bound).coerceAtLeast(0f),
@@ -737,7 +742,7 @@ private fun DrawScope.drawPrismRgb(
         drawRgbChannel(PURE_PRISM_GREEN, mid, ONE_TWENTY_DEG, 2f, 3f, -1f)
         drawRgbChannel(PURE_PRISM_BLUE, treble, TWO_FORTY_DEG, 3f, 2f, 1f)
         drawCircle(
-            color = Color.White.copy(alpha = 0.92f),
+            color = Color.White.copy(alpha = if (colors.isDark) 0.90f else 0.92f),
             radius = baseRadius + effectiveCore * 0.42f,
             center = center,
             style = Stroke(width = effectiveCore * 0.84f),

@@ -477,7 +477,11 @@ private fun PlaylistQueueBody(
                 verticalArrangement = Arrangement.spacedBy(5.dp),
                 contentPadding = PaddingValues(bottom = 4.dp),
             ) {
-                itemsIndexed(items = trackHistory, key = { _, item -> item.key }) { index, item ->
+                itemsIndexed(
+                    items = trackHistory,
+                    key = { _, item -> item.key },
+                    contentType = { _, _ -> "history_row" },
+                ) { index, item ->
                     PlaylistHistoryRow(
                         item = item,
                         isCurrent = index == 0,
@@ -515,6 +519,7 @@ private fun PlaylistQueueBody(
                 itemsIndexed(
                     items = queue,
                     key = { index, item -> item.powerampUri ?: item.mediaId ?: "${item.queueId}_$index" },
+                    contentType = { _, _ -> "queue_row" },
                 ) { index, item ->
                     PlaylistTrackRow(
                         index = index + 1,
@@ -618,6 +623,7 @@ private fun PlaylistBrowseBody(
                     itemsIndexed(
                         items = page.items,
                         key = { index, item -> "${item.id}_$index" },
+                        contentType = { _, item -> if (item.isBrowsable) "browse_folder" else "browse_track" },
                     ) { index, item ->
                         BrowseItemRow(
                             index = index + 1,

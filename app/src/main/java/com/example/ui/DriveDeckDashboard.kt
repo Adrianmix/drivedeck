@@ -54,6 +54,7 @@ import com.example.data.ActiveTrip
 import com.example.data.DashboardTheme
 import com.example.data.JournalTag
 import com.example.data.NightClockStyle
+import com.example.data.PerformanceMode
 import com.example.data.RailAlignment
 import com.example.data.RailButtonId
 import com.example.data.RailPosition
@@ -96,6 +97,7 @@ import com.example.ui.theme.DriveDeckTheme
 fun DriveDeckDashboard(
     state: LauncherUiState,
     audioSpectrumFlow: StateFlow<AudioSpectrumState>,
+    mediaPositionMsFlow: StateFlow<Long>,
     mediaDiagnosticsFlow: StateFlow<MediaDiagnosticsState>,
     navigationNotificationFlow: StateFlow<NavigationNotificationState>,
     phoneNotificationsFlow: StateFlow<List<PhoneNotificationState>>,
@@ -108,6 +110,7 @@ fun DriveDeckDashboard(
     onToggleOpenNightClockOnStart: (Boolean) -> Unit,
     onToggleShowShamsiDate: (Boolean) -> Unit,
     onToggleHomeShamsiDate: (Boolean) -> Unit,
+    onSelectPerformanceMode: (PerformanceMode) -> Unit,
     onToggleShowPhoneNotifications: (Boolean) -> Unit,
     onToggleAppDrawer: () -> Unit,
     onCloseAppDrawer: () -> Unit,
@@ -215,6 +218,9 @@ fun DriveDeckDashboard(
 ) {
     var isVolumeOpen by remember { mutableStateOf(false) }
     val autoColors = DriveDeckTheme.colors
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
+    val overlayEnter = remember(isPerfMode) { fadeIn(tween(if (isPerfMode) 60 else 130)) }
+    val overlayExit = remember(isPerfMode) { fadeOut(tween(if (isPerfMode) 40 else 100)) }
 
     val rootInsets = if (state.settings.fullscreenEnabled) {
         WindowInsets.displayCutout
@@ -316,6 +322,7 @@ fun DriveDeckDashboard(
                 ReactiveMediaCard(
                     media = state.media,
                     audioSpectrumFlow = audioSpectrumFlow,
+                    mediaPositionMsFlow = mediaPositionMsFlow,
                     isHomeVisible = isHomeVisible,
                     visualizerStyle = state.settings.visualizerStyle,
                     visualizerIntensity = state.settings.visualizerIntensity,
@@ -764,8 +771,8 @@ fun DriveDeckDashboard(
                     // Overlay keeps the Navigation Rail/Dock persistent (volume, Settings & Home stay reachable)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = state.isAppDrawerOpen,
-                        enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.97f, animationSpec = tween(200)),
-                        exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.98f, animationSpec = tween(150)),
+                        enter = overlayEnter,
+                        exit = overlayExit,
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         AppDrawerOverlay(
@@ -783,8 +790,8 @@ fun DriveDeckDashboard(
                     // DriveDeck App Settings panel
                     androidx.compose.animation.AnimatedVisibility(
                         visible = state.isAppSettingsOpen,
-                        enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
-                        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)),
+                        enter = overlayEnter,
+                        exit = overlayExit,
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         val sunriseText = state.weather.sunriseMs?.let {
@@ -802,6 +809,7 @@ fun DriveDeckDashboard(
                             openNightClockOnStart = state.settings.openNightClockOnStart,
                             showShamsiDate = state.settings.showShamsiDate,
                             homeShamsiDate = state.settings.homeShamsiDate,
+                            performanceMode = state.settings.performanceMode,
                             speedUnit = state.settings.speedUnit,
                             speedLimitValue = state.settings.speedLimitValue,
                             visualizerStyle = state.settings.visualizerStyle,
@@ -842,6 +850,7 @@ fun DriveDeckDashboard(
                             onToggleOpenNightClockOnStart = onToggleOpenNightClockOnStart,
                             onToggleShowShamsiDate = onToggleShowShamsiDate,
                             onToggleHomeShamsiDate = onToggleHomeShamsiDate,
+                            onSelectPerformanceMode = onSelectPerformanceMode,
                             onSelectSpeedUnit = onSelectSpeedUnit,
                             onSetSpeedLimit = onSetSpeedLimit,
                             onSelectVisualizerStyle = onSelectVisualizerStyle,
@@ -892,8 +901,8 @@ fun DriveDeckDashboard(
                     // Drive Journal overlay
                     androidx.compose.animation.AnimatedVisibility(
                         visible = state.isJournalOpen,
-                        enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
-                        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)),
+                        enter = overlayEnter,
+                        exit = overlayExit,
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         DriveJournalOverlay(
@@ -911,8 +920,8 @@ fun DriveDeckDashboard(
                     // Sidebar button order customization overlay
                     androidx.compose.animation.AnimatedVisibility(
                         visible = state.isRailOrderOpen,
-                        enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
-                        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)),
+                        enter = overlayEnter,
+                        exit = overlayExit,
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         RailOrderOverlay(
@@ -928,8 +937,8 @@ fun DriveDeckDashboard(
                     // Quick Apps picker overlay (can be opened from dashboard or App Settings)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = state.isQuickAppsPickerOpen,
-                        enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
-                        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)),
+                        enter = overlayEnter,
+                        exit = overlayExit,
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         QuickAppsPickerOverlay(
@@ -943,8 +952,8 @@ fun DriveDeckDashboard(
                     // Navigation App picker overlay (can be opened from rail or App Settings)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = state.isNavAppPickerOpen,
-                        enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
-                        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)),
+                        enter = overlayEnter,
+                        exit = overlayExit,
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         NavigationAppPickerOverlay(
@@ -958,8 +967,8 @@ fun DriveDeckDashboard(
                     // Music Player picker overlay (opened from idle album art or App Settings)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = state.isMusicPlayerPickerOpen,
-                        enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
-                        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)),
+                        enter = overlayEnter,
+                        exit = overlayExit,
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         MusicPlayerPickerOverlay(
@@ -978,8 +987,8 @@ fun DriveDeckDashboard(
                     // Equalizer / DSP app picker overlay (opened from EQ button or App Settings)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = state.isEqAppPickerOpen,
-                        enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
-                        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)),
+                        enter = overlayEnter,
+                        exit = overlayExit,
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         EqAppPickerOverlay(
@@ -997,8 +1006,8 @@ fun DriveDeckDashboard(
                     // Bluetooth Player picker overlay (opened from rail/dock or App Settings)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = state.isBluetoothPlayerPickerOpen,
-                        enter = fadeIn(tween(170)) + scaleIn(initialScale = 0.96f, animationSpec = tween(180)),
-                        exit = fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)),
+                        enter = overlayEnter,
+                        exit = overlayExit,
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         BluetoothPlayerPickerOverlay(
@@ -1279,6 +1288,7 @@ fun DriveDeckDashboard(
 private fun ReactiveMediaCard(
     media: MediaPlaybackState,
     audioSpectrumFlow: StateFlow<AudioSpectrumState>,
+    mediaPositionMsFlow: StateFlow<Long>,
     isHomeVisible: Boolean,
     visualizerStyle: VisualizerStyle,
     visualizerIntensity: Float,
@@ -1313,6 +1323,7 @@ private fun ReactiveMediaCard(
     MediaCard(
         media = media,
         audioSpectrumFlow = audioSpectrumFlow,
+        mediaPositionMsFlow = mediaPositionMsFlow,
         isHomeVisible = isHomeVisible,
         visualizerStyle = visualizerStyle,
         visualizerIntensity = visualizerIntensity,

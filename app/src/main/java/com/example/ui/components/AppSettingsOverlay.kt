@@ -55,7 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -72,6 +72,7 @@ import com.example.R
 import com.example.apps.InstalledApp
 import com.example.data.DashboardTheme
 import com.example.data.NightClockStyle
+import com.example.data.PerformanceMode
 import com.example.data.RailAlignment
 import com.example.data.RailPosition
 import com.example.data.SpeedUnit
@@ -132,6 +133,7 @@ internal enum class SettingsCategory(
 @Composable
 fun AppSettingsOverlay(
     themeMode: ThemeMode,
+    performanceMode: PerformanceMode,
     dashboardTheme: DashboardTheme,
     railPosition: RailPosition,
     railAlignment: RailAlignment,
@@ -172,6 +174,7 @@ fun AppSettingsOverlay(
     showMediaRepeat: Boolean,
     showMediaEqButton: Boolean,
     onSelectThemeMode: (ThemeMode) -> Unit,
+    onSelectPerformanceMode: (PerformanceMode) -> Unit,
     onSelectDashboardTheme: (DashboardTheme) -> Unit,
     onSelectRailPosition: (RailPosition) -> Unit,
     onSelectRailAlignment: (RailAlignment) -> Unit,
@@ -223,17 +226,51 @@ fun AppSettingsOverlay(
 
     var selectedCategory by rememberSaveable { mutableStateOf(SettingsCategory.DISPLAY) }
     val autoColors = DriveDeckTheme.colors
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     val primaryGlow = MaterialTheme.colorScheme.primary
     val backdropInteraction = remember { MutableInteractionSource() }
     val cardInteraction = remember { MutableInteractionSource() }
-    val panelShape = RoundedCornerShape(
-        autoColors.cardCornerRadius.coerceIn(14.dp, 28.dp),
-    )
+    val panelShape = remember(autoColors.cardCornerRadius) {
+        RoundedCornerShape(autoColors.cardCornerRadius.coerceIn(14.dp, 28.dp))
+    }
+    val scrimColor = remember(autoColors.drawerScrim, isPerfMode) {
+        if (isPerfMode) autoColors.drawerScrim.copy(alpha = 1f) else autoColors.drawerScrim.copy(alpha = 0.88f)
+    }
+    val ambientWashModifier = if (isPerfMode) {
+        Modifier
+    } else {
+        Modifier.drawWithCache {
+            val primaryCenter = Offset(size.width * 0.16f, 0f)
+            val primaryRadius = size.maxDimension * 0.55f
+            val primaryBrush = Brush.radialGradient(
+                colors = listOf(
+                    primaryGlow.copy(alpha = if (autoColors.isDark) 0.14f else 0.08f),
+                    Color.Transparent,
+                ),
+                center = primaryCenter,
+                radius = primaryRadius.coerceAtLeast(1f),
+            )
+            val secondaryCenter = Offset(size.width * 0.90f, size.height * 0.15f)
+            val secondaryRadius = size.maxDimension * 0.45f
+            val secondaryBrush = Brush.radialGradient(
+                colors = listOf(
+                    autoColors.gaugeGlow.copy(alpha = if (autoColors.isDark) 0.09f else 0.05f),
+                    Color.Transparent,
+                ),
+                center = secondaryCenter,
+                radius = secondaryRadius.coerceAtLeast(1f),
+            )
+            onDrawBehind {
+                drawCircle(brush = primaryBrush, center = primaryCenter, radius = primaryRadius)
+                drawCircle(brush = secondaryBrush, center = secondaryCenter, radius = secondaryRadius)
+            }
+        }
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(autoColors.drawerScrim.copy(alpha = 0.88f))
+            .background(scrimColor)
             .clickable(
                 interactionSource = backdropInteraction,
                 indication = null,
@@ -256,33 +293,7 @@ fun AppSettingsOverlay(
                         ),
                     ),
                 )
-                .drawBehind {
-                    // Subtle automotive ambient wash tinted by active cockpit theme
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                primaryGlow.copy(alpha = if (autoColors.isDark) 0.14f else 0.08f),
-                                Color.Transparent,
-                            ),
-                            center = Offset(size.width * 0.16f, 0f),
-                            radius = size.maxDimension * 0.55f,
-                        ),
-                        center = Offset(size.width * 0.16f, 0f),
-                        radius = size.maxDimension * 0.55f,
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                autoColors.gaugeGlow.copy(alpha = if (autoColors.isDark) 0.09f else 0.05f),
-                                Color.Transparent,
-                            ),
-                            center = Offset(size.width * 0.90f, size.height * 0.15f),
-                            radius = size.maxDimension * 0.45f,
-                        ),
-                        center = Offset(size.width * 0.90f, size.height * 0.15f),
-                        radius = size.maxDimension * 0.45f,
-                    )
-                }
+                .then(ambientWashModifier)
                 .border(autoColors.cardBorderWidth, autoColors.overlayBorder, panelShape)
                 .clickable(
                     interactionSource = cardInteraction,
@@ -314,8 +325,12 @@ fun AppSettingsOverlay(
                 AnimatedContent(
                     targetState = selectedCategory,
                     transitionSpec = {
-                        (fadeIn(tween(180)) + slideInVertically(tween(190)) { it / 20 }) togetherWith
-                            fadeOut(tween(110))
+                        if (isPerfMode) {
+                            fadeIn(tween(70)) togetherWith fadeOut(tween(50))
+                        } else {
+                            (fadeIn(tween(180)) + slideInVertically(tween(190)) { it / 20 }) togetherWith
+                                fadeOut(tween(110))
+                        }
                     },
                     modifier = Modifier.weight(1f),
                     label = "settings_category_content",
@@ -356,6 +371,7 @@ fun AppSettingsOverlay(
                         when (category) {
                             SettingsCategory.DISPLAY -> DisplaySettingsSection(
                                 themeMode = themeMode,
+                                performanceMode = performanceMode,
                                 dashboardTheme = dashboardTheme,
                                 fullscreenEnabled = fullscreenEnabled,
                                 autoSunsetTheme = autoSunsetTheme,
@@ -364,6 +380,7 @@ fun AppSettingsOverlay(
                                 sunsetTimeText = sunsetTimeText,
                                 compactHeight = compactHeight,
                                 onSelectThemeMode = onSelectThemeMode,
+                                onSelectPerformanceMode = onSelectPerformanceMode,
                                 onToggleFullscreen = onToggleFullscreen,
                                 onToggleAutoSunsetTheme = onToggleAutoSunsetTheme,
                                 onToggleHomeShamsiDate = onToggleHomeShamsiDate,

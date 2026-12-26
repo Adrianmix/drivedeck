@@ -266,7 +266,11 @@ fun QuickAppsPickerOverlay(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(items = filteredApps, key = { it.id }) { app ->
+                    items(
+                        items = filteredApps,
+                        key = { it.id },
+                        contentType = { "quick_app_tile" },
+                    ) { app ->
                         val isSelected = app.id in selectedPackages
                         QuickAppsPickerTile(
                             app = app,

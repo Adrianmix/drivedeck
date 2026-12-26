@@ -14,6 +14,7 @@ import com.example.data.JournalTag
 import com.example.data.LauncherPreferences
 import com.example.data.LauncherSettings
 import com.example.data.NightClockStyle
+import com.example.data.PerformanceMode
 import com.example.data.RailAlignment
 import com.example.data.RailButtonId
 import com.example.data.RailPosition
@@ -104,6 +105,17 @@ data class LauncherUiState(
 private data class AppsUiSnapshot(
     val apps: List<InstalledApp>,
     val isLoading: Boolean,
+)
+
+private data class ResolvedAppsSnapshot(
+    val apps: List<InstalledApp> = emptyList(),
+    val isLoading: Boolean = true,
+    val quickApps: List<InstalledApp> = emptyList(),
+    val quickAppIds: Set<String> = emptySet(),
+    val selectedNavigationApp: InstalledApp? = null,
+    val selectedDefaultMusicApp: InstalledApp? = null,
+    val selectedEqApp: InstalledApp? = null,
+    val selectedBluetoothPlayerApp: InstalledApp? = null,
 )
 
 private data class HardwareSnapshot(
@@ -246,9 +258,39 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     val audioSpectrum: StateFlow<AudioSpectrumState> = audioVisualizerMonitor.state
+    val mediaPositionMs: StateFlow<Long> = mediaSessionHelper.positionMs
     val mediaDiagnostics: StateFlow<MediaDiagnosticsState> = mediaSessionHelper.diagnostics
     val navigationNotification: StateFlow<NavigationNotificationState> = NavigationNotificationRepository.state
     val phoneNotifications: StateFlow<List<PhoneNotificationState>> = NavigationNotificationRepository.phoneNotifications
+
+    private val resolvedAppsSnapshot = combine(
+        appsSnapshot,
+        preferences.settingsFlow.distinctUntilChanged { old, new ->
+            old.quickAppPackages == new.quickAppPackages &&
+                old.hasCustomizedQuickApps == new.hasCustomizedQuickApps &&
+                old.navigationAppPackage == new.navigationAppPackage &&
+                old.defaultMusicAppPackage == new.defaultMusicAppPackage &&
+                old.eqAppId == new.eqAppId &&
+                old.bluetoothPlayerAppId == new.bluetoothPlayerAppId
+        },
+    ) { apps, settings ->
+        val resolvedQuickApps = resolveQuickApps(settings, apps.apps)
+        val appsByPackage = apps.apps.groupBy { it.packageName }
+        ResolvedAppsSnapshot(
+            apps = apps.apps,
+            isLoading = apps.isLoading,
+            quickApps = resolvedQuickApps,
+            quickAppIds = resolvedQuickApps.map { it.id }.toSet(),
+            selectedNavigationApp = settings.navigationAppPackage
+                .takeIf { it.isNotBlank() }
+                ?.let { pkg -> appsByPackage[pkg]?.firstOrNull() },
+            selectedDefaultMusicApp = settings.defaultMusicAppPackage
+                .takeIf { it.isNotBlank() }
+                ?.let { pkg -> appsByPackage[pkg]?.firstOrNull() },
+            selectedEqApp = resolveAppByKey(settings.eqAppId, apps.apps),
+            selectedBluetoothPlayerApp = resolveAppByKey(settings.bluetoothPlayerAppId, apps.apps),
+        )
+    }
 
     private val hardwareSnapshot = combine(
         systemStatusMonitor.state,
@@ -267,21 +309,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val uiState: StateFlow<LauncherUiState> = combine(
         hardwareSnapshot,
         preferences.settingsFlow,
-        appsSnapshot,
+        resolvedAppsSnapshot,
         overlayState,
         driveJournalRepository.entries,
-    ) { hardware, settings, apps, overlay, journalEntries ->
-        val resolvedQuickApps = resolveQuickApps(settings, apps.apps)
-        val appsByPackage = apps.apps.groupBy { it.packageName }
-        val selectedNavApp = settings.navigationAppPackage
-            .takeIf { it.isNotBlank() }
-            ?.let { pkg -> appsByPackage[pkg]?.firstOrNull() }
-        val selectedDefaultMusicApp = settings.defaultMusicAppPackage
-            .takeIf { it.isNotBlank() }
-            ?.let { pkg -> appsByPackage[pkg]?.firstOrNull() }
-        val selectedEqApp = resolveAppByKey(settings.eqAppId, apps.apps)
-        val selectedBtPlayerApp = resolveAppByKey(settings.bluetoothPlayerAppId, apps.apps)
-
+    ) { hardware, settings, resolvedApps, overlay, journalEntries ->
         LauncherUiState(
             systemStatus = hardware.system,
             locationSpeed = hardware.location,
@@ -289,14 +320,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             media = hardware.media,
             settings = settings,
             journalEntries = journalEntries,
-            installedApps = apps.apps,
-            quickApps = resolvedQuickApps,
-            quickAppIds = resolvedQuickApps.map { it.id }.toSet(),
-            selectedNavigationApp = selectedNavApp,
-            selectedDefaultMusicApp = selectedDefaultMusicApp,
-            selectedEqApp = selectedEqApp,
-            selectedBluetoothPlayerApp = selectedBtPlayerApp,
-            isLoadingApps = apps.isLoading,
+            installedApps = resolvedApps.apps,
+            quickApps = resolvedApps.quickApps,
+            quickAppIds = resolvedApps.quickAppIds,
+            selectedNavigationApp = resolvedApps.selectedNavigationApp,
+            selectedDefaultMusicApp = resolvedApps.selectedDefaultMusicApp,
+            selectedEqApp = resolvedApps.selectedEqApp,
+            selectedBluetoothPlayerApp = resolvedApps.selectedBluetoothPlayerApp,
+            isLoadingApps = resolvedApps.isLoading,
             isAppDrawerOpen = overlay.isAppDrawerOpen,
             appSearchQuery = overlay.appSearchQuery,
             isPlaylistOpen = overlay.isPlaylistOpen,
@@ -1096,6 +1127,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun closePlaylist() {
         overlayState.update { it.copy(isPlaylistOpen = false) }
+    }
+
+    fun setPerformanceMode(mode: PerformanceMode) {
+        viewModelScope.launch { preferences.setPerformanceMode(mode) }
     }
 
     // Volume controls

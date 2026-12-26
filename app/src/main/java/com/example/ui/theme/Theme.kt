@@ -10,6 +10,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -17,6 +18,7 @@ import com.example.data.DashboardTheme
 
 val LocalAutomotiveColors = staticCompositionLocalOf { DarkAutomotiveColors }
 val LocalDashboardTheme = staticCompositionLocalOf { DashboardTheme.CLASSIC }
+val LocalPerformanceMode = staticCompositionLocalOf { false }
 
 private val ColorTokenDarkPrimaryContainer = Color(0xFF102A3C)
 private val ColorTokenLightPrimaryContainer = Color(0xFFE0F2FE)
@@ -250,21 +252,34 @@ object DriveDeckTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalDashboardTheme.current
+
+    val isPerformanceMode: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalPerformanceMode.current
 }
 
 @Composable
 fun DriveDeckTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dashboardTheme: DashboardTheme = DashboardTheme.CLASSIC,
+    performanceMode: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = resolveColorScheme(dashboardTheme, darkTheme)
-    val automotiveColors = resolveAutomotiveColors(dashboardTheme, darkTheme)
-    val shapes = resolveShapes(dashboardTheme)
+    val colorScheme = remember(dashboardTheme, darkTheme) {
+        resolveColorScheme(dashboardTheme, darkTheme)
+    }
+    val automotiveColors = remember(dashboardTheme, darkTheme) {
+        resolveAutomotiveColors(dashboardTheme, darkTheme)
+    }
+    val shapes = remember(dashboardTheme) {
+        resolveShapes(dashboardTheme)
+    }
 
     CompositionLocalProvider(
         LocalAutomotiveColors provides automotiveColors,
         LocalDashboardTheme provides dashboardTheme,
+        LocalPerformanceMode provides performanceMode,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

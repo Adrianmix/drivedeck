@@ -1,12 +1,12 @@
 package com.example.media
 
 import android.Manifest
-import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.audiofx.Visualizer
 import android.os.SystemClock
+import com.example.system.DevicePerformance
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,18 +57,7 @@ class AudioVisualizerMonitor(context: Context) {
     private val smoothedBands = FloatArray(DEFAULT_BAND_COUNT)
     private val lastEmittedBands = FloatArray(DEFAULT_BAND_COUNT)
     private val rawBandBuffer = FloatArray(DEFAULT_BAND_COUNT)
-    private val isLowRamDevice: Boolean = runCatching {
-        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        if (am == null) {
-            false
-        } else if (am.isLowRamDevice) {
-            true
-        } else {
-            val info = ActivityManager.MemoryInfo()
-            am.getMemoryInfo(info)
-            info.totalMem in 1L..LOW_RAM_THRESHOLD_BYTES
-        }
-    }.getOrDefault(false)
+    private val isLowRamDevice: Boolean = DevicePerformance.isLowRamDevice(appContext)
     @Volatile
     private var lastWaveformEnergy = 0f
 
@@ -342,7 +331,6 @@ class AudioVisualizerMonitor(context: Context) {
         private const val DECAY_FACTOR = 0.24f
         private const val MAX_TRANSIENT_RETRIES = 3
         private const val RETRY_COOLDOWN_MS = 12_000L
-        private const val LOW_RAM_THRESHOLD_BYTES = 2_700L * 1024L * 1024L
         private const val MIN_BAND_EMIT_DELTA = 0.004f
 
         /**
