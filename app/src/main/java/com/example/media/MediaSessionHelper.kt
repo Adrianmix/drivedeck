@@ -1,8 +1,10 @@
 package com.example.media
 
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.session.MediaController
@@ -23,6 +25,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -140,6 +143,10 @@ class MediaSessionHelper(
     private var isStarted = false
     private var latestControllers: List<MediaController> = emptyList()
     private var preferredPackageName: String? = null
+    private var defaultMusicAppPackage: String = ""
+    private var autoWakePlayerEnabled: Boolean = true
+    var lastKnownPackage: String = ""
+        private set
     private var activeCompatController: MediaControllerCompat? = null
     private var activePlatformController: MediaController? = null
     private var activeSessionToken: MediaSessionCompat.Token? = null
@@ -151,6 +158,10 @@ class MediaSessionHelper(
     private var queueRetryJob: Job? = null
     private var powerampJob: Job? = null
     private var diagnosticsJob: Job? = null
+    private var wakePlayerJob: Job? = null
+    private var legacyNotifJob: Job? = null
+    private var legacyReceiverRegistered: Boolean = false
+    private var legacyBroadcastState: LegacyMediaBroadcastState? = null
     private var mediaBrowser: MediaBrowserCompat? = null
     private var connectedBrowserPackage: String = ""
     private var browserAttemptedPackage: String = ""
@@ -167,6 +178,20 @@ class MediaSessionHelper(
 
     private val appLabelCache = HashMap<String, String>()
     private val appIconCache = HashMap<String, ImageBitmap?>()
+
+    private val legacyMediaReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent == null) return
+            val parsed = LegacyMediaFallback.parseLegacyMediaIntent(intent, legacyBroadcastState) ?: return
+            legacyBroadcastState = parsed
+            if (parsed.sourcePackage.isNotBlank()) {
+                lastKnownPackage = parsed.sourcePackage
+            }
+            if (activeCompatController == null && !LegacyMediaNotificationRepository.state.value.isActive) {
+                applyLegacyBroadcastFallback(parsed)
+            }
+        }
+    }
 
     private val activeSessionsListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
@@ -203,13 +228,38 @@ class MediaSessionHelper(
         }
     }
 
+    fun setDefaultMusicAppPackage(packageName: String) {
+        val cleaned = packageName.trim()
+        defaultMusicAppPackage = cleaned
+        LegacyMediaNotificationRepository.setPreferredPackage(cleaned)
+        if (cleaned.isNotBlank() && lastKnownPackage.isBlank()) {
+            lastKnownPackage = cleaned
+        }
+        if (isStarted && activeCompatController == null) {
+            applyFallbackMediaOrPreserve()
+        }
+    }
+
+    fun setAutoWakePlayer(enabled: Boolean) {
+        autoWakePlayerEnabled = enabled
+    }
+
     fun start() {
         val hasAccess = hasNotificationListenerAccess(appContext)
         _state.update { it.copy(hasNotificationAccess = hasAccess) }
+        registerLegacyMediaReceiver()
         if (!hasAccess) {
-            stopInternal(clearAccessFlag = true)
+            if (isStarted) {
+                runCatching {
+                    mediaSessionManager.removeOnActiveSessionsChangedListener(activeSessionsListener)
+                }
+                isStarted = false
+            }
+            latestControllers = emptyList()
+            detachController()
             return
         }
+        startLegacyNotificationObserver()
         if (isStarted) {
             refreshActiveSessions()
             return
@@ -224,7 +274,7 @@ class MediaSessionHelper(
             refreshActiveSessions()
         } catch (_: SecurityException) {
             isStarted = false
-            _state.update { MediaPlaybackState(hasNotificationAccess = false) }
+            _state.update { it.copy(hasNotificationAccess = false) }
         }
     }
 
@@ -248,6 +298,11 @@ class MediaSessionHelper(
             }
             isStarted = false
         }
+        wakePlayerJob?.cancel()
+        wakePlayerJob = null
+        legacyNotifJob?.cancel()
+        legacyNotifJob = null
+        unregisterLegacyMediaReceiver()
         latestControllers = emptyList()
         detachController()
         if (clearAccessFlag) {
@@ -255,6 +310,43 @@ class MediaSessionHelper(
                 hasNotificationAccess = false,
                 trackHistory = trackHistoryList,
             )
+        }
+    }
+
+    private fun registerLegacyMediaReceiver() {
+        if (legacyReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            LegacyMediaFallback.LEGACY_MEDIA_BROADCAST_ACTIONS.forEach { addAction(it) }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                appContext,
+                legacyMediaReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+            legacyReceiverRegistered = true
+        }
+    }
+
+    private fun unregisterLegacyMediaReceiver() {
+        if (!legacyReceiverRegistered) return
+        runCatching { appContext.unregisterReceiver(legacyMediaReceiver) }
+        legacyReceiverRegistered = false
+    }
+
+    private fun startLegacyNotificationObserver() {
+        if (legacyNotifJob?.isActive == true) return
+        legacyNotifJob = scope.launch {
+            LegacyMediaNotificationRepository.state.collect { notifState ->
+                if (!isStarted) return@collect
+                if (activeCompatController != null) return@collect
+                if (notifState.isActive) {
+                    applyLegacyNotificationFallback(notifState)
+                } else {
+                    applyFallbackMediaOrPreserve()
+                }
+            }
         }
     }
 
@@ -275,9 +367,29 @@ class MediaSessionHelper(
             } else {
                 controller.transportControls.play()
             }
-        } else {
-            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            return
         }
+        val notif = LegacyMediaNotificationRepository.state.value
+        val intentToSend = if (notif.isActive) {
+            if (_state.value.isPlaying) {
+                notif.pauseIntent ?: notif.playPauseIntent
+            } else {
+                notif.playIntent ?: notif.playPauseIntent
+            }
+        } else {
+            null
+        }
+        if (intentToSend != null && sendPendingIntentSafely(intentToSend)) {
+            if (!_state.value.isPlaying) schedulePlayerWakeIfNeeded()
+            return
+        }
+        val keyCode = if (_state.value.isPlaying) {
+            KeyEvent.KEYCODE_MEDIA_PAUSE
+        } else {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+        }
+        val wantsPlay = !_state.value.isPlaying
+        dispatchSmartFallbackCommand(keyCode = keyCode, allowWakeLaunch = wantsPlay)
     }
 
     fun play() {
@@ -285,26 +397,100 @@ class MediaSessionHelper(
         val controller = activeCompatController
         if (controller != null) {
             controller.transportControls.play()
-        } else {
-            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+            return
         }
+        val notif = LegacyMediaNotificationRepository.state.value
+        val playPending = if (notif.isActive) notif.playIntent ?: notif.playPauseIntent else null
+        if (playPending != null && sendPendingIntentSafely(playPending)) {
+            schedulePlayerWakeIfNeeded()
+            return
+        }
+        dispatchSmartFallbackCommand(keyCode = KeyEvent.KEYCODE_MEDIA_PLAY, allowWakeLaunch = true)
     }
 
     fun skipToNext() {
         val controller = activeCompatController
         if (controller != null) {
             controller.transportControls.skipToNext()
-        } else {
-            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            return
         }
+        val notif = LegacyMediaNotificationRepository.state.value
+        if (notif.isActive && notif.nextIntent != null && sendPendingIntentSafely(notif.nextIntent)) {
+            return
+        }
+        dispatchSmartFallbackCommand(keyCode = KeyEvent.KEYCODE_MEDIA_NEXT, allowWakeLaunch = false)
     }
 
     fun skipToPrevious() {
         val controller = activeCompatController
         if (controller != null) {
             controller.transportControls.skipToPrevious()
-        } else {
-            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            return
+        }
+        val notif = LegacyMediaNotificationRepository.state.value
+        if (notif.isActive && notif.previousIntent != null && sendPendingIntentSafely(notif.previousIntent)) {
+            return
+        }
+        dispatchSmartFallbackCommand(keyCode = KeyEvent.KEYCODE_MEDIA_PREVIOUS, allowWakeLaunch = false)
+    }
+
+    private fun resolveTargetPlayerPackage(): String =
+        lastKnownPackage.ifBlank { _state.value.sourcePackage }
+            .ifBlank { defaultMusicAppPackage }
+            .trim()
+
+    private fun sendPendingIntentSafely(pendingIntent: android.app.PendingIntent): Boolean =
+        runCatching {
+            pendingIntent.send()
+            true
+        }.getOrDefault(false)
+
+    private fun dispatchSmartFallbackCommand(keyCode: Int, allowWakeLaunch: Boolean) {
+        val targetPkg = resolveTargetPlayerPackage()
+        if (PowerampApiHelper.isPowerampPackage(targetPkg)) {
+            PowerampApiHelper.sendTransportCommand(appContext, keyCode)
+        }
+        if (targetPkg.isNotBlank()) {
+            LegacyMediaFallback.sendTargetedMediaButton(appContext, targetPkg, keyCode)
+        }
+        val legacyCmd = LegacyMediaFallback.mapKeyCodeToLegacyCommand(keyCode)
+        if (legacyCmd != null) {
+            LegacyMediaFallback.sendLegacyMusicServiceCommand(appContext, targetPkg, legacyCmd)
+        }
+        dispatchMediaKey(keyCode)
+        if (allowWakeLaunch) {
+            schedulePlayerWakeIfNeeded()
+        }
+    }
+
+    private fun schedulePlayerWakeIfNeeded() {
+        if (!autoWakePlayerEnabled) return
+        val targetPkg = resolveTargetPlayerPackage()
+        if (targetPkg.isBlank()) return
+        wakePlayerJob?.cancel()
+        wakePlayerJob = scope.launch {
+            delay(AUTO_WAKE_DELAY_MS)
+            if (_state.value.isPlaying || activeCompatController != null) return@launch
+            val launchIntent = runCatching {
+                packageManager.getLaunchIntentForPackage(targetPkg)
+            }.getOrNull() ?: return@launch
+            launchIntent.addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            )
+            runCatching { appContext.startActivity(launchIntent) }
+            delay(AUTO_WAKE_POST_LAUNCH_DELAY_MS)
+            if (_state.value.isPlaying) return@launch
+            val controller = activeCompatController
+            if (controller != null) {
+                runCatching { controller.transportControls.play() }
+            } else {
+                if (PowerampApiHelper.isPowerampPackage(targetPkg)) {
+                    PowerampApiHelper.sendTransportCommand(appContext, KeyEvent.KEYCODE_MEDIA_PLAY)
+                }
+                LegacyMediaFallback.sendTargetedMediaButton(appContext, targetPkg, KeyEvent.KEYCODE_MEDIA_PLAY)
+                LegacyMediaFallback.sendLegacyMusicServiceCommand(appContext, targetPkg, LegacyMediaFallback.CMD_PLAY)
+            }
         }
     }
 
@@ -687,10 +873,7 @@ class MediaSessionHelper(
         if (controllers.isEmpty()) {
             preferredPackageName = null
             detachController()
-            _state.value = MediaPlaybackState(
-                hasNotificationAccess = true,
-                trackHistory = trackHistoryList,
-            )
+            applyFallbackMediaOrPreserve()
             return
         }
 
@@ -712,6 +895,9 @@ class MediaSessionHelper(
         }
 
         val selectedPackage = chosen.packageName.orEmpty()
+        if (selectedPackage.isNotBlank()) {
+            lastKnownPackage = selectedPackage
+        }
         val summaries = buildSessionSummaries(controllers, selectedPackage)
         val compatToken = MediaSessionCompat.Token.fromToken(chosen.sessionToken)
 
@@ -776,6 +962,122 @@ class MediaSessionHelper(
         }.onFailure {
             detachController()
         }
+    }
+
+    private fun applyFallbackMediaOrPreserve() {
+        val notif = LegacyMediaNotificationRepository.state.value
+        if (notif.isActive) {
+            applyLegacyNotificationFallback(notif)
+            return
+        }
+        val broadcast = legacyBroadcastState
+        if (broadcast != null && broadcast.isActive) {
+            applyLegacyBroadcastFallback(broadcast)
+            return
+        }
+        val current = _state.value
+        if (LegacyMediaFallback.shouldPreserveSnapshot(current)) {
+            if (current.sourcePackage.isNotBlank()) {
+                lastKnownPackage = current.sourcePackage
+            }
+            _state.value = LegacyMediaFallback.buildPreservedIdleState(current, trackHistoryList)
+        } else {
+            _state.value = MediaPlaybackState(
+                hasNotificationAccess = hasNotificationListenerAccess(appContext),
+                trackHistory = trackHistoryList,
+            )
+        }
+    }
+
+    private fun applyLegacyNotificationFallback(notif: LegacyMediaNotificationState) {
+        if (notif.packageName.isNotBlank()) {
+            lastKnownPackage = notif.packageName
+        }
+        if (notif.title.isNotBlank()) {
+            trackHistoryList = appendTrackHistory(
+                existing = trackHistoryList,
+                title = notif.title,
+                artist = notif.artist,
+                sourcePackage = notif.packageName,
+                sourceAppName = notif.appName,
+                timestampMs = notif.postedTimeMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+            )
+        }
+        val isPlaying = notif.isLikelyPlaying ?: false
+        _state.update { current ->
+            val preserveArt = notif.albumArt ?: if (current.sourcePackage == notif.packageName && current.title == notif.title) current.albumArt else null
+            val preserveAccent = notif.artAccentColorArgb ?: if (preserveArt != null) current.artAccentColorArgb else null
+            MediaPlaybackState(
+                hasNotificationAccess = hasNotificationListenerAccess(appContext),
+                hasActiveSession = true,
+                title = notif.title,
+                artist = notif.artist,
+                album = notif.album,
+                sourcePackage = notif.packageName,
+                sourceAppName = notif.appName.ifBlank { resolveAppLabel(notif.packageName) },
+                sourceAppIcon = resolveAppIcon(notif.packageName),
+                albumArt = preserveArt,
+                artAccentColorArgb = preserveAccent,
+                isPlaying = isPlaying,
+                isBuffering = false,
+                positionMs = if (current.title == notif.title) current.positionMs else 0L,
+                durationMs = if (current.title == notif.title) current.durationMs else 0L,
+                canSeek = false,
+                activeSessions = emptyList(),
+                trackHistory = trackHistoryList,
+            )
+        }
+        onSessionChanged?.invoke()
+    }
+
+    private fun applyLegacyBroadcastFallback(broadcast: LegacyMediaBroadcastState) {
+        val pkg = broadcast.sourcePackage.ifBlank { defaultMusicAppPackage }
+        if (pkg.isNotBlank()) {
+            lastKnownPackage = pkg
+        }
+        val appName = resolveAppLabel(pkg)
+        if (broadcast.title.isNotBlank()) {
+            trackHistoryList = appendTrackHistory(
+                existing = trackHistoryList,
+                title = broadcast.title,
+                artist = broadcast.artist,
+                sourcePackage = pkg,
+                sourceAppName = appName,
+                timestampMs = broadcast.timestampMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+            )
+        }
+        lastBasePositionMs = broadcast.positionMs
+        lastUpdateRealtimeMs = SystemClock.elapsedRealtime()
+        lastPlaybackSpeed = 1f
+        _positionMs.value = broadcast.positionMs
+        _state.update { current ->
+            val sameTrack = current.title == broadcast.title && current.artist == broadcast.artist
+            MediaPlaybackState(
+                hasNotificationAccess = hasNotificationListenerAccess(appContext),
+                hasActiveSession = true,
+                title = broadcast.title,
+                artist = broadcast.artist,
+                album = broadcast.album,
+                sourcePackage = pkg,
+                sourceAppName = appName,
+                sourceAppIcon = resolveAppIcon(pkg),
+                albumArt = if (sameTrack) current.albumArt else null,
+                artAccentColorArgb = if (sameTrack) current.artAccentColorArgb else null,
+                isPlaying = broadcast.isPlaying,
+                isBuffering = false,
+                positionMs = broadcast.positionMs,
+                durationMs = broadcast.durationMs,
+                canSeek = false,
+                activeSessions = emptyList(),
+                trackHistory = trackHistoryList,
+            )
+        }
+        if (broadcast.isPlaying) {
+            startTicker()
+        } else {
+            stopTicker()
+        }
+        onSessionChanged?.invoke()
     }
 
     private fun refreshSessionSummaries() {
@@ -1597,6 +1899,8 @@ class MediaSessionHelper(
         private const val MAX_BROWSER_DEPTH = 2
         private const val MAX_PREFERRED_BRANCHES = 3
         private val QUEUE_RETRY_DELAYS_MS = longArrayOf(350L, 750L)
+        private const val AUTO_WAKE_DELAY_MS = 1_400L
+        private const val AUTO_WAKE_POST_LAUNCH_DELAY_MS = 1_100L
         private val PREFERRED_BROWSE_KEYWORDS = listOf(
             "queue",
             "now playing",

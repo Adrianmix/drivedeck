@@ -4,6 +4,19 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.8] (versionCode 20) — 2026-12-26
+
+Head-unit reliability release tailored for **Alps K80_bsp** / MediaTek car units: boot/quick-boot launch, paused player wake-up & session retention, and stock music player recognition.
+
+### Added
+- **Launch on Boot & Quick-Boot:** Added `RECEIVE_BOOT_COMPLETED`, `BootCompletedReceiver` (handling `BOOT_COMPLETED` and `QUICKBOOT_POWERON`), and a **Launch on Boot** toggle under **App Settings → System → Home & Device** backed by device-protected storage so DriveDeck opens automatically after the head unit finishes booting.
+- **Default Home Role & Battery Optimization Shortcuts:** Upgraded **Default Home App** to request Android's `RoleManager.ROLE_HOME` prompt on API 29+ (with `ACTION_HOME_SETTINGS` fallback) and added a **Battery Optimization** row opening system exemption settings so aggressive vendor power managers (e.g., DuraSpeed) stop killing DriveDeck and media players.
+- **Stock Player Recognition:** Added a dynamic legacy media broadcast listener (`com.android.music.*`, `com.mediatek.music.*`, `com.syu.music.*`, `com.tw.music.*`, etc.) and an ongoing `MediaStyle` / `CATEGORY_TRANSPORT` notification fallback (including Play/Pause/Prev/Next `PendingIntent` actions) for pre-installed players that do not publish a standard `MediaSession`.
+- **Auto-Wake Closed Player:** Added an **Auto-Wake Closed Player** toggle under **App Settings → Media → Playback Automation** (enabled by default).
+
+### Fixed
+- **Paused Player Disappearing & Dead Controls:** Preserved the last-known track, artwork, and player package when a paused player's `MediaSession` is destroyed, and upgraded Play/Pause/Next/Previous fallback commands to try notification actions, Poweramp API commands, targeted `ACTION_MEDIA_BUTTON`, legacy `musicservicecommand`, global media keys, and optional player wake-launch recovery.
+
 ## [3.7] (versionCode 19) — 2026-12-25
 
 Major responsiveness and low-RAM head-unit optimization release targeting scrolling lag and app-launch stutter, plus an automatic **Performance Mode** toggle and R8-optimized release builds.

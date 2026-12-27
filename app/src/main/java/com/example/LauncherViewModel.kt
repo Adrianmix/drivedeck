@@ -165,6 +165,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             )
             lastPersistedOdometerMeters = initial.odometerMeters
             systemStatusMonitor.setUse24HourClock(initial.use24HourClock)
+            com.example.system.BootPrefs.setLaunchOnBoot(getApplication(), initial.launchOnBoot)
+            mediaSessionHelper.setDefaultMusicAppPackage(initial.defaultMusicAppPackage)
+            mediaSessionHelper.setAutoWakePlayer(initial.autoWakePlayer)
         }
         viewModelScope.launch {
             speedometerTracker.state
@@ -246,6 +249,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 .collect { enabled ->
                     NavigationNotificationRepository.setShowPhoneNotifications(enabled)
                     HeadUnitNotificationListenerService.refreshNavigationNotifications(getApplication())
+                }
+        }
+        viewModelScope.launch {
+            preferences.settingsFlow
+                .map { it.defaultMusicAppPackage }
+                .distinctUntilChanged()
+                .collect { pkg ->
+                    mediaSessionHelper.setDefaultMusicAppPackage(pkg)
+                }
+        }
+        viewModelScope.launch {
+            preferences.settingsFlow
+                .map { it.autoWakePlayer }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    mediaSessionHelper.setAutoWakePlayer(enabled)
                 }
         }
     }
@@ -494,6 +513,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         HeadUnitNotificationListenerService.refreshNavigationNotifications(getApplication())
         viewModelScope.launch {
             preferences.setShowPhoneNotifications(enabled)
+        }
+    }
+
+    fun setAutoWakePlayer(enabled: Boolean) {
+        mediaSessionHelper.setAutoWakePlayer(enabled)
+        viewModelScope.launch {
+            preferences.setAutoWakePlayer(enabled)
+        }
+    }
+
+    fun setLaunchOnBoot(enabled: Boolean) {
+        com.example.system.BootPrefs.setLaunchOnBoot(getApplication(), enabled)
+        viewModelScope.launch {
+            preferences.setLaunchOnBoot(enabled)
         }
     }
 
@@ -1198,8 +1231,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun buildAppLaunchIntent(app: InstalledApp): Intent =
         installedAppsRepository.buildLaunchIntent(app)
 
-    fun buildActivePlayerLaunchIntent(): Intent? =
-        installedAppsRepository.buildLaunchIntentForPackage(mediaSessionHelper.state.value.sourcePackage)
+    fun buildActivePlayerLaunchIntent(): Intent? {
+        val pkg = mediaSessionHelper.state.value.sourcePackage
+            .ifBlank { mediaSessionHelper.lastKnownPackage }
+            .ifBlank { uiState.value.settings.defaultMusicAppPackage }
+        return installedAppsRepository.buildLaunchIntentForPackage(pkg)
+    }
 
     // Media transport & source controls
     fun togglePlayPause() = mediaSessionHelper.togglePlayPause()

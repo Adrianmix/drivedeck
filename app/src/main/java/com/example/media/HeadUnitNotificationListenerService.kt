@@ -17,13 +17,16 @@ class HeadUnitNotificationListenerService : NotificationListenerService() {
         super.onListenerConnected()
         instance = this
         runCatching {
-            NavigationNotificationRepository.onListenerConnected(this, activeNotifications)
+            val active = activeNotifications
+            NavigationNotificationRepository.onListenerConnected(this, active)
+            LegacyMediaNotificationRepository.onListenerConnected(this, active)
         }
     }
 
     override fun onListenerDisconnected() {
         instance = null
         NavigationNotificationRepository.onListenerDisconnected()
+        LegacyMediaNotificationRepository.onListenerDisconnected()
         super.onListenerDisconnected()
     }
 
@@ -31,6 +34,7 @@ class HeadUnitNotificationListenerService : NotificationListenerService() {
         if (sbn == null) return
         runCatching {
             NavigationNotificationRepository.onNotificationPosted(this, sbn)
+            LegacyMediaNotificationRepository.onNotificationPosted(this, sbn)
         }
     }
 
@@ -38,6 +42,7 @@ class HeadUnitNotificationListenerService : NotificationListenerService() {
         if (sbn == null) return
         runCatching {
             NavigationNotificationRepository.onNotificationRemoved(sbn)
+            LegacyMediaNotificationRepository.onNotificationRemoved(sbn)
         }
     }
 
@@ -49,10 +54,9 @@ class HeadUnitNotificationListenerService : NotificationListenerService() {
             val service = instance
             if (service != null) {
                 runCatching {
-                    NavigationNotificationRepository.reevaluateFromSystem(
-                        service,
-                        service.activeNotifications,
-                    )
+                    val active = service.activeNotifications
+                    NavigationNotificationRepository.reevaluateFromSystem(service, active)
+                    LegacyMediaNotificationRepository.reevaluateFromSystem(service, active)
                 }
             } else if (context != null) {
                 // Request rebind after in-place app updates where Android may leave the listener detached.

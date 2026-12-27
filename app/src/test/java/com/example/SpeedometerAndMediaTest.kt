@@ -14,7 +14,10 @@ import com.example.data.VisualizerColorMode
 import com.example.data.VisualizerStyle
 import com.example.media.AudioSpectrumState
 import com.example.media.AudioVisualizerMonitor
+import com.example.media.LegacyMediaActionKind
+import com.example.media.LegacyMediaFallback
 import com.example.media.MediaDiagnosticsState
+import com.example.media.MediaPlaybackState
 import com.example.media.MediaQueueSource
 import com.example.media.MediaSessionHelper
 import com.example.media.PowerampApiHelper
@@ -916,5 +919,104 @@ class SpeedometerAndMediaTest {
         assertTrue(report.contains("Active queue source: POWERAMP_API"))
         assertTrue(report.contains("Poweramp queue tracks: 12"))
         assertTrue(report.contains("Root folders: Queue, Playlists"))
+    }
+
+    @Test
+    fun parsesLegacyMediaBroadcastsClassifiesActionsAndPreservesPausedSnapshot() {
+        val meta = LegacyMediaFallback.parseLegacyMediaFields(
+            action = "com.mediatek.music.metachanged",
+            rawTitle = "Night Drive",
+            rawArtist = "Tehran Synth",
+            rawAlbum = "<unknown>",
+            rawDurationMs = 210_000L,
+            rawPositionMs = 45_000L,
+            rawPlaying = true,
+            rawPackage = null,
+            previous = null,
+            nowMs = 1_000L,
+        )
+        assertTrue(meta != null)
+        assertEquals("Night Drive", meta!!.title)
+        assertEquals("Tehran Synth", meta.artist)
+        assertEquals("", meta.album)
+        assertEquals("com.android.music", meta.sourcePackage)
+        assertEquals(true, meta.isPlaying)
+
+        // playstatechanged with no track metadata preserves previous track info
+        val paused = LegacyMediaFallback.parseLegacyMediaFields(
+            action = "com.android.music.playstatechanged",
+            rawTitle = null,
+            rawArtist = null,
+            rawAlbum = null,
+            rawDurationMs = null,
+            rawPositionMs = 90_000L,
+            rawPlaying = false,
+            rawPackage = null,
+            previous = meta,
+            nowMs = 2_000L,
+        )
+        assertTrue(paused != null)
+        assertEquals("Night Drive", paused!!.title)
+        assertEquals("Tehran Synth", paused.artist)
+        assertEquals(90_000L, paused.positionMs)
+        assertEquals(false, paused.isPlaying)
+
+        // playbackcomplete resets position and stops playback
+        val done = LegacyMediaFallback.parseLegacyMediaFields(
+            action = "com.android.music.playbackcomplete",
+            rawTitle = null,
+            rawArtist = null,
+            rawAlbum = null,
+            rawDurationMs = null,
+            rawPositionMs = null,
+            rawPlaying = true,
+            rawPackage = null,
+            previous = paused,
+            nowMs = 3_000L,
+        )
+        assertEquals(0L, done!!.positionMs)
+        assertEquals(false, done.isPlaying)
+
+        // Notification action classification (English & Persian)
+        assertEquals(LegacyMediaActionKind.PLAY, LegacyMediaFallback.classifyNotificationAction("Play"))
+        assertEquals(LegacyMediaActionKind.PAUSE, LegacyMediaFallback.classifyNotificationAction("توقف"))
+        assertEquals(LegacyMediaActionKind.NEXT, LegacyMediaFallback.classifyNotificationAction("بعدی"))
+        assertEquals(LegacyMediaActionKind.PREVIOUS, LegacyMediaFallback.classifyNotificationAction("Previous"))
+        assertEquals(null, LegacyMediaFallback.classifyNotificationAction("Close"))
+
+        // Legacy command mapping
+        assertEquals("play", LegacyMediaFallback.mapKeyCodeToLegacyCommand(android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+        assertEquals("pause", LegacyMediaFallback.mapKeyCodeToLegacyCommand(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE))
+        assertEquals("togglepause", LegacyMediaFallback.mapKeyCodeToLegacyCommand(android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
+        assertEquals("next", LegacyMediaFallback.mapKeyCodeToLegacyCommand(android.view.KeyEvent.KEYCODE_MEDIA_NEXT))
+        assertEquals("previous", LegacyMediaFallback.mapKeyCodeToLegacyCommand(android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS))
+
+        // Snapshot preservation keeps track & source package while clearing active/playing state
+        val previous = MediaPlaybackState(
+            hasNotificationAccess = true,
+            hasActiveSession = true,
+            title = "Zemestan",
+            artist = "Alireza Ghorbani",
+            sourcePackage = "com.jetappfactory.jetaudio",
+            isPlaying = true,
+            isBuffering = true,
+            canSeek = true,
+            positionMs = 30_000L,
+            durationMs = 240_000L,
+        )
+        assertTrue(LegacyMediaFallback.shouldPreserveSnapshot(previous))
+        val preserved = LegacyMediaFallback.buildPreservedIdleState(previous, emptyList())
+        assertEquals("Zemestan", preserved.title)
+        assertEquals("com.jetappfactory.jetaudio", preserved.sourcePackage)
+        assertEquals(false, preserved.hasActiveSession)
+        assertEquals(false, preserved.isPlaying)
+        assertEquals(false, preserved.isBuffering)
+        assertEquals(false, preserved.canSeek)
+        assertEquals(30_000L, preserved.positionMs)
+
+        // New v3.8 defaults
+        val defaults = LauncherSettings()
+        assertTrue(defaults.autoWakePlayer)
+        assertTrue(defaults.launchOnBoot)
     }
 }

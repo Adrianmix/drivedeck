@@ -39,6 +39,11 @@ object PowerampApiHelper {
     private const val ACTION_ASK_FOR_DATA_PERMISSION = "com.maxmpz.audioplayer.ACTION_ASK_FOR_DATA_PERMISSION"
     private const val EXTRA_COMMAND = "cmd"
     private const val EXTRA_PACKAGE = "package"
+    private const val CMD_TOGGLE_PLAY_PAUSE = 1
+    private const val CMD_PAUSE = 2
+    private const val CMD_RESUME = 3
+    private const val CMD_NEXT = 4
+    private const val CMD_PREVIOUS = 5
     private const val CMD_OPEN_TO_PLAY = 20
 
     const val NODE_ROOT = "__poweramp_root__"
@@ -312,6 +317,26 @@ object PowerampApiHelper {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(viewIntent)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun sendTransportCommand(context: Context, keyCode: Int): Boolean {
+        if (!isInstalled(context)) return false
+        val cmd = when (keyCode) {
+            android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> CMD_RESUME
+            android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> CMD_PAUSE
+            android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> CMD_TOGGLE_PLAY_PAUSE
+            android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> CMD_NEXT
+            android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> CMD_PREVIOUS
+            else -> return false
+        }
+        return runCatching {
+            val intent = Intent(ACTION_API_COMMAND).apply {
+                component = ComponentName(PACKAGE_NAME, API_RECEIVER_NAME)
+                putExtra(EXTRA_COMMAND, cmd)
+            }
+            context.sendBroadcast(intent)
             true
         }.getOrDefault(false)
     }

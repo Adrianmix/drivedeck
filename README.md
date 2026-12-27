@@ -55,13 +55,13 @@ DriveDeck is a lightweight, single-activity native Android multimedia Home launc
 | Property | Value |
 | --- | --- |
 | Application ID | `com.aistudio.drivedeck.vrmkpx` |
-| Version | `3.7` (`versionCode 19`) |
+| Version | `3.8` (`versionCode 20`) |
 | Minimum SDK | Android 8.0 (API 26) |
 | Target SDK | Android 14 (API 34) |
 | Compile SDK | API 36.1 |
 | Language / UI | Kotlin, Jetpack Compose, Material 3 |
 | Build Tools | AGP 9.1.1, Gradle 9.3.1, JDK 21 |
-| Output APK Naming | `DriveDeck-v3.7-debug.apk` / `DriveDeck-v3.7-release.apk` *(GitHub Actions; release uses R8 shrinking)* |
+| Output APK Naming | `DriveDeck-v3.8-debug.apk` / `DriveDeck-v3.8-release.apk` *(GitHub Actions; release uses R8 shrinking)* |
 | External API Keys | None required |
 
 ## Building on GitHub Actions
@@ -70,7 +70,7 @@ This repository includes `.github/workflows/android-build.yml`, which installs A
 
 - Every push to `main` (or `master`) builds a **debug** APK automatically.
 - You can also run a build anytime under **Actions → Build Android APK → Run workflow**, choose `debug` or `release`, and click **Run workflow**.
-- When the run finishes, scroll to **Artifacts** at the bottom of the workflow summary, download **`DriveDeck-debug`** (or **`DriveDeck-release`**), and extract `DriveDeck-v3.7-debug.apk` (or `DriveDeck-v3.7-release.apk`).
+- When the run finishes, scroll to **Artifacts** at the bottom of the workflow summary, download **`DriveDeck-debug`** (or **`DriveDeck-release`**), and extract `DriveDeck-v3.8-debug.apk` (or `DriveDeck-v3.8-release.apk`).
 
 Both `.github/workflows/android-build.yml` and `.github/workflows/release-apk.yml` resolve the debug signing key in priority order: **`DEBUG_KEYSTORE_BASE64` repository secret → committed `debug.keystore.base64` → cached CI keystore (`drivedeck-debug-keystore-v1`)**. That prevents build failures if `debug.keystore.base64` isn't synced to GitHub while keeping updates installable in place. For permanent signing that survives cache expiration, add the contents of `debug.keystore.base64` as a repository secret named **`DEBUG_KEYSTORE_BASE64`**. *(If you previously installed an APK signed with a different key, uninstall that one copy first to move onto the shared key.)*
 

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -48,9 +49,11 @@ import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SettingsApplications
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
@@ -651,6 +654,7 @@ internal fun MediaSettingsSection(
     visualizerCaptureStatus: VisualizerCaptureStatus,
     btAutoPlay: Boolean,
     autoPlayOnStart: Boolean,
+    autoWakePlayer: Boolean,
     hasNotificationAccess: Boolean,
     showMediaSeekBar: Boolean,
     showMediaShuffle: Boolean,
@@ -667,6 +671,7 @@ internal fun MediaSettingsSection(
     onSelectVisualizerManualColor: (Long) -> Unit,
     onToggleBtAutoPlay: (Boolean) -> Unit,
     onToggleAutoPlayOnStart: (Boolean) -> Unit,
+    onToggleAutoWakePlayer: (Boolean) -> Unit,
     onToggleShowMediaSeekBar: (Boolean) -> Unit,
     onToggleShowMediaShuffle: (Boolean) -> Unit,
     onToggleShowMediaPrevious: (Boolean) -> Unit,
@@ -1043,6 +1048,22 @@ internal fun MediaSettingsSection(
                     modifier = Modifier.testTag("settings_bt_auto_play_switch"),
                 )
             }
+            SettingsHairlineDivider()
+            SettingsRowItem(
+                icon = Icons.Rounded.RestartAlt,
+                title = stringResource(R.string.app_settings_auto_wake_player),
+                subtitle = stringResource(R.string.app_settings_auto_wake_player_body),
+            ) {
+                Switch(
+                    checked = autoWakePlayer,
+                    onCheckedChange = onToggleAutoWakePlayer,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.testTag("settings_auto_wake_player_switch"),
+                )
+            }
         }
 
         SettingsGroupCard(
@@ -1149,12 +1170,15 @@ internal fun SystemSettingsSection(
     selectedEqApp: InstalledApp?,
     selectedBluetoothPlayerApp: InstalledApp?,
     quickAppsCount: Int,
+    launchOnBoot: Boolean,
+    onToggleLaunchOnBoot: (Boolean) -> Unit,
     onChangeNavigationApp: () -> Unit,
     onChangeDefaultMusicApp: () -> Unit,
     onChangeEqApp: () -> Unit,
     onChangeBluetoothPlayerApp: () -> Unit,
     onManageQuickApps: () -> Unit,
     onOpenDefaultLauncherSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
     onOpenSystemSettings: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1233,6 +1257,36 @@ internal fun SystemSettingsSection(
                 subtitle = stringResource(R.string.app_settings_default_launcher_body),
                 onClick = onOpenDefaultLauncherSettings,
                 testTag = "settings_default_launcher_button",
+            ) {
+                ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
+            }
+
+            SettingsHairlineDivider()
+
+            SettingsRowItem(
+                icon = Icons.Rounded.PowerSettingsNew,
+                title = stringResource(R.string.app_settings_launch_on_boot),
+                subtitle = stringResource(R.string.app_settings_launch_on_boot_body),
+            ) {
+                Switch(
+                    checked = launchOnBoot,
+                    onCheckedChange = onToggleLaunchOnBoot,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.testTag("settings_launch_on_boot_switch"),
+                )
+            }
+
+            SettingsHairlineDivider()
+
+            SettingsRowItem(
+                icon = Icons.Rounded.BatteryChargingFull,
+                title = stringResource(R.string.app_settings_battery_opt),
+                subtitle = stringResource(R.string.app_settings_battery_opt_body),
+                onClick = onOpenBatterySettings,
+                testTag = "settings_battery_opt_button",
             ) {
                 ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
             }

@@ -1,5 +1,6 @@
 # Preserve DriveDeck entry points, services, and metadata
 -keep class com.example.media.HeadUnitNotificationListenerService { *; }
+-keep class com.example.system.BootCompletedReceiver { *; }
 -keep class com.example.MainActivity { *; }
 -keep class com.example.BuildConfig { *; }
 

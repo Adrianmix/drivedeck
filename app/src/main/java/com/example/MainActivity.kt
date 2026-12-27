@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.app.role.RoleManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -108,6 +109,10 @@ class MainActivity : ComponentActivity() {
                 launcherViewModel.onPermissionsUpdated()
             }
 
+            val homeRoleLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult(),
+            ) { }
+
             var requestedInitialPermissions by rememberSaveable { mutableStateOf(false) }
             LaunchedEffect(Unit) {
                 if (!requestedInitialPermissions) {
@@ -181,8 +186,36 @@ class MainActivity : ComponentActivity() {
                     onOpenAppSettings = launcherViewModel::openAppSettings,
                     onCloseAppSettings = launcherViewModel::closeAppSettings,
                     onOpenDefaultLauncherSettings = {
-                        val homeSettings = Intent(Settings.ACTION_HOME_SETTINGS)
-                        if (!launchExternalIntent(homeSettings) &&
+                        val launchedRole = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            runCatching {
+                                val roleManager = getSystemService(RoleManager::class.java)
+                                if (roleManager != null &&
+                                    roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
+                                    !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+                                ) {
+                                    homeRoleLauncher.launch(
+                                        roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME),
+                                    )
+                                    true
+                                } else {
+                                    false
+                                }
+                            }.getOrDefault(false)
+                        } else {
+                            false
+                        }
+                        if (!launchedRole) {
+                            val homeSettings = Intent(Settings.ACTION_HOME_SETTINGS)
+                            if (!launchExternalIntent(homeSettings) &&
+                                !launchExternalIntent(Intent(Settings.ACTION_SETTINGS))
+                            ) {
+                                showMessage(getString(R.string.error_no_settings_app))
+                            }
+                        }
+                    },
+                    onOpenBatterySettings = {
+                        val batteryIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        if (!launchExternalIntent(batteryIntent) &&
                             !launchExternalIntent(Intent(Settings.ACTION_SETTINGS))
                         ) {
                             showMessage(getString(R.string.error_no_settings_app))
@@ -256,6 +289,8 @@ class MainActivity : ComponentActivity() {
                     onToggleAutoShowNavCard = launcherViewModel::setAutoShowNavCard,
                     onToggleBtAutoPlay = launcherViewModel::setBtAutoPlay,
                     onToggleAutoPlayOnStart = launcherViewModel::setAutoPlayOnStart,
+                    onToggleAutoWakePlayer = launcherViewModel::setAutoWakePlayer,
+                    onToggleLaunchOnBoot = launcherViewModel::setLaunchOnBoot,
                     onToggleClockFormat = launcherViewModel::toggleClockFormat,
                     onNetworkClick = {
                         val panelIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

@@ -119,6 +119,11 @@
     <string name="app_settings_changelog_section">Changelog</string>
     <string name="app_settings_changelog_latest">Latest</string>
     <string name="app_settings_changelog_release_meta">%1$s · Build %2$d</string>
+    <string name="app_settings_changelog_v3_8_date">2026-12-26</string>
+    <string name="app_settings_changelog_v3_8_item_1">Added Launch on Boot &amp; Quick-Boot support with a toggle in App Settings → System → Home &amp; Device for car head units that open a factory launcher first</string>
+    <string name="app_settings_changelog_v3_8_item_2">Upgraded Default Home App to prompt Android\'s Home role picker and added a Battery Optimization shortcut to help prevent MediaTek/DuraSpeed from killing DriveDeck or players</string>
+    <string name="app_settings_changelog_v3_8_item_3">Kept the last-known track visible when a paused player closes and upgraded Play/Pause/Next/Previous recovery with targeted media buttons, legacy commands, Poweramp API commands, and optional auto-wake</string>
+    <string name="app_settings_changelog_v3_8_item_4">Added legacy music broadcast and ongoing media notification fallbacks so pre-installed stock players (such as on Alps K80_bsp head units) are recognized</string>
     <string name="app_settings_changelog_v3_7_date">2026-12-25</string>
     <string name="app_settings_changelog_v3_7_item_1">Added Performance Mode (Auto, On, Off) under App Settings → Display — activates automatically on head units with 2 GB RAM or less to lighten animations, shadows, and artwork memory</string>
     <string name="app_settings_changelog_v3_7_item_2">Enabled R8 code shrinking and resource optimization for release builds, making scrolling and app launches much faster on head units</string>
@@ -596,4 +601,12 @@
     <string name="app_settings_performance_auto">Auto</string>
     <string name="app_settings_performance_on">On</string>
     <string name="app_settings_performance_off">Off</string>
+
+    <!-- v3.8 Head-Unit Boot, Battery & Legacy Player Recovery -->
+    <string name="app_settings_auto_wake_player">Auto-Wake Closed Player</string>
+    <string name="app_settings_auto_wake_player_body">Reopen the last music app if Play gets no response after a pause</string>
+    <string name="app_settings_launch_on_boot">Launch on Boot</string>
+    <string name="app_settings_launch_on_boot_body">Open DriveDeck automatically after power-on or quick-boot</string>
+    <string name="app_settings_battery_opt">Battery Optimization</string>
+    <string name="app_settings_battery_opt_body">Set DriveDeck and your music player to Unrestricted so the unit stops closing them</string>
 </resources>

@@ -146,6 +146,8 @@ data class LauncherSettings(
     val showPhoneNotifications: Boolean = false,
     val btAutoPlay: Boolean = false,
     val autoPlayOnStart: Boolean = false,
+    val autoWakePlayer: Boolean = true,
+    val launchOnBoot: Boolean = true,
     val use24HourClock: Boolean = false,
     val hiddenDrawerAppIds: Set<String> = emptySet(),
     val showMediaSeekBar: Boolean = true,
@@ -199,6 +201,8 @@ class LauncherPreferences(private val context: Context) {
         val SHOW_PHONE_NOTIFICATIONS = booleanPreferencesKey("show_phone_notifications")
         val BT_AUTO_PLAY = booleanPreferencesKey("bt_auto_play")
         val AUTO_PLAY_ON_START = booleanPreferencesKey("auto_play_on_start")
+        val AUTO_WAKE_PLAYER = booleanPreferencesKey("auto_wake_player")
+        val LAUNCH_ON_BOOT = booleanPreferencesKey("launch_on_boot")
         val USE_24_HOUR_CLOCK = booleanPreferencesKey("use_24_hour_clock")
         val HIDDEN_DRAWER_APPS = stringPreferencesKey("hidden_drawer_apps")
         val SHOW_MEDIA_SEEKBAR = booleanPreferencesKey("show_media_seekbar")
@@ -260,6 +264,8 @@ class LauncherPreferences(private val context: Context) {
         val showPhoneNotifications = prefs[Keys.SHOW_PHONE_NOTIFICATIONS] ?: false
         val btAutoPlay = prefs[Keys.BT_AUTO_PLAY] ?: false
         val autoPlayOnStart = prefs[Keys.AUTO_PLAY_ON_START] ?: false
+        val autoWakePlayer = prefs[Keys.AUTO_WAKE_PLAYER] ?: true
+        val launchOnBoot = prefs[Keys.LAUNCH_ON_BOOT] ?: true
         val use24h = prefs[Keys.USE_24_HOUR_CLOCK] ?: false
         val hiddenDrawerApps = decodePackageList(prefs[Keys.HIDDEN_DRAWER_APPS].orEmpty()).toSet()
         val activeTrip = prefs[Keys.ACTIVE_TRIP]?.let { raw ->
@@ -296,6 +302,8 @@ class LauncherPreferences(private val context: Context) {
             showPhoneNotifications = showPhoneNotifications,
             btAutoPlay = btAutoPlay,
             autoPlayOnStart = autoPlayOnStart,
+            autoWakePlayer = autoWakePlayer,
+            launchOnBoot = launchOnBoot,
             use24HourClock = use24h,
             hiddenDrawerAppIds = hiddenDrawerApps,
             showMediaSeekBar = prefs[Keys.SHOW_MEDIA_SEEKBAR] ?: true,
@@ -493,6 +501,19 @@ class LauncherPreferences(private val context: Context) {
     suspend fun setAutoPlayOnStart(enabled: Boolean) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.AUTO_PLAY_ON_START] = enabled
+        }
+    }
+
+    suspend fun setAutoWakePlayer(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.AUTO_WAKE_PLAYER] = enabled
+        }
+    }
+
+    suspend fun setLaunchOnBoot(enabled: Boolean) {
+        com.example.system.BootPrefs.setLaunchOnBoot(context, enabled)
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.LAUNCH_ON_BOOT] = enabled
         }
     }
 
