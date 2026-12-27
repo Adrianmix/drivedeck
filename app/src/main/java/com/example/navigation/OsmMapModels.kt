@@ -54,6 +54,7 @@ data class OsmSearchResult(
     val displayName: String,
     val subtitle: String,
     val point: GeoPoint,
+    val distanceMeters: Double? = null,
 )
 
 @Immutable
@@ -293,6 +294,22 @@ object OsmMapMath {
             }
         }
     }.getOrDefault(emptyList())
+
+    fun sortSearchResultsByNearest(
+        results: List<OsmSearchResult>,
+        origin: GeoPoint?,
+        maxResults: Int = 6,
+    ): List<OsmSearchResult> {
+        if (results.isEmpty() || maxResults <= 0) return emptyList()
+        if (origin == null) return results.take(maxResults)
+        return results
+            .map { result ->
+                val dist = haversineMeters(origin, result.point)
+                result.copy(distanceMeters = dist)
+            }
+            .sortedBy { it.distanceMeters ?: Double.MAX_VALUE }
+            .take(maxResults)
+    }
 
     fun parseOsrmRoute(
         json: String,

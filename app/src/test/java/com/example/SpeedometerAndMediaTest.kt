@@ -1148,4 +1148,24 @@ class SpeedometerAndMediaTest {
         assertTrue(report.contains("Notification fallback: Stock Music"))
         assertTrue(report.contains("DriveDeck Media Diagnostics v3.16 (Build 28)"))
     }
+
+    @Test
+    fun sortsOsmSearchResultsNearestFirstAndLimitsCount() {
+        val origin = com.example.navigation.GeoPoint(lat = 35.6892, lon = 51.3890)
+        val raw = listOf(
+            com.example.navigation.OsmSearchResult("Far Place", "Far", com.example.navigation.GeoPoint(36.0, 51.9)),
+            com.example.navigation.OsmSearchResult("Near Place", "Near", com.example.navigation.GeoPoint(35.6910, 51.3900)),
+            com.example.navigation.OsmSearchResult("Mid Place", "Mid", com.example.navigation.GeoPoint(35.7200, 51.4100)),
+        )
+
+        val sorted = com.example.navigation.OsmMapMath.sortSearchResultsByNearest(raw, origin, maxResults = 2)
+        assertEquals(2, sorted.size)
+        assertEquals("Near Place", sorted[0].displayName)
+        assertEquals("Mid Place", sorted[1].displayName)
+        assertTrue((sorted[0].distanceMeters ?: Double.MAX_VALUE) < (sorted[1].distanceMeters ?: 0.0))
+
+        val noOrigin = com.example.navigation.OsmMapMath.sortSearchResultsByNearest(raw, null, maxResults = 2)
+        assertEquals("Far Place", noOrigin[0].displayName)
+        assertEquals(null, noOrigin[0].distanceMeters)
+    }
 }

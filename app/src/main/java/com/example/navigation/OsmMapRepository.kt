@@ -208,33 +208,53 @@ class OsmMapRepository(
         searchJob = scope.launch {
             val results = withContext(Dispatchers.IO) {
                 val encoded = URLEncoder.encode(query, Charsets.UTF_8.name())
-                val nominatimUrl = buildString {
-                    append("https://nominatim.openstreetmap.org/search?format=json&limit=6&addressdetails=0&q=")
-                    append(encoded)
-                    if (nearLat != null && nearLon != null) {
-                        val viewbox = String.format(
-                            Locale.US,
-                            "%.3f,%.3f,%.3f,%.3f",
-                            nearLon - 0.6,
-                            nearLat + 0.6,
-                            nearLon + 0.6,
-                            nearLat - 0.6,
-                        )
-                        append("&viewbox=$viewbox")
+                val origin = if (nearLat != null && nearLon != null) {
+                    GeoPoint(nearLat, nearLon)
+                } else {
+                    null
+                }
+                val viewbox = origin?.let {
+                    String.format(
+                        Locale.US,
+                        "%.3f,%.3f,%.3f,%.3f",
+                        it.lon - 0.55,
+                        it.lat + 0.55,
+                        it.lon + 0.55,
+                        it.lat - 0.55,
+                    )
+                }
+                val rawResults = buildList {
+                    // 1) When GPS is available, search bounded nearby area first so generic terms
+                    // like "gas station" or "coffee" return local places instead of distant matches.
+                    if (viewbox != null) {
+                        val boundedUrl =
+                            "https://nominatim.openstreetmap.org/search?format=json&limit=15&addressdetails=0&bounded=1&viewbox=$viewbox&q=$encoded"
+                        addAll(httpGet(boundedUrl)?.let(OsmMapMath::parseNominatimSearch).orEmpty())
+                    }
+                    // 2) Fallback to unbounded Nominatim (still biased to viewbox when available).
+                    if (isEmpty()) {
+                        val nominatimUrl = buildString {
+                            append("https://nominatim.openstreetmap.org/search?format=json&limit=15&addressdetails=0&q=")
+                            append(encoded)
+                            if (viewbox != null) {
+                                append("&viewbox=$viewbox&bounded=0")
+                            }
+                        }
+                        addAll(httpGet(nominatimUrl)?.let(OsmMapMath::parseNominatimSearch).orEmpty())
+                    }
+                    // 3) Fallback to Photon if Nominatim returned nothing.
+                    if (isEmpty()) {
+                        val photonUrl = buildString {
+                            append("https://photon.komoot.io/api/?limit=15&q=")
+                            append(encoded)
+                            if (origin != null) {
+                                append(String.format(Locale.US, "&lat=%.4f&lon=%.4f", origin.lat, origin.lon))
+                            }
+                        }
+                        addAll(httpGet(photonUrl)?.let(OsmMapMath::parsePhotonSearch).orEmpty())
                     }
                 }
-                val fromNominatim = httpGet(nominatimUrl)?.let(OsmMapMath::parseNominatimSearch).orEmpty()
-                if (fromNominatim.isNotEmpty()) {
-                    return@withContext fromNominatim
-                }
-                val photonUrl = buildString {
-                    append("https://photon.komoot.io/api/?limit=6&q=")
-                    append(encoded)
-                    if (nearLat != null && nearLon != null) {
-                        append(String.format(Locale.US, "&lat=%.4f&lon=%.4f", nearLat, nearLon))
-                    }
-                }
-                httpGet(photonUrl)?.let(OsmMapMath::parsePhotonSearch).orEmpty()
+                OsmMapMath.sortSearchResultsByNearest(rawResults, origin, maxResults = 6)
             }
             _uiState.update {
                 it.copy(

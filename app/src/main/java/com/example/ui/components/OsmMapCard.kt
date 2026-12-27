@@ -1350,6 +1350,19 @@ private fun OsmSearchResultsList(
                             }
                         }
                     }
+                    result.distanceMeters?.let { distMeters ->
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = OsmMapMath.formatDistance(distMeters),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    fontFeatureSettings = TabularFigures,
+                                ),
+                                color = colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                     Icon(
                         imageVector = Icons.Rounded.Navigation,
                         contentDescription = stringResource(R.string.cd_osm_route_to_result),

@@ -4,6 +4,16 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.20] (versionCode 32) — 2026-12-27
+
+Nearest-first map search sorting and inline distance labels.
+
+### Changed
+- **Nearest-First Map Search:** Updated `OsmMapRepository.searchPlaces` to query a wider 15-result pool, try a bounded local Nominatim search (`±0.55°`) first when GPS is available (falling back to unbounded Nominatim → Photon), and sort results strictly ascending by straight-line distance from the user's position via `OsmMapMath.sortSearchResultsByNearest`.
+
+### Added
+- **Search Result Distance Labels:** Added optional `distanceMeters` to `OsmSearchResult` and displayed compact LTR tabular distance badges (`m` / `km`) next to each search result row in `OsmMapCard.kt`.
+
 ## [3.19] (versionCode 31) — 2026-12-27
 
 Customizable speedometer gauge styles with live theme-aware previews.

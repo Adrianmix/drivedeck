@@ -786,4 +786,8 @@
     <string name="app_settings_changelog_v3_19_date">2026-12-27</string>
     <string name="app_settings_changelog_v3_19_item_1">Added 4 new speedometer styles alongside Classic Arc: Analog Dial (ring-mounted tapered needle &amp; redline ticks), Segmented (24-block LED arc), Minimal HUD (oversized digits with corner brackets &amp; bottom bar), and Sport Split (bold 240° racing sweep)</string>
     <string name="app_settings_changelog_v3_19_item_2">Added a live Speedometer Style preview gallery in App Settings → Driving matching your active theme, speed limit alert glow, and Performance Mode</string>
+
+    <string name="app_settings_changelog_v3_20_date">2026-12-27</string>
+    <string name="app_settings_changelog_v3_20_item_1">Sorted map search results nearest first from your current GPS location using a bounded local search first (with global Nominatim and Photon fallback) and a wider 15-result pool</string>
+    <string name="app_settings_changelog_v3_20_item_2">Displayed straight-line distance labels (m / km) next to each map search result so you can pick the closest stop at a glance</string>
 </resources>
