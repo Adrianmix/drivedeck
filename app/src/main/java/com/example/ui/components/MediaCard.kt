@@ -167,6 +167,7 @@ fun MediaCard(
     visualizerManualColorArgb: Long = LauncherPreferences.DEFAULT_VISUALIZER_MANUAL_COLOR_ARGB,
     mediaPositionMsFlow: StateFlow<Long>? = null,
     isHomeVisible: Boolean = true,
+    showCardFrame: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
@@ -189,8 +190,8 @@ fun MediaCard(
         label = "media_ambient_accent",
     )
 
-    BoxWithConstraints(
-        modifier = modifier
+    val frameModifier = if (showCardFrame) {
+        modifier
             .clip(cardShape)
             .background(
                 brush = Brush.verticalGradient(
@@ -198,7 +199,13 @@ fun MediaCard(
                 ),
             )
             .border(autoColors.cardBorderWidth, autoColors.cardBorder, cardShape)
-            .testTag("media_card"),
+            .testTag("media_card")
+    } else {
+        modifier.testTag("media_card")
+    }
+
+    BoxWithConstraints(
+        modifier = frameModifier,
     ) {
         // Isolated draw-only ambient glow layer so FFT frames never recompose MediaCard content
         MediaAmbientGlowBackdrop(

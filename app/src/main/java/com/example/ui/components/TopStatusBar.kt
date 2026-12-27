@@ -231,10 +231,13 @@ private fun WeatherChip(
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             }
             primaryText = "$temperature°"
-            statusText = if (weather.cityName.isNotBlank()) {
-                "$conditionLabel · ${weather.cityName}"
-            } else {
-                conditionLabel
+            val cachedTag = if (weather.isOfflineCache) stringResource(R.string.weather_cached_tag) else ""
+            statusText = when {
+                weather.cityName.isNotBlank() && cachedTag.isNotBlank() ->
+                    "$conditionLabel · ${weather.cityName} · $cachedTag"
+                weather.cityName.isNotBlank() -> "$conditionLabel · ${weather.cityName}"
+                cachedTag.isNotBlank() -> "$conditionLabel · $cachedTag"
+                else -> conditionLabel
             }
             cdText = if (weather.cityName.isNotBlank()) {
                 stringResource(R.string.cd_weather_status_city, weather.cityName, temperature, conditionLabel)

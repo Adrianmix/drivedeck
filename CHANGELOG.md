@@ -4,6 +4,68 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.14] (versionCode 26) — 2026-12-26
+
+Map usability and polish update: adds a compass **North** button, a smooth loading screen for slower head units, and moves the OpenStreetMap credit off the map into **App Settings → About**.
+
+### Added
+- **Compass North Button:** Added a compact North-up / compass button on the bottom-left of the map whose needle points true North as the map rotates. In **Driving Mode**, tapping toggles smoothly between **North-up** and **heading-up** rotation.
+- **Map Loading Screen:** Added a lightweight `OsmMapLoadingOverlay` that displays a spinner, live online/offline status text, and a **Cancel** button while initial map tiles and GPS load on weaker devices.
+
+### Changed
+- **OpenStreetMap Attribution Moved to About:** Removed the `© OpenStreetMap` pill from the map canvas for a cleaner driving view and added a dedicated **Map & Data Attribution** card (ODbL, tiles, Nominatim/Photon search, OSRM routing, and offline street packs) in **App Settings → About**.
+
+## [3.13] (versionCode 25) — 2026-12-26
+
+Performance & navigation polish: the built-in map module is now optional and hidden by default for low-end head units, destinations show a **Route Brief** preview before navigation begins, and the Driving Mode navigation arrowhead is noticeably larger.
+
+### Added
+- **Built-in Map Module Toggle (Off by Default):** Added **Built-in Map Module** under **App Settings → Driving**. When disabled (default), DriveDeck renders `MediaCard` directly with zero pager, zero map composition, and zero tile/location route processing on startup. Turning it off clears active routes and cancels pending requests immediately.
+- **Route Brief Preview Card:** Selecting a search result or long-pressing a destination now fits the full route on screen and displays a **Route Ready** preview card showing destination name (with Persian RTL support), ETA, distance, step count, expandable **Steps**, **Cancel**, and a prominent **Start** button to launch heading-up **Driving Mode**.
+
+### Changed
+- **Larger Navigation Arrowhead:** Scaled up the white-outlined Driving Mode chevron puck (~50% larger) with a thicker border and glow halo for instant readability while driving.
+
+## [3.12] (versionCode 24) — 2026-12-26
+
+Heading-up navigation upgrade for **Driving Mode**: smoother map rotation aligned to your driving direction, a navigation arrowhead puck, and a cleaner map HUD without the redundant speed pill.
+
+### Changed
+- **Cleaner Driving HUD:** Removed the bottom-left speed pill from `OsmMapCard` (and dropped unused `speedUnit` pass-through) since the main speedometer card sits right beside the map.
+
+### Added
+- **Heading-Up Map Rotation:** `Driving Mode` now smoothly rotates the OpenStreetMap tiles, route line, and destination pin using shortest-angle interpolation (`OsmMapMath.shortestAngleTarget`) driven by live GPS bearing (with initial route-azimuth fallback via `OsmMapMath.bearingDegrees`). Pan and long-press gestures inverse-rotate accurately, and circular tile radius loading prevents blank corners while turning.
+- **Navigation Arrowhead Puck:** Replaced the round GPS dot in Driving Mode with a crisp, white-outlined navigation chevron pointing straight ahead along your route.
+
+## [3.11] (versionCode 23) — 2026-12-26
+
+Bug fix and performance upgrade for the **Player | Map** console: fixes map tile bleed over the Player page, adds an opt-in **Start Map** gate with live Internet/GPS readiness status, and introduces automatic **Driving Mode** when navigating.
+
+### Fixed
+- **Map Covering the Player Card:** Added `clipToBounds()` on `HorizontalPager` and `OsmMapCard`'s root and `Canvas`, and switched the pager to `beyondViewportPageCount = 0` so off-screen map tiles never bleed over the Player or bottom switcher bar.
+
+### Added
+- **Start Map Screen & Stop Control:** Opening the **Map** tab now shows a lightweight ready card with a note to turn on **Internet & GPS**, live status chips (`Internet On/Off`, `GPS Ready / Waiting`), a **Start Map** button, and an **Open Nav App** shortcut. A **Stop** button inside the map unloads the map anytime to free CPU and memory.
+- **Automatic Driving Mode:** Selecting a search result or long-pressing a destination now automatically switches the map into **Driving Mode** — close follow zoom (`17`), lower GPS anchor showing more road ahead, enlarged heading cone, live speed pill (`km/h` or `mph`), bold maneuver banner with `Driving` badge, and a one-tap **Overview / Drive** toggle.
+
+## [3.10] (versionCode 22) — 2026-12-26
+
+Interactive map upgrade: turns the hero console into a swipeable **Player | Map** card with a built-in OpenStreetMap view, destination search, and turn-by-turn driving directions — with zero API keys and zero new dependencies.
+
+### Added
+- **Swipeable Player | Map Hero Console:** Wrapped `MediaCard` in `PlayerMapPagerCard` with a bottom `Player | Map` switcher bar (`48 dp` touch targets) and an active route indicator dot on **Map**. Pauses the audio visualizer while viewing the map to conserve CPU/RAM on car head units, and disables horizontal pager dragging on the map page so panning, pinching, and long-pressing never conflict.
+- **Built-in OpenStreetMap Tile Renderer:** Added pure Jetpack Compose `OsmMapCard`, `OsmMapRepository`, and `OsmMapMath` with Web Mercator raster tiles (`tile.openstreetmap.org` → `tile.openstreetmap.fr` fallback), bounded LRU memory + disk cache (`filesDir/osm_tiles/`), glare-free dark-mode tile tinting, live GPS dot with heading cone, zoom `+`/`-`/recenter controls, and external navigation app shortcut.
+- **Keyless Search & Turn-by-Turn Directions:** Added place search (`Nominatim` → `Photon`), long-press-anywhere routing, and driving directions (`OSRM` → `routing.openstreetmap.de/routed-car/`) with route polyline fitting, destination pin, maneuver banner, remaining distance/ETA, expandable step list, and **Clear Route**.
+
+## [3.9] (versionCode 21) — 2026-12-26
+
+Offline readiness release: caches 12–24 hour weather forecasts locally, downloads nearby city street packs for offline driving, and lets you inspect and manage downloaded cities right inside App Settings.
+
+### Added
+- **Offline Weather Forecast Cache (12–24h):** Parses and caches hourly forecasts from all three keyless providers (`wttr.in`, `Open-Meteo`, `MET Norway`) under internal storage (`filesDir/offline_areas/`). Automatically serves the closest matching hour when offline and appends a subtle **Offline** tag in the top status bar.
+- **Downloadable City Street Packs & Auto-Cached Routes:** Added `OfflineAreaRepository` using OpenStreetMap Overpass API mirrors (`overpass-api.de` → `overpass.kumi.systems`) to save named streets inside a selectable `5 km` / `10 km` / `15 km` radius plus automatic background caching of streets driven while online, with fast equirectangular nearest-street lookup offline.
+- **Offline Areas Manager:** Added an **Offline Areas** card under **App Settings → Driving** displaying the cached weather summary, radius chips, **Download Current Area** button with progress/error status, a **Downloaded Cities** list (city name, radius badge, street count, storage size, forecast hours, updated time, **Refresh**, and **Delete**), and a footer showing total storage + auto-cached driven streets (with **Clear**).
+
 ## [3.8] (versionCode 20) — 2026-12-26
 
 Head-unit reliability release tailored for **Alps K80_bsp** / MediaTek car units: boot/quick-boot launch, paused player wake-up & session retention, and stock music player recognition.

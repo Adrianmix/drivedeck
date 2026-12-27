@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,10 +67,76 @@ private data class ChangelogRelease(
 
 private val DRIVE_DECK_CHANGELOG = listOf(
     ChangelogRelease(
+        version = "3.14",
+        buildNumber = 26,
+        dateRes = R.string.app_settings_changelog_v3_14_date,
+        isLatest = true,
+        bullets = listOf(
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_14_item_1),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_14_item_2),
+            ChangelogBullet(ChangelogTagType.CHANGED, R.string.app_settings_changelog_v3_14_item_3),
+        ),
+    ),
+    ChangelogRelease(
+        version = "3.13",
+        buildNumber = 25,
+        dateRes = R.string.app_settings_changelog_v3_13_date,
+        isLatest = false,
+        bullets = listOf(
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_13_item_1),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_13_item_2),
+            ChangelogBullet(ChangelogTagType.CHANGED, R.string.app_settings_changelog_v3_13_item_3),
+        ),
+    ),
+    ChangelogRelease(
+        version = "3.12",
+        buildNumber = 24,
+        dateRes = R.string.app_settings_changelog_v3_12_date,
+        isLatest = false,
+        bullets = listOf(
+            ChangelogBullet(ChangelogTagType.CHANGED, R.string.app_settings_changelog_v3_12_item_1),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_12_item_2),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_12_item_3),
+        ),
+    ),
+    ChangelogRelease(
+        version = "3.11",
+        buildNumber = 23,
+        dateRes = R.string.app_settings_changelog_v3_11_date,
+        isLatest = false,
+        bullets = listOf(
+            ChangelogBullet(ChangelogTagType.FIXED, R.string.app_settings_changelog_v3_11_item_1),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_11_item_2),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_11_item_3),
+        ),
+    ),
+    ChangelogRelease(
+        version = "3.10",
+        buildNumber = 22,
+        dateRes = R.string.app_settings_changelog_v3_10_date,
+        isLatest = false,
+        bullets = listOf(
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_10_item_1),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_10_item_2),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_10_item_3),
+        ),
+    ),
+    ChangelogRelease(
+        version = "3.9",
+        buildNumber = 21,
+        dateRes = R.string.app_settings_changelog_v3_9_date,
+        isLatest = false,
+        bullets = listOf(
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_9_item_1),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_9_item_2),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_9_item_3),
+        ),
+    ),
+    ChangelogRelease(
         version = "3.8",
         buildNumber = 20,
         dateRes = R.string.app_settings_changelog_v3_8_date,
-        isLatest = true,
+        isLatest = false,
         bullets = listOf(
             ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_8_item_1),
             ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_8_item_2),
@@ -491,6 +558,34 @@ internal fun AboutSettingsSection(
                     }
                     ActionPillLabel(label = stringResource(R.string.app_settings_support_action_email))
                 }
+            }
+        }
+
+        // Map & Data Attribution Card
+        SettingsGroupCard(title = stringResource(R.string.app_settings_attribution_section)) {
+            SettingsRowItem(
+                icon = Icons.Rounded.Map,
+                title = stringResource(R.string.app_settings_attribution_osm_title),
+                subtitle = stringResource(R.string.app_settings_attribution_osm_body),
+                testTag = "settings_osm_attribution_row",
+            ) {
+                Text(
+                    text = stringResource(R.string.app_settings_attribution_badge),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f))
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                            RoundedCornerShape(8.dp),
+                        )
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
             }
         }
 

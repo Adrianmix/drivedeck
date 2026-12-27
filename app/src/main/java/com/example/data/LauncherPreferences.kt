@@ -143,6 +143,7 @@ data class LauncherSettings(
     val homeShamsiDate: Boolean = false,
     val autoSunsetTheme: Boolean = false,
     val autoShowNavCard: Boolean = true,
+    val showMapModule: Boolean = false,
     val showPhoneNotifications: Boolean = false,
     val btAutoPlay: Boolean = false,
     val autoPlayOnStart: Boolean = false,
@@ -198,6 +199,7 @@ class LauncherPreferences(private val context: Context) {
         val HOME_SHAMSI_DATE = booleanPreferencesKey("home_shamsi_date")
         val AUTO_SUNSET_THEME = booleanPreferencesKey("auto_sunset_theme")
         val AUTO_SHOW_NAV_CARD = booleanPreferencesKey("auto_show_nav_card")
+        val SHOW_MAP_MODULE = booleanPreferencesKey("show_map_module")
         val SHOW_PHONE_NOTIFICATIONS = booleanPreferencesKey("show_phone_notifications")
         val BT_AUTO_PLAY = booleanPreferencesKey("bt_auto_play")
         val AUTO_PLAY_ON_START = booleanPreferencesKey("auto_play_on_start")
@@ -261,6 +263,7 @@ class LauncherPreferences(private val context: Context) {
         val homeShamsiDate = prefs[Keys.HOME_SHAMSI_DATE] ?: false
         val autoSunset = prefs[Keys.AUTO_SUNSET_THEME] ?: false
         val autoShowNav = prefs[Keys.AUTO_SHOW_NAV_CARD] ?: true
+        val showMapModule = prefs[Keys.SHOW_MAP_MODULE] ?: false
         val showPhoneNotifications = prefs[Keys.SHOW_PHONE_NOTIFICATIONS] ?: false
         val btAutoPlay = prefs[Keys.BT_AUTO_PLAY] ?: false
         val autoPlayOnStart = prefs[Keys.AUTO_PLAY_ON_START] ?: false
@@ -299,6 +302,7 @@ class LauncherPreferences(private val context: Context) {
             homeShamsiDate = homeShamsiDate,
             autoSunsetTheme = autoSunset,
             autoShowNavCard = autoShowNav,
+            showMapModule = showMapModule,
             showPhoneNotifications = showPhoneNotifications,
             btAutoPlay = btAutoPlay,
             autoPlayOnStart = autoPlayOnStart,
@@ -483,6 +487,12 @@ class LauncherPreferences(private val context: Context) {
     suspend fun setAutoShowNavCard(enabled: Boolean) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.AUTO_SHOW_NAV_CARD] = enabled
+        }
+    }
+
+    suspend fun setShowMapModule(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.SHOW_MAP_MODULE] = enabled
         }
     }
 

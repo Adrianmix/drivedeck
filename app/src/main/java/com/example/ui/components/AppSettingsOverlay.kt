@@ -81,6 +81,9 @@ import com.example.data.VisualizerColorMode
 import com.example.data.VisualizerStyle
 import com.example.media.AudioSpectrumState
 import com.example.media.MediaDiagnosticsState
+import com.example.system.OfflineCityPack
+import com.example.system.OfflineDownloadState
+import com.example.system.OfflineWeatherCache
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.TabularFigures
@@ -150,11 +153,17 @@ fun AppSettingsOverlay(
     visualizerManualColorArgb: Long,
     audioSpectrumFlow: StateFlow<AudioSpectrumState>,
     mediaDiagnosticsFlow: StateFlow<MediaDiagnosticsState>,
+    offlineCitiesFlow: StateFlow<List<OfflineCityPack>>,
+    offlineWeatherCacheFlow: StateFlow<OfflineWeatherCache>,
+    autoCachedStreetCountFlow: StateFlow<Int>,
+    offlineDownloadStateFlow: StateFlow<OfflineDownloadState>,
+    use24HourClock: Boolean,
     fullscreenEnabled: Boolean,
     autoSunsetTheme: Boolean,
     sunriseTimeText: String?,
     sunsetTimeText: String?,
     autoShowNavCard: Boolean,
+    showMapModule: Boolean,
     showPhoneNotifications: Boolean,
     btAutoPlay: Boolean,
     autoPlayOnStart: Boolean,
@@ -194,6 +203,7 @@ fun AppSettingsOverlay(
     onToggleFullscreen: (Boolean) -> Unit,
     onToggleAutoSunsetTheme: (Boolean) -> Unit,
     onToggleAutoShowNavCard: (Boolean) -> Unit,
+    onToggleShowMapModule: (Boolean) -> Unit,
     onToggleShowPhoneNotifications: (Boolean) -> Unit,
     onToggleBtAutoPlay: (Boolean) -> Unit,
     onToggleAutoPlayOnStart: (Boolean) -> Unit,
@@ -222,6 +232,11 @@ fun AppSettingsOverlay(
     onRunMediaDiagnostics: () -> Unit,
     onRequestPowerampAccess: () -> Unit,
     onCopyDiagnosticsReport: (String) -> Unit,
+    onSelectOfflineRadius: (Int) -> Unit,
+    onDownloadOfflineArea: () -> Unit,
+    onRefreshOfflineCity: (String) -> Unit,
+    onDeleteOfflineCity: (String) -> Unit,
+    onClearAutoCachedStreets: () -> Unit,
     onContactSupport: () -> Unit,
     onCopySupportEmail: () -> Unit,
     onDismiss: () -> Unit,
@@ -409,18 +424,36 @@ fun AppSettingsOverlay(
                                 onOpenNightClock = onOpenNightClock,
                             )
 
-                            SettingsCategory.DRIVING -> DrivingSettingsSection(
-                                speedUnit = speedUnit,
-                                speedLimitValue = speedLimitValue,
-                                autoShowNavCard = autoShowNavCard,
-                                showPhoneNotifications = showPhoneNotifications,
-                                journalEntryCount = journalEntryCount,
-                                onSelectSpeedUnit = onSelectSpeedUnit,
-                                onSetSpeedLimit = onSetSpeedLimit,
-                                onToggleAutoShowNavCard = onToggleAutoShowNavCard,
-                                onToggleShowPhoneNotifications = onToggleShowPhoneNotifications,
-                                onOpenJournal = onOpenJournal,
-                            )
+                            SettingsCategory.DRIVING -> {
+                                val offlineCities by offlineCitiesFlow.collectAsStateWithLifecycle()
+                                val offlineWeatherCache by offlineWeatherCacheFlow.collectAsStateWithLifecycle()
+                                val autoCachedStreetCount by autoCachedStreetCountFlow.collectAsStateWithLifecycle()
+                                val offlineDownloadState by offlineDownloadStateFlow.collectAsStateWithLifecycle()
+                                DrivingSettingsSection(
+                                    speedUnit = speedUnit,
+                                    speedLimitValue = speedLimitValue,
+                                    autoShowNavCard = autoShowNavCard,
+                                    showMapModule = showMapModule,
+                                    showPhoneNotifications = showPhoneNotifications,
+                                    journalEntryCount = journalEntryCount,
+                                    offlineCities = offlineCities,
+                                    offlineWeatherCache = offlineWeatherCache,
+                                    autoCachedStreetCount = autoCachedStreetCount,
+                                    offlineDownloadState = offlineDownloadState,
+                                    use24HourClock = use24HourClock,
+                                    onSelectSpeedUnit = onSelectSpeedUnit,
+                                    onSetSpeedLimit = onSetSpeedLimit,
+                                    onToggleAutoShowNavCard = onToggleAutoShowNavCard,
+                                    onToggleShowMapModule = onToggleShowMapModule,
+                                    onToggleShowPhoneNotifications = onToggleShowPhoneNotifications,
+                                    onOpenJournal = onOpenJournal,
+                                    onSelectOfflineRadius = onSelectOfflineRadius,
+                                    onDownloadOfflineArea = onDownloadOfflineArea,
+                                    onRefreshOfflineCity = onRefreshOfflineCity,
+                                    onDeleteOfflineCity = onDeleteOfflineCity,
+                                    onClearAutoCachedStreets = onClearAutoCachedStreets,
+                                )
+                            }
 
                             SettingsCategory.MEDIA -> {
                                 val captureStatusFlow = remember(audioSpectrumFlow) {

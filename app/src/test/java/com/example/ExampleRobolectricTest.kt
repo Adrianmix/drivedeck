@@ -5,10 +5,19 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.DriveJournalRepository
 import com.example.data.JournalEntry
 import com.example.data.JournalTag
+import com.example.navigation.GeoPoint
+import com.example.navigation.ManeuverType
+import com.example.navigation.OsmMapMath
+import com.example.system.CachedStreetSegment
+import com.example.system.HourlyForecastPoint
+import com.example.system.OfflineAreaUtils
+import com.example.system.OfflineCityPack
+import com.example.system.OfflineWeatherCache
 import com.example.system.WeatherCondition
 import com.example.system.WeatherTracker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -135,5 +144,287 @@ class ExampleRobolectricTest {
     assertEquals("entry-1", decoded[1].id)
     assertEquals(JournalTag.FUEL, decoded[1].tag)
     assertEquals("45L Super", decoded[1].note)
+  }
+
+  @Test
+  fun `parses hourly forecasts from openMeteo wttrIn and metNo`() {
+    val testNowMs = java.time.Instant.parse("2026-12-26T09:30:00Z").toEpochMilli()
+    val openMeteoJson = """
+      {
+        "timezone": "UTC",
+        "current": {"temperature_2m": 19.5, "weather_code": 2, "is_day": 1},
+        "hourly": {
+          "time": ["2026-12-26T10:00", "2026-12-26T11:00", "2026-12-26T12:00"],
+          "temperature_2m": [18.0, 19.5, 21.0],
+          "weather_code": [0, 2, 61],
+          "is_day": [1, 1, 1]
+        }
+      }
+    """.trimIndent()
+    val parsedOm = WeatherTracker.parseOpenMeteoCurrent(openMeteoJson, nowMs = testNowMs)
+    assertNotNull(parsedOm)
+    assertEquals(3, parsedOm!!.hourlyForecast.size)
+    assertEquals(WeatherCondition.RAIN, parsedOm.hourlyForecast[2].condition)
+
+    val wttrJson = """
+      {
+        "current_condition": [{"temp_C": "15", "weatherCode": "113"}],
+        "nearest_area": [{"areaName": [{"value": "Shiraz"}]}],
+        "weather": [{
+          "date": "2026-12-26",
+          "hourly": [
+            {"time": "0", "tempC": "10", "weatherCode": "113"},
+            {"time": "300", "tempC": "11", "weatherCode": "116"},
+            {"time": "1200", "tempC": "18", "weatherCode": "296"}
+          ]
+        }]
+      }
+    """.trimIndent()
+    val parsedWttr = WeatherTracker.parseWttrInCurrent(
+      json = wttrJson,
+      nowMs = testNowMs,
+      timeZone = TimeZone.getTimeZone("Asia/Tehran"),
+    )
+    assertNotNull(parsedWttr)
+    assertTrue(parsedWttr!!.hourlyForecast.isNotEmpty())
+    assertEquals(18.0, parsedWttr.hourlyForecast.last().temperatureCelsius, 0.01)
+
+    val metNoJson = """
+      {
+        "properties": {
+          "timeseries": [
+            {
+              "time": "2026-12-26T10:00:00Z",
+              "data": {
+                "instant": {"details": {"air_temperature": 12.0}},
+                "next_1_hours": {"summary": {"symbol_code": "cloudy"}}
+              }
+            },
+            {
+              "time": "2026-12-26T11:00:00Z",
+              "data": {
+                "instant": {"details": {"air_temperature": 13.5}},
+                "next_1_hours": {"summary": {"symbol_code": "lightrain_day"}}
+              }
+            }
+          ]
+        }
+      }
+    """.trimIndent()
+    val parsedMet = WeatherTracker.parseMetNoCurrent(metNoJson, nowMs = testNowMs)
+    assertNotNull(parsedMet)
+    assertEquals(2, parsedMet!!.hourlyForecast.size)
+    assertEquals(WeatherCondition.CLOUDY, parsedMet.hourlyForecast[0].condition)
+    assertEquals(13.5, parsedMet.hourlyForecast[1].temperatureCelsius, 0.01)
+  }
+
+  @Test
+  fun `offline area overpass parsing nearest street and json round trips`() {
+    val overpassJson = """
+      {
+        "elements": [
+          {"type": "way", "center": {"lat": 35.7575, "lon": 51.4100}, "tags": {"highway": "primary", "name": "خیابان ولیعصر", "name:en": "Valiasr St"}},
+          {"type": "way", "center": {"lat": 35.7576, "lon": 51.4101}, "tags": {"highway": "primary", "name": "خیابان ولیعصر"}},
+          {"type": "way", "center": {"lat": 35.7600, "lon": 51.4200}, "tags": {"highway": "residential", "name:fa": "بلوار میرداماد"}}
+        ]
+      }
+    """.trimIndent()
+    val localStreets = OfflineAreaUtils.parseOverpassStreets(
+      json = overpassJson,
+      fallbackCity = "Tehran",
+      preferLocalName = true,
+    )
+    assertEquals(2, localStreets.size)
+    assertEquals("خیابان ولیعصر", localStreets[0].name)
+    assertEquals("بلوار میرداماد", localStreets[1].name)
+
+    val englishStreets = OfflineAreaUtils.parseOverpassStreets(
+      json = overpassJson,
+      fallbackCity = "Tehran",
+      preferLocalName = false,
+    )
+    assertEquals("Valiasr St", englishStreets[0].name)
+
+    val hit = OfflineAreaUtils.findNearestStreet(35.7577, 51.4102, localStreets)
+    assertNotNull(hit)
+    assertEquals("خیابان ولیعصر", hit!!.name)
+    assertNull(OfflineAreaUtils.findNearestStreet(36.0, 52.0, localStreets))
+
+    val auto1 = OfflineAreaUtils.appendAutoCachedStreet(
+      existing = emptyList(),
+      newStreet = CachedStreetSegment("Valiasr St", 35.7575, 51.4100, "Tehran"),
+    )
+    val autoDup = OfflineAreaUtils.appendAutoCachedStreet(
+      existing = auto1,
+      newStreet = CachedStreetSegment("valiasr st", 35.7576, 51.4101, "Tehran"),
+    )
+    assertEquals(1, autoDup.size)
+
+    val now = 1_780_000_000_000L
+    val points = listOf(
+      HourlyForecastPoint(now - 3_600_000L, 14.0, WeatherCondition.CLEAR, true),
+      HourlyForecastPoint(now + 10 * 60_000L, 16.5, WeatherCondition.PARTLY_CLOUDY, true),
+    )
+    val selected = OfflineAreaUtils.selectHourlyForecast(points, now)
+    assertNotNull(selected)
+    assertEquals(16.5, selected!!.temperatureCelsius, 0.01)
+    assertNull(OfflineAreaUtils.selectHourlyForecast(points, now + 10 * 3_600_000L))
+
+    assertEquals("512 B", OfflineAreaUtils.formatStorageSize(512L))
+    assertEquals("2 KB", OfflineAreaUtils.formatStorageSize(2_048L))
+    assertEquals("1.5 MB", OfflineAreaUtils.formatStorageSize(1_572_864L))
+
+    val weatherCache = OfflineWeatherCache(
+      centerLat = 35.75,
+      centerLon = 51.41,
+      cityName = "Tehran",
+      updatedAtMs = now,
+      providerName = "Open-Meteo",
+      points = points,
+    )
+    val weatherDecoded = OfflineAreaUtils.decodeWeatherCacheJson(
+      OfflineAreaUtils.encodeWeatherCacheJson(weatherCache),
+    )
+    assertEquals("Tehran", weatherDecoded.cityName)
+    assertEquals(2, weatherDecoded.points.size)
+    assertEquals(WeatherCondition.PARTLY_CLOUDY, weatherDecoded.points[1].condition)
+
+    val pack = OfflineCityPack(
+      id = OfflineAreaUtils.buildCityPackId(35.75, 51.41, "Tehran"),
+      cityName = "Tehran",
+      centerLat = 35.75,
+      centerLon = 51.41,
+      radiusKm = 10,
+      streetCount = 2,
+      storageBytes = 4_096L,
+      downloadedAtMs = now,
+      weatherUpdatedAtMs = now,
+      forecastCount = 24,
+    )
+    val packsDecoded = OfflineAreaUtils.decodeCityIndexJson(
+      OfflineAreaUtils.encodeCityIndexJson(listOf(pack)),
+    )
+    assertEquals(1, packsDecoded.size)
+    assertEquals("tehran", packsDecoded[0].id)
+    assertEquals(24, packsDecoded[0].forecastCount)
+
+    val streetsDecoded = OfflineAreaUtils.decodeStreetPackJson(
+      OfflineAreaUtils.encodeStreetPackJson(localStreets),
+    )
+    assertEquals(2, streetsDecoded.size)
+    assertEquals("Tehran", streetsDecoded[0].cityName)
+  }
+
+  @Test
+  fun `osm map math projection search routing and progress helpers work accurately`() {
+    val tehran = GeoPoint(35.6892, 51.3890)
+    val wx = OsmMapMath.lonToWorldX(tehran.lon, 15)
+    val wy = OsmMapMath.latToWorldY(tehran.lat, 15)
+    assertEquals(tehran.lon, OsmMapMath.worldXToLon(wx, 15), 0.0001)
+    assertEquals(tehran.lat, OsmMapMath.worldYToLat(wy, 15), 0.0001)
+
+    assertEquals(0, OsmMapMath.wrapTileX(0, 3))
+    assertEquals(7, OsmMapMath.wrapTileX(-1, 3))
+    assertEquals(1, OsmMapMath.wrapTileX(9, 3))
+
+    val shifted = OsmMapMath.offsetCenterByPixels(tehran, dxPx = 256.0, dyPx = -128.0, zoom = 15)
+    assertTrue(shifted.lon > tehran.lon)
+    assertTrue(shifted.lat > tehran.lat)
+
+    val azadi = GeoPoint(35.6997, 51.3380)
+    val dist = OsmMapMath.haversineMeters(tehran, azadi)
+    assertTrue("Expected ~4.7km between Tehran center and Azadi, got $dist", dist in 4_200.0..5_300.0)
+
+    val fit = OsmMapMath.fitZoomForRoute(listOf(tehran, azadi), viewportWidthPx = 640f, viewportHeightPx = 360f)
+    assertNotNull(fit)
+    assertTrue(fit!!.second in OsmMapMath.MIN_ZOOM..OsmMapMath.MAX_ZOOM)
+
+    val nominatimJson = """
+      [
+        {"lat": "35.6997", "lon": "51.3380", "name": "Azadi Tower", "display_name": "Azadi Tower, Azadi Square, Tehran, Iran"}
+      ]
+    """.trimIndent()
+    val nomResults = OsmMapMath.parseNominatimSearch(nominatimJson)
+    assertEquals(1, nomResults.size)
+    assertEquals("Azadi Tower", nomResults[0].displayName)
+    assertEquals(35.6997, nomResults[0].point.lat, 0.0001)
+
+    val photonJson = """
+      {
+        "features": [
+          {
+            "geometry": {"coordinates": [51.4100, 35.7575]},
+            "properties": {"name": "Mellat Park", "street": "Valiasr St", "city": "Tehran", "country": "Iran"}
+          }
+        ]
+      }
+    """.trimIndent()
+    val photonResults = OsmMapMath.parsePhotonSearch(photonJson)
+    assertEquals(1, photonResults.size)
+    assertEquals("Mellat Park", photonResults[0].displayName)
+    assertEquals(35.7575, photonResults[0].point.lat, 0.0001)
+
+    val osrmJson = """
+      {
+        "code": "Ok",
+        "routes": [{
+          "distance": 5120.5,
+          "duration": 640.0,
+          "geometry": {"coordinates": [[51.3890, 35.6892], [51.3600, 35.6950], [51.3380, 35.6997]]},
+          "legs": [{
+            "steps": [
+              {
+                "distance": 2600.0,
+                "duration": 310.0,
+                "name": "Enghelab St",
+                "maneuver": {"type": "depart", "modifier": "west", "location": [51.3890, 35.6892]}
+              },
+              {
+                "distance": 2520.5,
+                "duration": 330.0,
+                "name": "Azadi St",
+                "maneuver": {"type": "turn", "modifier": "slight right", "location": [51.3600, 35.6950]}
+              },
+              {
+                "distance": 0.0,
+                "duration": 0.0,
+                "name": "Azadi Square",
+                "maneuver": {"type": "arrive", "location": [51.3380, 35.6997]}
+              }
+            ]
+          }]
+        }]
+      }
+    """.trimIndent()
+    val route = OsmMapMath.parseOsrmRoute(osrmJson, "Azadi Tower", azadi)
+    assertNotNull(route)
+    assertEquals(3, route!!.polyline.size)
+    assertEquals(3, route.steps.size)
+    assertEquals(ManeuverType.DEPART, route.steps[0].maneuver)
+    assertEquals(ManeuverType.SLIGHT_RIGHT, route.steps[1].maneuver)
+    assertEquals(ManeuverType.ARRIVE, route.steps[2].maneuver)
+    assertEquals("Slight right onto Azadi St", route.steps[1].instruction)
+
+    val (stepIdx, distToTurn, remaining) = OsmMapMath.computeRouteProgress(tehran, route)
+    assertEquals(1, stepIdx)
+    assertTrue(distToTurn > 1_000.0)
+    assertTrue(remaining.first >= distToTurn)
+    assertEquals("250 m", OsmMapMath.formatDistance(248.0))
+    assertEquals("4.8 km", OsmMapMath.formatDistance(4_810.0))
+    assertEquals("14 km", OsmMapMath.formatDistance(14_200.0))
+    assertEquals("11 min", OsmMapMath.formatDuration(640.0))
+    assertEquals("1h 15m", OsmMapMath.formatDuration(4_500.0))
+    assertEquals("15_21062_12872", OsmMapMath.buildTileCacheKey(15, 21062, 12872))
+
+    // Cardinal bearings & shortest-angle heading interpolation.
+    val north = GeoPoint(35.7892, 51.3890)
+    val east = GeoPoint(35.6892, 51.4890)
+    val south = GeoPoint(35.5892, 51.3890)
+    assertEquals(0f, OsmMapMath.bearingDegrees(tehran, north), 1f)
+    assertEquals(90f, OsmMapMath.bearingDegrees(tehran, east), 1f)
+    assertEquals(180f, OsmMapMath.bearingDegrees(tehran, south), 1f)
+    assertEquals(361f, OsmMapMath.shortestAngleTarget(359f, 1f), 0.01f)
+    assertEquals(-1f, OsmMapMath.shortestAngleTarget(1f, 359f), 0.01f)
+    assertEquals(-180f, OsmMapMath.shortestAngleTarget(-90f, 180f), 0.01f)
   }
 }

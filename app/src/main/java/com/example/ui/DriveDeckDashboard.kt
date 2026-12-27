@@ -68,8 +68,17 @@ import com.example.media.MediaBrowserItemState
 import com.example.media.MediaDiagnosticsState
 import com.example.media.MediaPlaybackState
 import com.example.media.MediaTrackHistoryItem
+import androidx.compose.ui.graphics.ImageBitmap
+import com.example.navigation.GeoPoint
 import com.example.navigation.NavigationNotificationState
+import com.example.navigation.OsmMapUiState
+import com.example.navigation.OsmSearchResult
 import com.example.navigation.PhoneNotificationState
+import com.example.system.LocationSpeedState
+import com.example.system.NetworkType
+import com.example.system.OfflineCityPack
+import com.example.system.OfflineDownloadState
+import com.example.system.OfflineWeatherCache
 import com.example.system.ShamsiDate
 import com.example.system.WeatherTracker
 import kotlinx.coroutines.flow.StateFlow
@@ -85,6 +94,7 @@ import com.example.ui.components.NavigationAppPickerOverlay
 import com.example.ui.components.NavigationDockBar
 import com.example.ui.components.NavigationRailBar
 import com.example.ui.components.NightClockOverlay
+import com.example.ui.components.PlayerMapPagerCard
 import com.example.ui.components.PlaylistOverlay
 import com.example.ui.components.QuickAppsPickerOverlay
 import com.example.ui.components.RailOrderOverlay
@@ -101,6 +111,26 @@ fun DriveDeckDashboard(
     mediaDiagnosticsFlow: StateFlow<MediaDiagnosticsState>,
     navigationNotificationFlow: StateFlow<NavigationNotificationState>,
     phoneNotificationsFlow: StateFlow<List<PhoneNotificationState>>,
+    offlineCitiesFlow: StateFlow<List<OfflineCityPack>>,
+    offlineWeatherCacheFlow: StateFlow<OfflineWeatherCache>,
+    autoCachedStreetCountFlow: StateFlow<Int>,
+    offlineDownloadStateFlow: StateFlow<OfflineDownloadState>,
+    osmMapStateFlow: StateFlow<OsmMapUiState>,
+    osmTileVersionFlow: StateFlow<Long>,
+    getCachedOsmTile: (Int, Int, Int) -> ImageBitmap?,
+    onRequestOsmTile: (Int, Int, Int) -> Unit,
+    onOsmQueryChange: (String) -> Unit,
+    onOsmSearchSubmit: () -> Unit,
+    onOsmClearSearch: () -> Unit,
+    onOsmSelectSearchResult: (OsmSearchResult) -> Unit,
+    onOsmLongPressMap: (GeoPoint) -> Unit,
+    onOsmToggleSteps: () -> Unit,
+    onOsmClearRoute: () -> Unit,
+    onSelectOfflineRadius: (Int) -> Unit,
+    onDownloadOfflineArea: () -> Unit,
+    onRefreshOfflineCity: (String) -> Unit,
+    onDeleteOfflineCity: (String) -> Unit,
+    onClearAutoCachedStreets: () -> Unit,
     snackbarHostState: SnackbarHostState,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectDashboardTheme: (DashboardTheme) -> Unit,
@@ -154,6 +184,7 @@ fun DriveDeckDashboard(
     onCloseNightClock: () -> Unit,
     onToggleAutoSunsetTheme: (Boolean) -> Unit,
     onToggleAutoShowNavCard: (Boolean) -> Unit,
+    onToggleShowMapModule: (Boolean) -> Unit,
     onToggleBtAutoPlay: (Boolean) -> Unit,
     onToggleAutoPlayOnStart: (Boolean) -> Unit,
     onToggleAutoWakePlayer: (Boolean) -> Unit,
@@ -324,8 +355,13 @@ fun DriveDeckDashboard(
             val mediaCardContent: @Composable (Modifier) -> Unit = { cardMod ->
                 ReactiveMediaCard(
                     media = state.media,
+                    locationSpeed = state.locationSpeed,
+                    isOnline = state.systemStatus.networkType != NetworkType.OFFLINE,
+                    showMapModule = state.settings.showMapModule,
                     audioSpectrumFlow = audioSpectrumFlow,
                     mediaPositionMsFlow = mediaPositionMsFlow,
+                    osmMapStateFlow = osmMapStateFlow,
+                    osmTileVersionFlow = osmTileVersionFlow,
                     isHomeVisible = isHomeVisible,
                     visualizerStyle = state.settings.visualizerStyle,
                     visualizerIntensity = state.settings.visualizerIntensity,
@@ -364,6 +400,16 @@ fun DriveDeckDashboard(
                     showNext = state.settings.showMediaNext,
                     showRepeat = state.settings.showMediaRepeat,
                     showEqButton = state.settings.showMediaEqButton,
+                    getCachedOsmTile = getCachedOsmTile,
+                    onRequestOsmTile = onRequestOsmTile,
+                    onOsmQueryChange = onOsmQueryChange,
+                    onOsmSearchSubmit = onOsmSearchSubmit,
+                    onOsmClearSearch = onOsmClearSearch,
+                    onOsmSelectSearchResult = onOsmSelectSearchResult,
+                    onOsmLongPressMap = onOsmLongPressMap,
+                    onOsmToggleSteps = onOsmToggleSteps,
+                    onOsmClearRoute = onOsmClearRoute,
+                    onOpenExternalNav = onOpenNavigation,
                     modifier = cardMod,
                 )
             }
@@ -822,11 +868,17 @@ fun DriveDeckDashboard(
                             visualizerManualColorArgb = state.settings.visualizerManualColorArgb,
                             audioSpectrumFlow = audioSpectrumFlow,
                             mediaDiagnosticsFlow = mediaDiagnosticsFlow,
+                            offlineCitiesFlow = offlineCitiesFlow,
+                            offlineWeatherCacheFlow = offlineWeatherCacheFlow,
+                            autoCachedStreetCountFlow = autoCachedStreetCountFlow,
+                            offlineDownloadStateFlow = offlineDownloadStateFlow,
+                            use24HourClock = state.settings.use24HourClock,
                             fullscreenEnabled = state.settings.fullscreenEnabled,
                             autoSunsetTheme = state.settings.autoSunsetTheme,
                             sunriseTimeText = sunriseText,
                             sunsetTimeText = sunsetText,
                             autoShowNavCard = state.settings.autoShowNavCard,
+                            showMapModule = state.settings.showMapModule,
                             showPhoneNotifications = state.settings.showPhoneNotifications,
                             btAutoPlay = state.settings.btAutoPlay,
                             autoPlayOnStart = state.settings.autoPlayOnStart,
@@ -866,6 +918,7 @@ fun DriveDeckDashboard(
                             onToggleFullscreen = onToggleFullscreen,
                             onToggleAutoSunsetTheme = onToggleAutoSunsetTheme,
                             onToggleAutoShowNavCard = onToggleAutoShowNavCard,
+                            onToggleShowMapModule = onToggleShowMapModule,
                             onToggleShowPhoneNotifications = onToggleShowPhoneNotifications,
                             onToggleBtAutoPlay = onToggleBtAutoPlay,
                             onToggleAutoPlayOnStart = onToggleAutoPlayOnStart,
@@ -900,6 +953,11 @@ fun DriveDeckDashboard(
                             onRunMediaDiagnostics = onRunMediaDiagnostics,
                             onRequestPowerampAccess = onRequestPowerampAccess,
                             onCopyDiagnosticsReport = onCopyDiagnosticsReport,
+                            onSelectOfflineRadius = onSelectOfflineRadius,
+                            onDownloadOfflineArea = onDownloadOfflineArea,
+                            onRefreshOfflineCity = onRefreshOfflineCity,
+                            onDeleteOfflineCity = onDeleteOfflineCity,
+                            onClearAutoCachedStreets = onClearAutoCachedStreets,
                             onContactSupport = onContactSupport,
                             onCopySupportEmail = onCopySupportEmail,
                             onDismiss = onCloseAppSettings,
@@ -1295,8 +1353,13 @@ fun DriveDeckDashboard(
 @Composable
 private fun ReactiveMediaCard(
     media: MediaPlaybackState,
+    locationSpeed: LocationSpeedState,
+    isOnline: Boolean,
+    showMapModule: Boolean,
     audioSpectrumFlow: StateFlow<AudioSpectrumState>,
     mediaPositionMsFlow: StateFlow<Long>,
+    osmMapStateFlow: StateFlow<OsmMapUiState>,
+    osmTileVersionFlow: StateFlow<Long>,
     isHomeVisible: Boolean,
     visualizerStyle: VisualizerStyle,
     visualizerIntensity: Float,
@@ -1326,12 +1389,27 @@ private fun ReactiveMediaCard(
     showNext: Boolean,
     showRepeat: Boolean,
     showEqButton: Boolean,
+    getCachedOsmTile: (Int, Int, Int) -> ImageBitmap?,
+    onRequestOsmTile: (Int, Int, Int) -> Unit,
+    onOsmQueryChange: (String) -> Unit,
+    onOsmSearchSubmit: () -> Unit,
+    onOsmClearSearch: () -> Unit,
+    onOsmSelectSearchResult: (OsmSearchResult) -> Unit,
+    onOsmLongPressMap: (GeoPoint) -> Unit,
+    onOsmToggleSteps: () -> Unit,
+    onOsmClearRoute: () -> Unit,
+    onOpenExternalNav: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    MediaCard(
+    PlayerMapPagerCard(
         media = media,
+        locationSpeed = locationSpeed,
+        isOnline = isOnline,
+        showMapModule = showMapModule,
         audioSpectrumFlow = audioSpectrumFlow,
         mediaPositionMsFlow = mediaPositionMsFlow,
+        osmMapStateFlow = osmMapStateFlow,
+        osmTileVersionFlow = osmTileVersionFlow,
         isHomeVisible = isHomeVisible,
         visualizerStyle = visualizerStyle,
         visualizerIntensity = visualizerIntensity,
@@ -1361,6 +1439,16 @@ private fun ReactiveMediaCard(
         showNext = showNext,
         showRepeat = showRepeat,
         showEqButton = showEqButton,
+        getCachedOsmTile = getCachedOsmTile,
+        onRequestOsmTile = onRequestOsmTile,
+        onOsmQueryChange = onOsmQueryChange,
+        onOsmSearchSubmit = onOsmSearchSubmit,
+        onOsmClearSearch = onOsmClearSearch,
+        onOsmSelectSearchResult = onOsmSelectSearchResult,
+        onOsmLongPressMap = onOsmLongPressMap,
+        onOsmToggleSteps = onOsmToggleSteps,
+        onOsmClearRoute = onOsmClearRoute,
+        onOpenExternalNav = onOpenExternalNav,
         modifier = modifier,
     )
 }

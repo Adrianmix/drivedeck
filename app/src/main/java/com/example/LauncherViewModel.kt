@@ -31,12 +31,22 @@ import com.example.media.MediaDiagnosticsState
 import com.example.media.MediaPlaybackState
 import com.example.media.MediaSessionHelper
 import com.example.media.MediaTrackHistoryItem
+import androidx.compose.ui.graphics.ImageBitmap
+import com.example.navigation.GeoPoint
 import com.example.navigation.NavigationNotificationRepository
 import com.example.navigation.NavigationNotificationState
+import com.example.navigation.OsmMapMath
+import com.example.navigation.OsmMapRepository
+import com.example.navigation.OsmMapUiState
+import com.example.navigation.OsmSearchResult
 import com.example.navigation.PhoneNotificationState
 import com.example.system.BluetoothStatus
 import com.example.system.LocationSpeedState
 import com.example.system.NetworkType
+import com.example.system.OfflineAreaRepository
+import com.example.system.OfflineCityPack
+import com.example.system.OfflineDownloadState
+import com.example.system.OfflineWeatherCache
 import com.example.system.SpeedometerTracker
 import com.example.system.SystemStatusMonitor
 import com.example.system.SystemStatusState
@@ -129,9 +139,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private val preferences = LauncherPreferences(application)
     private val driveJournalRepository = DriveJournalRepository(application, viewModelScope)
+    private val offlineAreaRepository = OfflineAreaRepository(application, viewModelScope)
+    private val osmMapRepository = OsmMapRepository(application, viewModelScope)
     private val systemStatusMonitor = SystemStatusMonitor(application)
     private val speedometerTracker = SpeedometerTracker(application)
-    private val weatherTracker = WeatherTracker(application, viewModelScope)
+    private val weatherTracker = WeatherTracker(application, viewModelScope, offlineAreaRepository)
     private val mediaSessionHelper = MediaSessionHelper(application, viewModelScope)
     private val audioVisualizerMonitor = AudioVisualizerMonitor(application)
     private val installedAppsRepository = InstalledAppsRepository(application, viewModelScope)
@@ -148,6 +160,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var tripSessionStartLocationLabel: String = ""
     private var autoSaveStationaryJob: Job? = null
     private val lastAutoLoggedDistanceByTrip = mutableMapOf<ActiveTrip, Double>()
+    @Volatile private var isMapModuleEnabled: Boolean = false
 
     init {
         mediaSessionHelper.onSessionChanged = { audioVisualizerMonitor.onMediaSessionChanged() }
@@ -168,6 +181,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             com.example.system.BootPrefs.setLaunchOnBoot(getApplication(), initial.launchOnBoot)
             mediaSessionHelper.setDefaultMusicAppPackage(initial.defaultMusicAppPackage)
             mediaSessionHelper.setAutoWakePlayer(initial.autoWakePlayer)
+            isMapModuleEnabled = initial.showMapModule
         }
         viewModelScope.launch {
             speedometerTracker.state
@@ -175,6 +189,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 .distinctUntilChanged()
                 .collect { (lat, lon) ->
                     weatherTracker.onLocationUpdated(lat, lon)
+                    if (isMapModuleEnabled) {
+                        osmMapRepository.onLocationUpdated(lat, lon)
+                    }
                 }
         }
         viewModelScope.launch {
@@ -281,6 +298,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val mediaDiagnostics: StateFlow<MediaDiagnosticsState> = mediaSessionHelper.diagnostics
     val navigationNotification: StateFlow<NavigationNotificationState> = NavigationNotificationRepository.state
     val phoneNotifications: StateFlow<List<PhoneNotificationState>> = NavigationNotificationRepository.phoneNotifications
+    val offlineCities: StateFlow<List<OfflineCityPack>> = offlineAreaRepository.cityPacks
+    val offlineWeatherCache: StateFlow<OfflineWeatherCache> = offlineAreaRepository.weatherCache
+    val autoCachedStreetCount: StateFlow<Int> = offlineAreaRepository.autoCachedCount
+    val offlineDownloadState: StateFlow<OfflineDownloadState> = offlineAreaRepository.downloadState
+    val osmMapState: StateFlow<OsmMapUiState> = osmMapRepository.uiState
+    val osmTileVersion: StateFlow<Long> = osmMapRepository.tileVersion
 
     private val resolvedAppsSnapshot = combine(
         appsSnapshot,
@@ -435,6 +458,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         systemStatusMonitor.stop()
         speedometerTracker.stop()
         weatherTracker.cancel()
+        osmMapRepository.cancelPending()
         audioVisualizerMonitor.stop()
         mediaSessionHelper.stop()
         installedAppsRepository.stop()
@@ -453,6 +477,96 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun refreshWeather() {
         val loc = speedometerTracker.state.value
         weatherTracker.onLocationUpdated(loc.latitude, loc.longitude, force = true)
+    }
+
+    fun setOfflineDownloadRadius(radiusKm: Int) = offlineAreaRepository.setDownloadRadiusKm(radiusKm)
+
+    fun getCachedOsmTile(zoom: Int, x: Int, y: Int): ImageBitmap? =
+        osmMapRepository.getCachedTile(zoom, x, y)
+
+    fun requestOsmTile(zoom: Int, x: Int, y: Int) =
+        osmMapRepository.requestTile(zoom, x, y)
+
+    fun updateOsmSearchQuery(query: String) = osmMapRepository.updateQuery(query)
+
+    fun clearOsmSearch() = osmMapRepository.clearSearch()
+
+    fun searchOsmPlaces() {
+        val loc = speedometerTracker.state.value
+        osmMapRepository.searchPlaces(
+            rawQuery = osmMapRepository.uiState.value.query,
+            nearLat = loc.latitude,
+            nearLon = loc.longitude,
+        )
+    }
+
+    fun selectOsmSearchResult(result: OsmSearchResult) {
+        routeOnMapTo(result.point, result.displayName)
+    }
+
+    fun routeOnMapTo(destination: GeoPoint, label: String = "") {
+        val loc = speedometerTracker.state.value
+        val origin = if (loc.latitude != null && loc.longitude != null) {
+            GeoPoint(loc.latitude, loc.longitude)
+        } else {
+            OsmMapMath.DEFAULT_FALLBACK_CENTER
+        }
+        val destLabel = label.ifBlank {
+            String.format(java.util.Locale.US, "%.4f, %.4f", destination.lat, destination.lon)
+        }
+        osmMapRepository.requestRoute(
+            from = origin,
+            to = destination,
+            destinationName = destLabel,
+        )
+    }
+
+    fun toggleOsmRouteSteps() = osmMapRepository.toggleStepsExpanded()
+
+    fun clearOsmRoute() = osmMapRepository.clearRoute()
+
+    fun clearAutoCachedStreets() = offlineAreaRepository.clearAutoCachedStreets()
+
+    fun deleteOfflineCity(packId: String) = offlineAreaRepository.deleteCityPack(packId)
+
+    /**
+     * Downloads nearby street names and a 12–24 hour forecast around the current GPS fix.
+     * Returns false when no GPS fix is available yet so the UI can inform the driver.
+     */
+    fun downloadCurrentOfflineArea(): Boolean {
+        val loc = speedometerTracker.state.value
+        val lat = loc.latitude ?: return false
+        val lon = loc.longitude ?: return false
+        val radiusKm = offlineAreaRepository.downloadState.value.radiusKm
+        val cityHint = weatherTracker.state.value.cityName
+        viewModelScope.launch {
+            val result = offlineAreaRepository.downloadCityArea(
+                latitude = lat,
+                longitude = lon,
+                radiusKm = radiusKm,
+                cityHint = cityHint,
+                fetchForecast = weatherTracker::fetchForecastForDownload,
+                resolveCityName = weatherTracker::resolveCityNameForDownload,
+            )
+            if (result.isSuccess) {
+                weatherTracker.onLocationUpdated(lat, lon, force = false)
+            }
+        }
+        return true
+    }
+
+    fun refreshOfflineCity(packId: String) {
+        viewModelScope.launch {
+            val result = offlineAreaRepository.refreshCityPack(
+                packId = packId,
+                fetchForecast = weatherTracker::fetchForecastForDownload,
+                resolveCityName = weatherTracker::resolveCityNameForDownload,
+            )
+            if (result.isSuccess) {
+                val loc = speedometerTracker.state.value
+                weatherTracker.onLocationUpdated(loc.latitude, loc.longitude, force = false)
+            }
+        }
     }
 
     // Theme & unit preferences
@@ -726,6 +840,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setAutoShowNavCard(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setAutoShowNavCard(enabled)
+        }
+    }
+
+    fun setShowMapModule(enabled: Boolean) {
+        isMapModuleEnabled = enabled
+        if (!enabled) {
+            osmMapRepository.clearRoute()
+            osmMapRepository.cancelPending()
+        }
+        viewModelScope.launch {
+            preferences.setShowMapModule(enabled)
         }
     }
 

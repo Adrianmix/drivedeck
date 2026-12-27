@@ -75,6 +75,7 @@ data class WeatherState(
     val sunriseMs: Long? = null,
     val sunsetMs: Long? = null,
     val activeProvider: String = "",
+    val isOfflineCache: Boolean = false,
 ) {
     val hasData: Boolean
         get() = temperatureCelsius != null
@@ -98,6 +99,7 @@ data class WeatherState(
 class WeatherTracker(
     context: Context,
     private val scope: CoroutineScope,
+    private val offlineRepository: OfflineAreaRepository? = null,
 ) {
     private val appContext = context.applicationContext
     private val _state = MutableStateFlow(WeatherState())
@@ -121,13 +123,25 @@ class WeatherTracker(
         val offlineSolar = computeSolarTimes(latitude, longitude, now)
         val current = _state.value
 
-        // Immediately seed offline sunrise/sunset times so auto day/night works even without VPN/internet
-        if (current.sunriseMs == null || current.sunsetMs == null) {
+        // Immediately seed offline sunrise/sunset times and cached forecast so the UI is instant offline.
+        if (current.sunriseMs == null || current.sunsetMs == null || !current.hasData) {
+            val cachedWeather = if (!current.hasData) {
+                offlineRepository?.getOfflineWeatherForNow(latitude, longitude, now)
+            } else {
+                null
+            }
             _state.update { existing ->
+                val point = cachedWeather?.second
+                val cache = cachedWeather?.first
                 existing.copy(
+                    temperatureCelsius = existing.temperatureCelsius ?: point?.temperatureCelsius,
+                    condition = if (existing.hasData) existing.condition else (point?.condition ?: existing.condition),
+                    cityName = existing.cityName.ifBlank { cache?.cityName.orEmpty() },
                     sunriseMs = existing.sunriseMs ?: offlineSolar?.sunriseMs,
                     sunsetMs = existing.sunsetMs ?: offlineSolar?.sunsetMs,
-                    isDay = offlineSolar?.isDayAt(now) ?: existing.isDay,
+                    isDay = point?.isDay ?: offlineSolar?.isDayAt(now) ?: existing.isDay,
+                    activeProvider = if (existing.hasData) existing.activeProvider else if (point != null) "Offline Cache" else existing.activeProvider,
+                    isOfflineCache = if (existing.hasData) existing.isOfflineCache else (point != null),
                 )
             }
         }
@@ -190,6 +204,16 @@ class WeatherTracker(
             val solar = computeSolarTimes(latitude, longitude, System.currentTimeMillis())
 
             if (result != null) {
+                if (result.hourlyForecast.isNotEmpty()) {
+                    offlineRepository?.saveWeatherForecast(
+                        latitude = latitude,
+                        longitude = longitude,
+                        cityName = finalCity,
+                        providerName = result.providerName,
+                        points = result.hourlyForecast,
+                        updatedAtMs = System.currentTimeMillis(),
+                    )
+                }
                 _state.value = WeatherState(
                     temperatureCelsius = result.temperatureCelsius,
                     condition = result.condition,
@@ -204,23 +228,41 @@ class WeatherTracker(
                     sunriseMs = result.sunriseMs ?: solar?.sunriseMs,
                     sunsetMs = result.sunsetMs ?: solar?.sunsetMs,
                     activeProvider = result.providerName,
+                    isOfflineCache = false,
                 )
             } else {
+                val nowFallback = System.currentTimeMillis()
+                val cachedFallback = offlineRepository?.getOfflineWeatherForNow(latitude, longitude, nowFallback)
+                val cachedPoint = cachedFallback?.second
+                val cachedCity = cachedFallback?.first?.cityName.orEmpty()
                 _state.update {
                     it.copy(
-                        cityName = finalCity,
+                        temperatureCelsius = cachedPoint?.temperatureCelsius ?: it.temperatureCelsius,
+                        condition = cachedPoint?.condition ?: it.condition,
+                        cityName = finalCity.ifBlank { cachedCity },
                         streetName = finalStreet,
                         isLoading = false,
-                        hasError = true,
-                        lastUpdatedMs = System.currentTimeMillis(),
+                        hasError = cachedPoint == null && !it.hasData,
+                        lastUpdatedMs = nowFallback,
                         sunriseMs = it.sunriseMs ?: solar?.sunriseMs,
                         sunsetMs = it.sunsetMs ?: solar?.sunsetMs,
-                        isDay = solar?.isDayAt(System.currentTimeMillis()) ?: it.isDay,
+                        isDay = cachedPoint?.isDay ?: solar?.isDayAt(nowFallback) ?: it.isDay,
+                        activeProvider = if (cachedPoint != null) "Offline Cache" else it.activeProvider,
+                        isOfflineCache = cachedPoint != null || it.isOfflineCache,
                     )
                 }
             }
         }
     }
+
+    suspend fun fetchForecastForDownload(
+        latitude: Double,
+        longitude: Double,
+        nowMs: Long = System.currentTimeMillis(),
+    ): ParsedWeather? = fetchCurrentWeatherWithFallback(latitude, longitude, nowMs)
+
+    suspend fun resolveCityNameForDownload(latitude: Double, longitude: Double): String =
+        resolveAddress(latitude, longitude).cityName
 
     fun onNetworkAvailable(latitude: Double?, longitude: Double?) {
         val current = _state.value
@@ -263,11 +305,11 @@ class WeatherTracker(
                 WeatherProvider.OPEN_METEO -> {
                     val endpoint = String.format(
                         Locale.US,
-                        "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,weather_code,is_day&daily=sunrise,sunset&timezone=auto&forecast_days=1&temperature_unit=celsius",
+                        "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day&daily=sunrise,sunset&timezone=auto&forecast_days=2&temperature_unit=celsius",
                         latitude,
                         longitude,
                     )
-                    httpGet(endpoint)?.let { parseOpenMeteoCurrent(it) }
+                    httpGet(endpoint)?.let { parseOpenMeteoCurrent(it, nowMs) }
                 }
 
                 WeatherProvider.MET_NO -> {
@@ -277,7 +319,7 @@ class WeatherTracker(
                         latitude,
                         longitude,
                     )
-                    httpGet(endpoint)?.let { parseMetNoCurrent(it, fallbackIsDay) }
+                    httpGet(endpoint)?.let { parseMetNoCurrent(it, nowMs, fallbackIsDay) }
                 }
             }
             if (parsed != null) {
@@ -350,7 +392,18 @@ class WeatherTracker(
             city = city.ifBlank { parseBigDataCloudCity(bdcBody) }
             street = street.ifBlank { parseBigDataCloudLocality(bdcBody) }
         }
-        return AddressPlace(cityName = city, streetName = street)
+        if (street.isNotBlank() && city.isNotBlank()) {
+            offlineRepository?.recordVisitedStreet(latitude, longitude, street, city)
+            return AddressPlace(cityName = city, streetName = street)
+        }
+        // 5) Local offline street pack / auto-cached route fallback when offline or blocked.
+        val offlinePlace = offlineRepository?.lookupOfflineStreet(latitude, longitude)
+        val mergedCity = city.ifBlank { offlinePlace?.cityName.orEmpty() }
+        val mergedStreet = street.ifBlank { offlinePlace?.streetName.orEmpty() }
+        if (street.isNotBlank()) {
+            offlineRepository?.recordVisitedStreet(latitude, longitude, street, mergedCity)
+        }
+        return AddressPlace(cityName = mergedCity, streetName = mergedStreet)
     }
 
     @Suppress("DEPRECATION")
@@ -436,6 +489,7 @@ class WeatherTracker(
         val sunsetMs: Long? = null,
         val fallbackCity: String = "",
         val providerName: String = "",
+        val hourlyForecast: List<HourlyForecastPoint> = emptyList(),
     )
 
     companion object {
@@ -490,7 +544,10 @@ class WeatherTracker(
             }
         }
 
-        fun parseOpenMeteoCurrent(json: String): ParsedWeather? = runCatching {
+        fun parseOpenMeteoCurrent(
+            json: String,
+            nowMs: Long = System.currentTimeMillis(),
+        ): ParsedWeather? = runCatching {
             val root = JSONObject(json)
             val current = root.optJSONObject("current") ?: return@runCatching null
             if (!current.has("temperature_2m")) return@runCatching null
@@ -508,6 +565,34 @@ class WeatherTracker(
             val sunsetMs = daily?.optJSONArray("sunset")?.optString(0)?.let {
                 parseIsoLocalDateTimeMs(it, zoneId)
             }
+
+            val hourlyPoints = ArrayList<HourlyForecastPoint>()
+            val hourlyObj = root.optJSONObject("hourly")
+            val timesArr = hourlyObj?.optJSONArray("time")
+            val tempsArr = hourlyObj?.optJSONArray("temperature_2m")
+            val codesArr = hourlyObj?.optJSONArray("weather_code")
+            val isDayArr = hourlyObj?.optJSONArray("is_day")
+            val minEpoch = nowMs - 60 * 60 * 1_000L
+            val maxEpoch = nowMs + 25 * 60 * 60 * 1_000L
+            if (timesArr != null && tempsArr != null) {
+                for (i in 0 until minOf(timesArr.length(), tempsArr.length())) {
+                    val epoch = parseIsoLocalDateTimeMs(timesArr.optString(i), zoneId) ?: continue
+                    if (epoch < minEpoch || epoch > maxEpoch) continue
+                    val hTemp = tempsArr.optDouble(i, Double.NaN)
+                    if (!hTemp.isFinite()) continue
+                    val hCode = codesArr?.optInt(i, -1) ?: -1
+                    val hDay = if (isDayArr != null && i < isDayArr.length()) isDayArr.optInt(i, 1) != 0 else isDay
+                    hourlyPoints.add(
+                        HourlyForecastPoint(
+                            epochMs = epoch,
+                            temperatureCelsius = hTemp,
+                            condition = mapWmoCode(hCode),
+                            isDay = hDay,
+                        ),
+                    )
+                }
+            }
+
             ParsedWeather(
                 temperatureCelsius = tempC,
                 condition = mapWmoCode(code),
@@ -515,6 +600,7 @@ class WeatherTracker(
                 sunriseMs = sunriseMs,
                 sunsetMs = sunsetMs,
                 providerName = "Open-Meteo",
+                hourlyForecast = hourlyPoints.take(24),
             )
         }.getOrNull()
 
@@ -533,7 +619,8 @@ class WeatherTracker(
             val city = area?.optJSONArray("areaName")?.optJSONObject(0)?.optString("value").orEmpty().trim()
                 .ifBlank { area?.optJSONArray("region")?.optJSONObject(0)?.optString("value").orEmpty().trim() }
 
-            val astro = root.optJSONArray("weather")?.optJSONObject(0)
+            val weatherDays = root.optJSONArray("weather")
+            val astro = weatherDays?.optJSONObject(0)
                 ?.optJSONArray("astronomy")?.optJSONObject(0)
             val zone = timeZone.toZoneId()
             val date = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
@@ -545,6 +632,44 @@ class WeatherTracker(
                 fallbackIsDay
             }
 
+            val hourlyPoints = ArrayList<HourlyForecastPoint>()
+            val minEpoch = nowMs - 2 * 60 * 60 * 1_000L
+            val maxEpoch = nowMs + 26 * 60 * 60 * 1_000L
+            if (weatherDays != null) {
+                for (dIdx in 0 until minOf(weatherDays.length(), 2)) {
+                    val dayObj = weatherDays.optJSONObject(dIdx) ?: continue
+                    val dayDate = runCatching { LocalDate.parse(dayObj.optString("date")) }.getOrNull() ?: continue
+                    val dayAstro = dayObj.optJSONArray("astronomy")?.optJSONObject(0)
+                    val daySunrise = dayAstro?.optString("sunrise")?.let { parseAmPmTimeOnDate(it, dayDate, zone) }
+                    val daySunset = dayAstro?.optString("sunset")?.let { parseAmPmTimeOnDate(it, dayDate, zone) }
+                    val slots = dayObj.optJSONArray("hourly") ?: continue
+                    for (sIdx in 0 until slots.length()) {
+                        val slot = slots.optJSONObject(sIdx) ?: continue
+                        val hhmm = slot.optString("time").toIntOrNull() ?: continue
+                        val hour = (hhmm / 100).coerceIn(0, 23)
+                        val minute = (hhmm % 100).coerceIn(0, 59)
+                        val epoch = dayDate.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+                        if (epoch < minEpoch || epoch > maxEpoch) continue
+                        val hTemp = slot.optString("tempC").toDoubleOrNull() ?: continue
+                        if (!hTemp.isFinite()) continue
+                        val hCode = slot.optString("weatherCode").toIntOrNull() ?: -1
+                        val hDay = if (daySunrise != null && daySunset != null) {
+                            epoch in daySunrise until daySunset
+                        } else {
+                            hour in 6..18
+                        }
+                        hourlyPoints.add(
+                            HourlyForecastPoint(
+                                epochMs = epoch,
+                                temperatureCelsius = hTemp,
+                                condition = mapWwoCode(hCode),
+                                isDay = hDay,
+                            ),
+                        )
+                    }
+                }
+            }
+
             ParsedWeather(
                 temperatureCelsius = tempC,
                 condition = mapWwoCode(code),
@@ -553,18 +678,19 @@ class WeatherTracker(
                 sunsetMs = sunsetMs,
                 fallbackCity = city,
                 providerName = "wttr.in",
+                hourlyForecast = hourlyPoints.sortedBy { it.epochMs },
             )
         }.getOrNull()
 
         fun parseMetNoCurrent(
             json: String,
+            nowMs: Long = System.currentTimeMillis(),
             fallbackIsDay: Boolean = true,
         ): ParsedWeather? = runCatching {
             val root = JSONObject(json)
-            val first = root.optJSONObject("properties")
-                ?.optJSONArray("timeseries")
-                ?.optJSONObject(0)
-                ?.optJSONObject("data") ?: return@runCatching null
+            val series = root.optJSONObject("properties")
+                ?.optJSONArray("timeseries") ?: return@runCatching null
+            val first = series.optJSONObject(0)?.optJSONObject("data") ?: return@runCatching null
             val tempC = first.optJSONObject("instant")
                 ?.optJSONObject("details")
                 ?.optDouble("air_temperature", Double.NaN) ?: return@runCatching null
@@ -578,11 +704,41 @@ class WeatherTracker(
                 symbol.endsWith("_night") -> false
                 else -> fallbackIsDay
             }
+
+            val hourlyPoints = ArrayList<HourlyForecastPoint>()
+            val minEpoch = nowMs - 60 * 60 * 1_000L
+            val maxEpoch = nowMs + 25 * 60 * 60 * 1_000L
+            for (i in 0 until minOf(series.length(), 30)) {
+                val entry = series.optJSONObject(i) ?: continue
+                val epoch = runCatching { Instant.parse(entry.optString("time")).toEpochMilli() }.getOrNull() ?: continue
+                if (epoch < minEpoch || epoch > maxEpoch) continue
+                val data = entry.optJSONObject("data") ?: continue
+                val hTemp = data.optJSONObject("instant")?.optJSONObject("details")
+                    ?.optDouble("air_temperature", Double.NaN) ?: continue
+                if (!hTemp.isFinite()) continue
+                val hSymbol = data.optJSONObject("next_1_hours")?.optJSONObject("summary")?.optString("symbol_code").orEmpty()
+                    .ifBlank { data.optJSONObject("next_6_hours")?.optJSONObject("summary")?.optString("symbol_code").orEmpty() }
+                val hDay = when {
+                    hSymbol.endsWith("_day") -> true
+                    hSymbol.endsWith("_night") -> false
+                    else -> fallbackIsDay
+                }
+                hourlyPoints.add(
+                    HourlyForecastPoint(
+                        epochMs = epoch,
+                        temperatureCelsius = hTemp,
+                        condition = mapMetNoSymbol(hSymbol),
+                        isDay = hDay,
+                    ),
+                )
+            }
+
             ParsedWeather(
                 temperatureCelsius = tempC,
                 condition = mapMetNoSymbol(symbol),
                 isDay = isDay,
                 providerName = "MET Norway",
+                hourlyForecast = hourlyPoints.take(24),
             )
         }.getOrNull()
 

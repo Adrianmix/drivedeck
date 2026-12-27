@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LinearScale
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -274,13 +275,25 @@ internal fun DrivingSettingsSection(
     speedUnit: SpeedUnit,
     speedLimitValue: Int,
     autoShowNavCard: Boolean,
+    showMapModule: Boolean,
     showPhoneNotifications: Boolean,
     journalEntryCount: Int,
+    offlineCities: List<com.example.system.OfflineCityPack>,
+    offlineWeatherCache: com.example.system.OfflineWeatherCache,
+    autoCachedStreetCount: Int,
+    offlineDownloadState: com.example.system.OfflineDownloadState,
+    use24HourClock: Boolean,
     onSelectSpeedUnit: (SpeedUnit) -> Unit,
     onSetSpeedLimit: (Int) -> Unit,
     onToggleAutoShowNavCard: (Boolean) -> Unit,
+    onToggleShowMapModule: (Boolean) -> Unit,
     onToggleShowPhoneNotifications: (Boolean) -> Unit,
     onOpenJournal: () -> Unit,
+    onSelectOfflineRadius: (Int) -> Unit,
+    onDownloadOfflineArea: () -> Unit,
+    onRefreshOfflineCity: (String) -> Unit,
+    onDeleteOfflineCity: (String) -> Unit,
+    onClearAutoCachedStreets: () -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
     val unitLabel = stringResource(
@@ -610,6 +623,24 @@ internal fun DrivingSettingsSection(
             SettingsHairlineDivider()
 
             SettingsRowItem(
+                icon = Icons.Rounded.Map,
+                title = stringResource(R.string.app_settings_show_map_module),
+                subtitle = stringResource(R.string.app_settings_show_map_module_body),
+            ) {
+                Switch(
+                    checked = showMapModule,
+                    onCheckedChange = onToggleShowMapModule,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.testTag("settings_show_map_module_switch"),
+                )
+            }
+
+            SettingsHairlineDivider()
+
+            SettingsRowItem(
                 icon = Icons.Rounded.NotificationsActive,
                 title = stringResource(R.string.app_settings_phone_notifications),
                 subtitle = stringResource(R.string.app_settings_phone_notifications_body),
@@ -641,6 +672,20 @@ internal fun DrivingSettingsSection(
                 ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
             }
         }
+
+        // Offline Areas (weather forecast + downloaded cities + auto-cached streets)
+        OfflineAreasCard(
+            cityPacks = offlineCities,
+            weatherCache = offlineWeatherCache,
+            autoCachedStreetCount = autoCachedStreetCount,
+            downloadState = offlineDownloadState,
+            use24HourClock = use24HourClock,
+            onSelectRadius = onSelectOfflineRadius,
+            onDownloadCurrentArea = onDownloadOfflineArea,
+            onRefreshCity = onRefreshOfflineCity,
+            onDeleteCity = onDeleteOfflineCity,
+            onClearAutoCachedStreets = onClearAutoCachedStreets,
+        )
     }
 }
 
