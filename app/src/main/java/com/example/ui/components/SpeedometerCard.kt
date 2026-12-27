@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.MenuBook
@@ -81,10 +83,12 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.ActiveTrip
 import com.example.data.SpeedUnit
+import com.example.data.SpeedometerStyle
 import com.example.system.GpsStatus
 import com.example.system.LocationSpeedState
 import com.example.system.SpeedLimitAlert
 import com.example.system.SpeedometerTracker
+import com.example.ui.theme.AutomotiveColors
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.PersianFontFamily
@@ -109,6 +113,7 @@ private val SPEED_HALO_LAYERS = floatArrayOf(
 fun SpeedometerCard(
     locationSpeed: LocationSpeedState,
     speedUnit: SpeedUnit,
+    speedometerStyle: SpeedometerStyle = SpeedometerStyle.ARC_CLASSIC,
     speedLimitValue: Int,
     streetName: String,
     onToggleUnit: () -> Unit,
@@ -298,19 +303,23 @@ fun SpeedometerCard(
         val containerWidth = maxWidth
         val containerHeight = maxHeight
         val wideLayout = containerWidth >= 256.dp
-        val compactHeight = containerHeight < 170.dp
+        val compactHeight = containerHeight < 235.dp
+        val tightHeight = containerHeight < 200.dp
 
         if (wideLayout) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(
+                        horizontal = 12.dp,
+                        vertical = if (tightHeight) 6.dp else if (compactHeight) 8.dp else 10.dp,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Left: Gauge + street/GPS status (speed limit indicated softly via glowing ring)
                 val hasFooter = streetName.isNotBlank() || locationSpeed.gpsStatus != GpsStatus.ACTIVE
                 val isPersianStreet = remember(streetName) { containsPersianOrArabic(streetName) }
-                val rowVerticalPadding = 10.dp
+                val rowVerticalPadding = if (tightHeight) 6.dp else if (compactHeight) 8.dp else 10.dp
                 val footerReserve = when {
                     !hasFooter -> 8.dp
                     isPersianStreet -> 40.dp
@@ -349,6 +358,7 @@ fun SpeedometerCard(
                             contentAlignment = Alignment.Center,
                         ) {
                             SpeedGaugeDial(
+                                speedometerStyle = speedometerStyle,
                                 gaugeSize = gaugeSpace,
                                 animatedFraction = animatedFraction,
                                 displaySpeed = displaySpeed,
@@ -386,9 +396,10 @@ fun SpeedometerCard(
                 Column(
                     modifier = Modifier
                         .weight(0.47f)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(
-                        if (compactHeight) 6.dp else 10.dp,
+                        if (tightHeight) 2.dp else if (compactHeight) 4.dp else 8.dp,
                         Alignment.CenterVertically,
                     ),
                 ) {
@@ -425,7 +436,7 @@ fun SpeedometerCard(
                     HorizontalDivider(thickness = 1.dp, color = autoColors.cardBorder)
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -547,6 +558,7 @@ fun SpeedometerCard(
                         contentAlignment = Alignment.Center,
                     ) {
                         SpeedGaugeDial(
+                            speedometerStyle = speedometerStyle,
                             gaugeSize = gaugeSpace,
                             animatedFraction = animatedFraction,
                             displaySpeed = displaySpeed,
@@ -592,6 +604,7 @@ fun SpeedometerCard(
 
 @Composable
 private fun SpeedGaugeDial(
+    speedometerStyle: SpeedometerStyle,
     gaugeSize: Dp,
     animatedFraction: Float,
     displaySpeed: Int,
@@ -604,256 +617,236 @@ private fun SpeedGaugeDial(
     glowColor: Color,
     speedTextColor: Color,
 ) {
-    val autoColors = DriveDeckTheme.colors
-    val speedFontSp = (gaugeSize.value * 0.30f).coerceIn(26f, 72f)
-    val unitFontSp = (gaugeSize.value * 0.088f).coerceIn(10f, 18f)
-    val hasLimitGlow = ringHaloAlpha > 0.01f
-    val alertAccent = when (limitAlert) {
-        SpeedLimitAlert.EXCEEDED -> autoColors.speedWarning
-        SpeedLimitAlert.APPROACHING -> autoColors.speedCaution
-        SpeedLimitAlert.NONE -> null
+    StyledSpeedGaugeDial(
+        style = speedometerStyle,
+        gaugeSize = gaugeSize,
+        animatedFraction = animatedFraction,
+        displaySpeed = displaySpeed,
+        unitLabel = unitLabel,
+        limitAlert = limitAlert,
+        ringHaloColor = ringHaloColor,
+        ringHaloAlpha = ringHaloAlpha,
+        arcStart = arcStart,
+        arcEnd = arcEnd,
+        glowColor = glowColor,
+        speedTextColor = speedTextColor,
+    )
+}
+
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawClassicArcGauge(
+    autoColors: AutomotiveColors,
+    animatedFraction: Float,
+    hasLimitGlow: Boolean,
+    ringHaloColor: Color,
+    ringHaloAlpha: Float,
+    arcStart: Color,
+    arcEnd: Color,
+    glowColor: Color,
+    alertAccent: Color?,
+    isPerfMode: Boolean,
+) {
+    val diameter = size.minDimension
+    val center = Offset(size.width / 2f, size.height / 2f)
+    val outerPad = diameter * 0.075f
+    val bandWidth = (diameter * 0.068f).coerceIn(5.dp.toPx(), 16.dp.toPx())
+    val arcRadius = (diameter / 2f) - outerPad - (bandWidth / 2f)
+    val arcTopLeft = Offset(center.x - arcRadius, center.y - arcRadius)
+    val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
+
+    val outerRimRadius = arcRadius + bandWidth / 2f
+    val outerRimTopLeft = Offset(center.x - outerRimRadius, center.y - outerRimRadius)
+    val outerRimSize = Size(outerRimRadius * 2f, outerRimRadius * 2f)
+
+    val innerRimRadius = arcRadius - bandWidth / 2f
+    val innerRimTopLeft = Offset(center.x - innerRimRadius, center.y - innerRimRadius)
+    val innerRimSize = Size(innerRimRadius * 2f, innerRimRadius * 2f)
+
+    val activeSweep = (GAUGE_TOTAL_SWEEP * animatedFraction).coerceIn(0f, GAUGE_TOTAL_SWEEP)
+
+    // Soft ambient radial glow beneath the dial
+    val outerAmbientRadius = diameter * 0.56f
+    if (hasLimitGlow) {
+        val ringStop = (arcRadius / outerAmbientRadius).coerceIn(0.45f, 0.88f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                0f to ringHaloColor.copy(alpha = 0f),
+                (ringStop * 0.62f) to ringHaloColor.copy(alpha = 0.03f * ringHaloAlpha),
+                ringStop to ringHaloColor.copy(alpha = 0.22f * ringHaloAlpha),
+                1f to ringHaloColor.copy(alpha = 0f),
+                center = center,
+                radius = outerAmbientRadius,
+            ),
+            radius = outerAmbientRadius,
+            center = center,
+        )
+
+        if (!isPerfMode) {
+            for (idx in 0 until SPEED_HALO_LAYERS.size step 2) {
+                val strokeWidth = bandWidth * SPEED_HALO_LAYERS[idx]
+                val alpha = SPEED_HALO_LAYERS[idx + 1] * ringHaloAlpha
+                drawArc(
+                    color = ringHaloColor.copy(alpha = alpha),
+                    startAngle = GAUGE_START_ANGLE,
+                    sweepAngle = GAUGE_TOTAL_SWEEP,
+                    useCenter = false,
+                    topLeft = arcTopLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                )
+            }
+        }
+    } else if (!isPerfMode) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    glowColor.copy(alpha = 0.04f + animatedFraction * 0.14f),
+                    glowColor.copy(alpha = 0.02f),
+                    glowColor.copy(alpha = 0f),
+                ),
+                center = center,
+                radius = outerAmbientRadius,
+            ),
+            radius = outerAmbientRadius,
+            center = center,
+        )
     }
 
-    Box(
-        modifier = Modifier.size(gaugeSize),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { },
-        ) {
-            val diameter = size.minDimension
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val outerPad = diameter * 0.075f
-            val bandWidth = (diameter * 0.068f).coerceIn(7.dp.toPx(), 16.dp.toPx())
-            val arcRadius = (diameter / 2f) - outerPad - (bandWidth / 2f)
-            val arcTopLeft = Offset(center.x - arcRadius, center.y - arcRadius)
-            val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
+    // Outer and inner rims (softly tinted when approaching or exceeding limit)
+    drawArc(
+        color = if (hasLimitGlow) {
+            ringHaloColor.copy(alpha = (0.38f + 0.34f * ringHaloAlpha).coerceIn(0f, 0.85f))
+        } else {
+            autoColors.gaugeTrack
+        },
+        startAngle = GAUGE_START_ANGLE,
+        sweepAngle = GAUGE_TOTAL_SWEEP,
+        useCenter = false,
+        topLeft = outerRimTopLeft,
+        size = outerRimSize,
+        style = Stroke(width = if (hasLimitGlow) 3.2.dp.toPx() else 2.5.dp.toPx(), cap = StrokeCap.Butt),
+    )
+    drawArc(
+        color = if (hasLimitGlow) {
+            ringHaloColor.copy(alpha = (0.22f + 0.24f * ringHaloAlpha).coerceIn(0f, 0.6f))
+        } else {
+            autoColors.gaugeTrack.copy(alpha = 0.65f)
+        },
+        startAngle = GAUGE_START_ANGLE,
+        sweepAngle = GAUGE_TOTAL_SWEEP,
+        useCenter = false,
+        topLeft = innerRimTopLeft,
+        size = innerRimSize,
+        style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Butt),
+    )
 
-            val outerRimRadius = arcRadius + bandWidth / 2f
-            val outerRimTopLeft = Offset(center.x - outerRimRadius, center.y - outerRimRadius)
-            val outerRimSize = Size(outerRimRadius * 2f, outerRimRadius * 2f)
+    // Micro-ticks
+    for (i in 0..GAUGE_TICK_COUNT) {
+        val tickFraction = i.toFloat() / GAUGE_TICK_COUNT.toFloat()
+        val angleDeg = GAUGE_START_ANGLE + GAUGE_TOTAL_SWEEP * tickFraction
+        val angleRad = angleDeg * (PI / 180.0)
+        val isMajor = i % 5 == 0
+        val isActive = animatedFraction > 0.002f && tickFraction <= animatedFraction
 
-            val innerRimRadius = arcRadius - bandWidth / 2f
-            val innerRimTopLeft = Offset(center.x - innerRimRadius, center.y - innerRimRadius)
-            val innerRimSize = Size(innerRimRadius * 2f, innerRimRadius * 2f)
+        val startR = innerRimRadius + (bandWidth * if (isMajor) 0.14f else 0.42f)
+        val endR = outerRimRadius - (bandWidth * 0.18f)
 
-            val activeSweep = (GAUGE_TOTAL_SWEEP * animatedFraction).coerceIn(0f, GAUGE_TOTAL_SWEEP)
+        val start = Offset(
+            x = center.x + (startR * cos(angleRad)).toFloat(),
+            y = center.y + (startR * sin(angleRad)).toFloat(),
+        )
+        val end = Offset(
+            x = center.x + (endR * cos(angleRad)).toFloat(),
+            y = center.y + (endR * sin(angleRad)).toFloat(),
+        )
 
-            // Soft ambient radial glow beneath the dial
-            val outerAmbientRadius = diameter * 0.56f
-            if (hasLimitGlow) {
-                val ringStop = (arcRadius / outerAmbientRadius).coerceIn(0.45f, 0.88f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0f to ringHaloColor.copy(alpha = 0f),
-                        (ringStop * 0.62f) to ringHaloColor.copy(alpha = 0.03f * ringHaloAlpha),
-                        ringStop to ringHaloColor.copy(alpha = 0.22f * ringHaloAlpha),
-                        1f to ringHaloColor.copy(alpha = 0f),
-                        center = center,
-                        radius = outerAmbientRadius,
-                    ),
-                    radius = outerAmbientRadius,
-                    center = center,
-                )
-
-                // Layered translucent halo along the full speedometer ring for a soft even glow
-                for (idx in 0 until SPEED_HALO_LAYERS.size step 2) {
-                    val strokeWidth = bandWidth * SPEED_HALO_LAYERS[idx]
-                    val alpha = SPEED_HALO_LAYERS[idx + 1] * ringHaloAlpha
-                    drawArc(
-                        color = ringHaloColor.copy(alpha = alpha),
-                        startAngle = GAUGE_START_ANGLE,
-                        sweepAngle = GAUGE_TOTAL_SWEEP,
-                        useCenter = false,
-                        topLeft = arcTopLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-                    )
-                }
+        drawLine(
+            color = if (isActive) {
+                (alertAccent ?: autoColors.gaugeTickActive)
+                    .copy(alpha = if (isMajor) 0.9f else 0.55f)
             } else {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            glowColor.copy(alpha = 0.04f + animatedFraction * 0.14f),
-                            glowColor.copy(alpha = 0.02f),
-                            glowColor.copy(alpha = 0f),
-                        ),
-                        center = center,
-                        radius = outerAmbientRadius,
-                    ),
-                    radius = outerAmbientRadius,
-                    center = center,
-                )
-            }
+                autoColors.gaugeTick.copy(alpha = if (isMajor) 0.72f else 0.34f)
+            },
+            start = start,
+            end = end,
+            strokeWidth = if (isMajor) 1.6.dp.toPx() else 1.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
+    }
 
-            // Outer and inner rims (softly tinted when approaching or exceeding limit)
-            drawArc(
-                color = if (hasLimitGlow) {
-                    ringHaloColor.copy(alpha = (0.38f + 0.34f * ringHaloAlpha).coerceIn(0f, 0.85f))
-                } else {
-                    autoColors.gaugeTrack
-                },
-                startAngle = GAUGE_START_ANGLE,
-                sweepAngle = GAUGE_TOTAL_SWEEP,
-                useCenter = false,
-                topLeft = outerRimTopLeft,
-                size = outerRimSize,
-                style = Stroke(width = if (hasLimitGlow) 3.2.dp.toPx() else 3.dp.toPx(), cap = StrokeCap.Butt),
-            )
-            drawArc(
-                color = if (hasLimitGlow) {
-                    ringHaloColor.copy(alpha = (0.22f + 0.24f * ringHaloAlpha).coerceIn(0f, 0.6f))
-                } else {
-                    autoColors.gaugeTrack.copy(alpha = 0.65f)
-                },
-                startAngle = GAUGE_START_ANGLE,
-                sweepAngle = GAUGE_TOTAL_SWEEP,
-                useCenter = false,
-                topLeft = innerRimTopLeft,
-                size = innerRimSize,
-                style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Butt),
-            )
+    // Active luminous sweep
+    if (activeSweep >= 0.8f) {
+        val sweepRatio = (activeSweep / 360f).coerceIn(0.01f, 0.99f)
+        val activeBrush = Brush.sweepGradient(
+            0f to arcStart.copy(alpha = 0.55f),
+            sweepRatio to arcEnd,
+            1f to arcEnd,
+            center = center,
+        )
 
-            // Micro-ticks
-            for (i in 0..GAUGE_TICK_COUNT) {
-                val tickFraction = i.toFloat() / GAUGE_TICK_COUNT.toFloat()
-                val angleDeg = GAUGE_START_ANGLE + GAUGE_TOTAL_SWEEP * tickFraction
-                val angleRad = angleDeg * (PI / 180.0)
-                val isMajor = i % 5 == 0
-                val isActive = animatedFraction > 0.002f && tickFraction <= animatedFraction
-
-                val startR = innerRimRadius + (bandWidth * if (isMajor) 0.14f else 0.42f)
-                val endR = outerRimRadius - (bandWidth * 0.18f)
-
-                val start = Offset(
-                    x = center.x + (startR * cos(angleRad)).toFloat(),
-                    y = center.y + (startR * sin(angleRad)).toFloat(),
-                )
-                val end = Offset(
-                    x = center.x + (endR * cos(angleRad)).toFloat(),
-                    y = center.y + (endR * sin(angleRad)).toFloat(),
-                )
-
-                drawLine(
-                    color = if (isActive) {
-                        (alertAccent ?: autoColors.gaugeTickActive)
-                            .copy(alpha = if (isMajor) 0.9f else 0.55f)
-                    } else {
-                        autoColors.gaugeTick.copy(alpha = if (isMajor) 0.72f else 0.34f)
-                    },
-                    start = start,
-                    end = end,
-                    strokeWidth = if (isMajor) 1.6.dp.toPx() else 1.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
-            }
-
-            // Active luminous sweep
-            if (activeSweep >= 0.8f) {
-                val sweepRatio = (activeSweep / 360f).coerceIn(0.01f, 0.99f)
-                val activeBrush = Brush.sweepGradient(
-                    0f to arcStart.copy(alpha = 0.55f),
-                    sweepRatio to arcEnd,
-                    1f to arcEnd,
-                    center = center,
-                )
-
-                rotate(degrees = GAUGE_START_ANGLE, pivot = center) {
-                    drawArc(
-                        color = glowColor.copy(alpha = if (hasLimitGlow) 0.24f * ringHaloAlpha.coerceAtLeast(0.6f) else 0.14f),
-                        startAngle = 0f,
-                        sweepAngle = activeSweep,
-                        useCenter = false,
-                        topLeft = arcTopLeft,
-                        size = arcSize,
-                        style = Stroke(width = bandWidth * 2.0f, cap = StrokeCap.Butt),
-                    )
-                    drawArc(
-                        color = glowColor.copy(alpha = 0.26f),
-                        startAngle = 0f,
-                        sweepAngle = activeSweep,
-                        useCenter = false,
-                        topLeft = arcTopLeft,
-                        size = arcSize,
-                        style = Stroke(width = bandWidth * 1.25f, cap = StrokeCap.Butt),
-                    )
-                    drawArc(
-                        brush = activeBrush,
-                        startAngle = 0f,
-                        sweepAngle = activeSweep,
-                        useCenter = false,
-                        topLeft = arcTopLeft,
-                        size = arcSize,
-                        style = Stroke(width = bandWidth * 0.88f, cap = StrokeCap.Butt),
-                    )
-                }
-
+        rotate(degrees = GAUGE_START_ANGLE, pivot = center) {
+            if (!isPerfMode) {
                 drawArc(
-                    color = alertAccent ?: autoColors.gaugeOuterRim,
-                    startAngle = GAUGE_START_ANGLE,
+                    color = glowColor.copy(alpha = if (hasLimitGlow) 0.24f * ringHaloAlpha.coerceAtLeast(0.6f) else 0.14f),
+                    startAngle = 0f,
                     sweepAngle = activeSweep,
                     useCenter = false,
-                    topLeft = outerRimTopLeft,
-                    size = outerRimSize,
-                    style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Butt),
+                    topLeft = arcTopLeft,
+                    size = arcSize,
+                    style = Stroke(width = bandWidth * 2.0f, cap = StrokeCap.Butt),
+                )
+                drawArc(
+                    color = glowColor.copy(alpha = 0.26f),
+                    startAngle = 0f,
+                    sweepAngle = activeSweep,
+                    useCenter = false,
+                    topLeft = arcTopLeft,
+                    size = arcSize,
+                    style = Stroke(width = bandWidth * 1.25f, cap = StrokeCap.Butt),
                 )
             }
-
-            // Leading tip marker
-            val tipAngleRad = (GAUGE_START_ANGLE + activeSweep) * (PI / 180.0)
-            val tipInnerR = innerRimRadius - 1.dp.toPx()
-            val tipOuterR = outerRimRadius + 1.5.dp.toPx()
-            drawLine(
-                color = when {
-                    alertAccent != null -> alertAccent
-                    activeSweep >= 0.8f -> autoColors.gaugeOuterRim
-                    else -> autoColors.gaugeArcStart
-                },
-                start = Offset(
-                    center.x + (tipInnerR * cos(tipAngleRad)).toFloat(),
-                    center.y + (tipInnerR * sin(tipAngleRad)).toFloat(),
-                ),
-                end = Offset(
-                    center.x + (tipOuterR * cos(tipAngleRad)).toFloat(),
-                    center.y + (tipOuterR * sin(tipAngleRad)).toFloat(),
-                ),
-                strokeWidth = 2.6.dp.toPx(),
-                cap = StrokeCap.Round,
+            drawArc(
+                brush = activeBrush,
+                startAngle = 0f,
+                sweepAngle = activeSweep,
+                useCenter = false,
+                topLeft = arcTopLeft,
+                size = arcSize,
+                style = Stroke(width = bandWidth * 0.88f, cap = StrokeCap.Butt),
             )
         }
 
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                text = displaySpeed.toString(),
-                style = MaterialTheme.typography.displayLarge.copy(
-                    fontFamily = DisplayFontFamily,
-                    fontSize = speedFontSp.sp,
-                    lineHeight = (speedFontSp * 1.02f).sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = (-2).sp,
-                    fontFeatureSettings = TabularFigures,
-                ),
-                color = speedTextColor,
-                maxLines = 1,
-                modifier = Modifier.testTag("speedometer_value"),
-            )
-            Text(
-                text = unitLabel,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = unitFontSp.sp,
-                    fontWeight = FontWeight.Normal,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                modifier = Modifier.testTag("speedometer_unit"),
-            )
-        }
+        drawArc(
+            color = alertAccent ?: autoColors.gaugeOuterRim,
+            startAngle = GAUGE_START_ANGLE,
+            sweepAngle = activeSweep,
+            useCenter = false,
+            topLeft = outerRimTopLeft,
+            size = outerRimSize,
+            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Butt),
+        )
     }
+
+    // Leading tip marker
+    val tipAngleRad = (GAUGE_START_ANGLE + activeSweep) * (PI / 180.0)
+    val tipInnerR = innerRimRadius - 1.dp.toPx()
+    val tipOuterR = outerRimRadius + 1.5.dp.toPx()
+    drawLine(
+        color = when {
+            alertAccent != null -> alertAccent
+            activeSweep >= 0.8f -> autoColors.gaugeOuterRim
+            else -> autoColors.gaugeArcStart
+        },
+        start = Offset(
+            center.x + (tipInnerR * cos(tipAngleRad)).toFloat(),
+            center.y + (tipInnerR * sin(tipAngleRad)).toFloat(),
+        ),
+        end = Offset(
+            center.x + (tipOuterR * cos(tipAngleRad)).toFloat(),
+            center.y + (tipOuterR * sin(tipAngleRad)).toFloat(),
+        ),
+        strokeWidth = 2.4.dp.toPx(),
+        cap = StrokeCap.Round,
+    )
 }
 
 @Composable

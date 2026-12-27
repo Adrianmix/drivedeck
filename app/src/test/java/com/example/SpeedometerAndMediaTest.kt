@@ -1025,8 +1025,8 @@ class SpeedometerAndMediaTest {
 
     @Test
     fun remapsOsmDarkTilePixelsAndBuildsStyledCacheKeys() {
-        assertEquals("cdark_15_100_200", OsmMapMath.buildStyledTileCacheKey("cdark", 15, 100, 200))
-        assertEquals("clight_12_34_56", OsmMapMath.buildStyledTileCacheKey("clight", 12, 34, 56))
+        assertEquals("odark_15_100_200", OsmMapMath.buildStyledTileCacheKey("odark", 15, 100, 200))
+        assertEquals("olight_12_34_56", OsmMapMath.buildStyledTileCacheKey("olight", 12, 34, 56))
         assertEquals("osm_10_5_6", OsmMapMath.buildStyledTileCacheKey("osm", 10, 5, 6))
 
         fun lumOf(argb: Int): Int {
@@ -1054,6 +1054,25 @@ class SpeedometerAndMediaTest {
         // Dark map label (#333333) inverts into readable light slate
         val labelOut = OsmMapMath.transformOsmDarkTilePixel(0xFF333333.toInt())
         assertTrue(lumOf(labelOut) > 150)
+
+        // River label stays brighter than river water fill, and park label brighter than park fill
+        val riverLabelOut = OsmMapMath.transformOsmDarkTilePixel(0xFF4B78A5.toInt())
+        assertTrue(lumOf(riverLabelOut) > lumOf(waterOut) + 35)
+        val parkFillOut = OsmMapMath.transformOsmDarkTilePixel(0xFFC8FACC.toInt())
+        val parkLabelOut = OsmMapMath.transformOsmDarkTilePixel(0xFF2A5C34.toInt())
+        assertTrue(lumOf(parkLabelOut) > lumOf(parkFillOut) + 45)
+
+        // Road casing (#C6C6C6) stays dark & recessed instead of forming bright hollow double borders
+        val casingOut = OsmMapMath.transformOsmDarkTilePixel(0xFFC6C6C6.toInt())
+        assertTrue(lumOf(casingOut) < 40)
+
+        // Anti-aliasing continuity across adjacent grayscale values (no abrupt jumps!)
+        var prevLum = lumOf(OsmMapMath.transformOsmDarkTilePixel(0xFF000000.toInt()))
+        for (v in 1..255) {
+            val curLum = lumOf(OsmMapMath.transformOsmDarkTilePixel((0xFF shl 24) or (v shl 16) or (v shl 8) or v))
+            assertTrue("Step jump at gray=$v: $prevLum -> $curLum", kotlin.math.abs(curLum - prevLum) <= 12)
+            prevLum = curLum
+        }
     }
 
     @Test
@@ -1095,7 +1114,7 @@ class SpeedometerAndMediaTest {
                 weatherLocation = "Tehran",
                 weatherLastUpdatedMs = 1_000L,
                 mapModuleEnabled = true,
-                mapTileSource = "CARTO Dark Matter",
+                mapTileSource = "OpenStreetMap (dark remapped)",
                 mapTileCacheCount = 42,
                 mapTileCacheBytes = 1_048_576L,
                 mapMemoryTileLimit = 48,
@@ -1110,11 +1129,11 @@ class SpeedometerAndMediaTest {
                 activeQueueSource = MediaQueueSource.NONE,
             ),
             visualizerStatus = "Mic permission",
-            appVersion = "3.15",
-            buildNumber = 27,
+            appVersion = "3.16",
+            buildNumber = 28,
             nowMs = 61_000L,
         )
-        assertTrue(report.contains("DriveDeck Full Diagnostics v3.15 (Build 27)"))
+        assertTrue(report.contains("DriveDeck Full Diagnostics v3.16 (Build 28)"))
         assertTrue(report.contains("--- Device & Performance ---"))
         assertTrue(report.contains("RAM: 712 MB free / 2048 MB total"))
         assertTrue(report.contains("--- Head-Unit Health & Permissions ---"))
@@ -1123,10 +1142,10 @@ class SpeedometerAndMediaTest {
         assertTrue(report.contains("Network: Online (Wi-Fi)"))
         assertTrue(report.contains("Weather age: 1m ago"))
         assertTrue(report.contains("--- Map & Offline Cache ---"))
-        assertTrue(report.contains("Active tile source: CARTO Dark Matter"))
+        assertTrue(report.contains("Active tile source: OpenStreetMap (dark remapped)"))
         assertTrue(report.contains("Map memory tile cap: 48 tiles"))
         assertTrue(report.contains("--- Legacy Media Fallbacks ---"))
         assertTrue(report.contains("Notification fallback: Stock Music"))
-        assertTrue(report.contains("DriveDeck Media Diagnostics v3.15 (Build 27)"))
+        assertTrue(report.contains("DriveDeck Media Diagnostics v3.16 (Build 28)"))
     }
 }

@@ -67,10 +67,52 @@ private data class ChangelogRelease(
 
 private val DRIVE_DECK_CHANGELOG = listOf(
     ChangelogRelease(
+        version = "3.19",
+        buildNumber = 31,
+        dateRes = R.string.app_settings_changelog_v3_19_date,
+        isLatest = true,
+        bullets = listOf(
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_19_item_1),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_19_item_2),
+        ),
+    ),
+    ChangelogRelease(
+        version = "3.18",
+        buildNumber = 30,
+        dateRes = R.string.app_settings_changelog_v3_18_date,
+        isLatest = false,
+        bullets = listOf(
+            ChangelogBullet(ChangelogTagType.FIXED, R.string.app_settings_changelog_v3_18_item_1),
+            ChangelogBullet(ChangelogTagType.FIXED, R.string.app_settings_changelog_v3_18_item_2),
+            ChangelogBullet(ChangelogTagType.FIXED, R.string.app_settings_changelog_v3_18_item_3),
+        ),
+    ),
+    ChangelogRelease(
+        version = "3.17",
+        buildNumber = 29,
+        dateRes = R.string.app_settings_changelog_v3_17_date,
+        isLatest = false,
+        bullets = listOf(
+            ChangelogBullet(ChangelogTagType.FIXED, R.string.app_settings_changelog_v3_17_item_1),
+            ChangelogBullet(ChangelogTagType.FIXED, R.string.app_settings_changelog_v3_17_item_2),
+            ChangelogBullet(ChangelogTagType.CHANGED, R.string.app_settings_changelog_v3_17_item_3),
+        ),
+    ),
+    ChangelogRelease(
+        version = "3.16",
+        buildNumber = 28,
+        dateRes = R.string.app_settings_changelog_v3_16_date,
+        isLatest = false,
+        bullets = listOf(
+            ChangelogBullet(ChangelogTagType.FIXED, R.string.app_settings_changelog_v3_16_item_1),
+            ChangelogBullet(ChangelogTagType.CHANGED, R.string.app_settings_changelog_v3_16_item_2),
+        ),
+    ),
+    ChangelogRelease(
         version = "3.15",
         buildNumber = 27,
         dateRes = R.string.app_settings_changelog_v3_15_date,
-        isLatest = true,
+        isLatest = false,
         bullets = listOf(
             ChangelogBullet(ChangelogTagType.FIXED, R.string.app_settings_changelog_v3_15_item_1),
             ChangelogBullet(ChangelogTagType.CHANGED, R.string.app_settings_changelog_v3_15_item_2),

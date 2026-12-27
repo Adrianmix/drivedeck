@@ -72,6 +72,7 @@ import com.example.R
 import com.example.apps.InstalledApp
 import com.example.data.DashboardTheme
 import com.example.data.NightClockStyle
+import com.example.data.SpeedometerStyle
 import com.example.data.PerformanceMode
 import com.example.data.RailAlignment
 import com.example.data.RailPosition
@@ -146,6 +147,7 @@ fun AppSettingsOverlay(
     showShamsiDate: Boolean,
     homeShamsiDate: Boolean,
     speedUnit: SpeedUnit,
+    speedometerStyle: SpeedometerStyle,
     speedLimitValue: Int,
     visualizerStyle: VisualizerStyle,
     visualizerIntensity: Float,
@@ -196,6 +198,7 @@ fun AppSettingsOverlay(
     onToggleShowShamsiDate: (Boolean) -> Unit,
     onToggleHomeShamsiDate: (Boolean) -> Unit,
     onSelectSpeedUnit: (SpeedUnit) -> Unit,
+    onSelectSpeedometerStyle: (SpeedometerStyle) -> Unit,
     onSetSpeedLimit: (Int) -> Unit,
     onSelectVisualizerStyle: (VisualizerStyle) -> Unit,
     onChangeVisualizerIntensity: (Float) -> Unit,
@@ -434,6 +437,7 @@ fun AppSettingsOverlay(
                                 val offlineDownloadState by offlineDownloadStateFlow.collectAsStateWithLifecycle()
                                 DrivingSettingsSection(
                                     speedUnit = speedUnit,
+                                    speedometerStyle = speedometerStyle,
                                     speedLimitValue = speedLimitValue,
                                     autoShowNavCard = autoShowNavCard,
                                     showMapModule = showMapModule,
@@ -445,6 +449,7 @@ fun AppSettingsOverlay(
                                     offlineDownloadState = offlineDownloadState,
                                     use24HourClock = use24HourClock,
                                     onSelectSpeedUnit = onSelectSpeedUnit,
+                                    onSelectSpeedometerStyle = onSelectSpeedometerStyle,
                                     onSetSpeedLimit = onSetSpeedLimit,
                                     onToggleAutoShowNavCard = onToggleAutoShowNavCard,
                                     onToggleShowMapModule = onToggleShowMapModule,

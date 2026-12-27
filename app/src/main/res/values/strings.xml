@@ -760,4 +760,30 @@
     <string name="app_settings_changelog_v3_15_item_2">Expanded Performance Mode across the map, Player/Map pager, offline area chips, media glow, and Settings tabs/chips — eliminating shadows, fading transitions, and map grid strokes when active</string>
     <string name="app_settings_changelog_v3_15_item_3">Expanded App Settings → Diagnostics beyond music with Device &amp; Performance, Head-Unit Health &amp; Permissions, GPS/Network/Weather, Map &amp; Offline Cache (with Clear Cache), legacy media fallbacks, and a full copyable report</string>
     <string name="app_settings_changelog_v3_15_item_4">Updated App Settings descriptions, populated Material 3 surface container tokens across all 5 themes, and fixed stale map user-agent version and unused imports</string>
+
+    <string name="app_settings_changelog_v3_16_date">2026-12-27</string>
+    <string name="app_settings_changelog_v3_16_item_1">Fixed the \"API KEY REQUIRED\" map watermark by removing CARTO tile endpoints and switching exclusively to keyless OpenStreetMap mirrors (tile.openstreetmap.org and OSM France) with pixel-level dark-mode remapping</string>
+    <string name="app_settings_changelog_v3_16_item_2">Automatically purges any cached CARTO watermark tiles on startup and shares a single disk cache between light and dark modes to save storage and bandwidth</string>
+
+    <string name="app_settings_changelog_v3_17_date">2026-12-27</string>
+    <string name="app_settings_changelog_v3_17_item_1">Rebuilt the dark-mode map remapper with a continuous anti-aliasing-preserving tone curve and smoothstep hue blending — eliminating jagged road edges, hollow double-bordered minor roads, and speckled street labels</string>
+    <string name="app_settings_changelog_v3_17_item_2">Improved river and park label legibility in dark mode so blue water names and green recreation-area labels stay readable instead of fading into the background</string>
+    <string name="app_settings_changelog_v3_17_item_3">Added high-quality image filtering for scaled/rotated map tiles (outside Performance Mode) and tightened high-DPI tile scaling for sharper, thinner road lines</string>
+
+    <string name="app_settings_changelog_v3_18_date">2026-12-27</string>
+    <string name="app_settings_changelog_v3_18_item_1">Fixed vertical button clipping on Connect Media Players and Interactive Map prompts across smaller or shorter landscape displays using real container height breakpoints and scroll fallback</string>
+    <string name="app_settings_changelog_v3_18_item_2">Fixed map Zoom (+ / −) and Recenter buttons overlapping the bottom-right Stop button on short screens by switching them into a horizontal row above the bottom bar</string>
+    <string name="app_settings_changelog_v3_18_item_3">Tightened the Speedometer telemetry panel spacing and added scroll safety so Odo, Drive Journal, and Reset controls remain visible without clipping</string>
+
+    <string name="app_settings_speedometer_style">Speedometer Style</string>
+    <string name="app_settings_speedometer_style_desc">Choose a gauge design for the cockpit speedometer. All styles follow your active theme, speed limit glow, and Performance Mode.</string>
+    <string name="speedometer_style_arc_classic">Classic Arc</string>
+    <string name="speedometer_style_analog_needle">Analog Dial</string>
+    <string name="speedometer_style_segmented_led">Segmented</string>
+    <string name="speedometer_style_digital_minimal">Minimal HUD</string>
+    <string name="speedometer_style_sport_tach">Sport Split</string>
+
+    <string name="app_settings_changelog_v3_19_date">2026-12-27</string>
+    <string name="app_settings_changelog_v3_19_item_1">Added 4 new speedometer styles alongside Classic Arc: Analog Dial (ring-mounted tapered needle &amp; redline ticks), Segmented (24-block LED arc), Minimal HUD (oversized digits with corner brackets &amp; bottom bar), and Sport Split (bold 240° racing sweep)</string>
+    <string name="app_settings_changelog_v3_19_item_2">Added a live Speedometer Style preview gallery in App Settings → Driving matching your active theme, speed limit alert glow, and Performance Mode</string>
 </resources>

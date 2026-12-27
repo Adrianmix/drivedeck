@@ -98,6 +98,7 @@ import com.example.data.DashboardTheme
 import com.example.data.LauncherPreferences
 import com.example.data.PerformanceMode
 import com.example.data.SpeedUnit
+import com.example.data.SpeedometerStyle
 import com.example.data.ThemeMode
 import com.example.data.VisualizerColorMode
 import com.example.data.VisualizerStyle
@@ -273,6 +274,7 @@ internal fun DisplaySettingsSection(
 @Composable
 internal fun DrivingSettingsSection(
     speedUnit: SpeedUnit,
+    speedometerStyle: SpeedometerStyle,
     speedLimitValue: Int,
     autoShowNavCard: Boolean,
     showMapModule: Boolean,
@@ -284,6 +286,7 @@ internal fun DrivingSettingsSection(
     offlineDownloadState: com.example.system.OfflineDownloadState,
     use24HourClock: Boolean,
     onSelectSpeedUnit: (SpeedUnit) -> Unit,
+    onSelectSpeedometerStyle: (SpeedometerStyle) -> Unit,
     onSetSpeedLimit: (Int) -> Unit,
     onToggleAutoShowNavCard: (Boolean) -> Unit,
     onToggleShowMapModule: (Boolean) -> Unit,
@@ -307,6 +310,17 @@ internal fun DrivingSettingsSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsGroupCard(
+            title = stringResource(R.string.app_settings_speedometer_style),
+            description = stringResource(R.string.app_settings_speedometer_style_desc),
+        ) {
+            SpeedometerStyleGallery(
+                selectedStyle = speedometerStyle,
+                onSelectStyle = onSelectSpeedometerStyle,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            )
+        }
+
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val sideBySide = maxWidth >= 660.dp
 

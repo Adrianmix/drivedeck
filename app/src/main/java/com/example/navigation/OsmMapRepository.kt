@@ -29,8 +29,8 @@ data class OsmCachedTile(
 )
 
 /**
- * Keyless raster map tile loader (style-aware CARTO Dark Matter / Voyager with OpenStreetMap
- * fallback + bounded memory/disk cache), Nominatim/Photon search, and OSRM turn-by-turn routing.
+ * Keyless OpenStreetMap raster tile loader (with pixel-level dark-mode remapping, OSM mirror
+ * fallback, bounded memory/disk cache), Nominatim/Photon search, and OSRM turn-by-turn routing.
  */
 class OsmMapRepository(
     context: Context,
@@ -63,6 +63,10 @@ class OsmMapRepository(
     private var routeJob: Job? = null
     private var writesSincePrune = 0
 
+    init {
+        purgeLegacyCartoCacheAsync()
+    }
+
     fun getCachedTile(zoom: Int, x: Int, y: Int, isDark: Boolean = true): ImageBitmap? {
         val key = OsmMapMath.buildStyledTileCacheKey(styleKey(isDark), zoom, x, y)
         return synchronized(tileMemoryCache) { tileMemoryCache.get(key)?.bitmap }
@@ -76,8 +80,7 @@ class OsmMapRepository(
     fun requestTile(zoom: Int, x: Int, y: Int, isDark: Boolean = true) {
         if (!OsmMapMath.isValidTileY(y, zoom)) return
         val wrappedX = OsmMapMath.wrapTileX(x, zoom)
-        val style = styleKey(isDark)
-        val memKey = OsmMapMath.buildStyledTileCacheKey(style, zoom, wrappedX, y)
+        val memKey = OsmMapMath.buildStyledTileCacheKey(styleKey(isDark), zoom, wrappedX, y)
         synchronized(tileMemoryCache) {
             if (tileMemoryCache.get(memKey) != null) return
         }
@@ -86,67 +89,45 @@ class OsmMapRepository(
         }
         scope.launch(Dispatchers.IO) {
             try {
-                val styleFile = File(tileCacheDir, "$memKey.png")
-                val osmKey = OsmMapMath.buildStyledTileCacheKey(STYLE_OSM_FALLBACK, zoom, wrappedX, y)
-                val osmFallbackFile = File(tileCacheDir, "$osmKey.png")
+                val osmKey = OsmMapMath.buildStyledTileCacheKey(STYLE_OSM, zoom, wrappedX, y)
+                val osmCacheFile = File(tileCacheDir, "$osmKey.png")
                 val legacyKey = OsmMapMath.buildTileCacheKey(zoom, wrappedX, y)
                 val legacyOsmFile = File(tileCacheDir, "$legacyKey.png")
 
                 var bytes: ByteArray? = null
-                var isNativeStyle = true
 
-                // 1) Read native styled CARTO tile from disk if cached.
-                if (styleFile.exists() && styleFile.length() > 0L) {
-                    bytes = readAndTouch(styleFile)
+                // 1) Read shared keyless OpenStreetMap tile from disk cache (reused across light/dark).
+                val existingFile = when {
+                    osmCacheFile.exists() && osmCacheFile.length() > 0L -> osmCacheFile
+                    legacyOsmFile.exists() && legacyOsmFile.length() > 0L -> legacyOsmFile
+                    else -> null
+                }
+                if (existingFile != null) {
+                    bytes = readAndTouch(existingFile)
                     if (bytes != null) {
-                        lastTileSource = if (isDark) "CARTO Dark (cache)" else "CARTO Voyager (cache)"
+                        lastTileSource = if (isDark) "OpenStreetMap (dark cache)" else "OpenStreetMap (cache)"
                     }
                 }
 
-                // 2) Download from style-native CARTO endpoint first, then OSM fallback mirrors.
+                // 2) Download directly from keyless OpenStreetMap mirrors (no API key required).
                 if (bytes == null) {
-                    val primaryUrl = if (isDark) CARTO_DARK_ENDPOINT else CARTO_LIGHT_ENDPOINT
-                    val downloadedPrimary = downloadSingleTile(primaryUrl, zoom, wrappedX, y)
-                    if (downloadedPrimary != null) {
-                        bytes = downloadedPrimary
-                        isNativeStyle = true
-                        lastTileSource = if (isDark) "CARTO Dark" else "CARTO Voyager"
+                    val downloaded = downloadFromList(OSM_TILE_ENDPOINTS, zoom, wrappedX, y)
+                    if (downloaded != null) {
+                        bytes = downloaded.bytes
+                        lastTileSource = if (isDark) "${downloaded.label} (dark remapped)" else downloaded.label
                         runCatching {
-                            styleFile.writeBytes(downloadedPrimary)
+                            osmCacheFile.writeBytes(downloaded.bytes)
                             maybePruneDiskCache()
-                        }
-                    } else {
-                        // Reuse previously downloaded OSM fallback tiles if present offline.
-                        val existingOsm = when {
-                            osmFallbackFile.exists() && osmFallbackFile.length() > 0L -> osmFallbackFile
-                            legacyOsmFile.exists() && legacyOsmFile.length() > 0L -> legacyOsmFile
-                            else -> null
-                        }
-                        if (existingOsm != null) {
-                            bytes = readAndTouch(existingOsm)
-                            isNativeStyle = false
-                            lastTileSource = if (isDark) "OSM Fallback (dark cache)" else "OSM Fallback (cache)"
-                        } else {
-                            val downloadedOsm = downloadFromList(OSM_FALLBACK_ENDPOINTS, zoom, wrappedX, y)
-                            if (downloadedOsm != null) {
-                                bytes = downloadedOsm
-                                isNativeStyle = false
-                                lastTileSource = if (isDark) "OSM Fallback (remapped)" else "OSM Fallback"
-                                runCatching {
-                                    osmFallbackFile.writeBytes(downloadedOsm)
-                                    maybePruneDiskCache()
-                                }
-                            }
                         }
                     }
                 }
 
                 if (bytes != null) {
-                    val decoded = decodeTileBitmap(bytes, isDark = isDark, isNativeStyle = isNativeStyle)
+                    val decoded = decodeTileBitmap(bytes, isDark = isDark, isNativeStyle = false)
                     if (decoded != null) {
                         decoded.prepareToDraw()
                         synchronized(tileMemoryCache) {
-                            tileMemoryCache.put(memKey, OsmCachedTile(decoded.asImageBitmap(), isNativeStyle))
+                            tileMemoryCache.put(memKey, OsmCachedTile(decoded.asImageBitmap(), isNativeStyle = false))
                         }
                         _tileVersion.update { it + 1L }
                     }
@@ -344,6 +325,18 @@ class OsmMapRepository(
 
     private fun styleKey(isDark: Boolean): String = if (isDark) STYLE_DARK else STYLE_LIGHT
 
+    private fun purgeLegacyCartoCacheAsync() {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                tileCacheDir.listFiles()?.forEach { file ->
+                    if (file.isFile && (file.name.startsWith("cdark_") || file.name.startsWith("clight_"))) {
+                        file.delete()
+                    }
+                }
+            }
+        }
+    }
+
     private fun computeCacheStatsSync(): OsmTileCacheStats {
         var count = 0
         var bytes = 0L
@@ -397,10 +390,12 @@ class OsmMapRepository(
         return bitmap
     }
 
-    private fun downloadFromList(endpoints: List<String>, zoom: Int, x: Int, y: Int): ByteArray? {
-        for (template in endpoints) {
+    private class DownloadedTile(val bytes: ByteArray, val label: String)
+
+    private fun downloadFromList(endpoints: List<Pair<String, String>>, zoom: Int, x: Int, y: Int): DownloadedTile? {
+        for ((label, template) in endpoints) {
             val bytes = downloadSingleTile(template, zoom, x, y)
-            if (bytes != null) return bytes
+            if (bytes != null) return DownloadedTile(bytes, label)
         }
         return null
     }
@@ -469,9 +464,9 @@ class OsmMapRepository(
 
     companion object {
         private const val TILE_CACHE_DIR = "osm_tiles"
-        private const val STYLE_DARK = "cdark"
-        private const val STYLE_LIGHT = "clight"
-        private const val STYLE_OSM_FALLBACK = "osm"
+        private const val STYLE_DARK = "odark"
+        private const val STYLE_LIGHT = "olight"
+        private const val STYLE_OSM = "osm"
         private const val MEMORY_TILE_LIMIT = 96
         private const val LOW_RAM_MEMORY_TILE_LIMIT = 48
         private const val DISK_TILE_LIMIT = 420
@@ -484,12 +479,10 @@ class OsmMapRepository(
         private const val API_READ_TIMEOUT_MS = 12_000
         private val USER_AGENT = "DriveDeck/${BuildConfig.VERSION_NAME} (m.pouhassani@gmail.com)"
 
-        private const val CARTO_DARK_ENDPOINT = "https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
-        private const val CARTO_LIGHT_ENDPOINT = "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png"
-
-        private val OSM_FALLBACK_ENDPOINTS = listOf(
-            "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-            "https://a.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png",
+        private val OSM_TILE_ENDPOINTS = listOf(
+            "OpenStreetMap" to "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+            "OSM France (a)" to "https://a.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png",
+            "OSM France (b)" to "https://b.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png",
         )
         private val OSRM_ENDPOINTS = listOf(
             "https://router.project-osrm.org/route/v1/driving/",

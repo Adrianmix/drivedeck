@@ -453,14 +453,24 @@ object OsmMapMath {
     fun buildStyledTileCacheKey(style: String, zoom: Int, x: Int, y: Int): String =
         "${style}_${zoom}_${x}_${y}"
 
+    private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
     /**
-     * Remaps a bright standard OpenStreetMap tile pixel for dark cockpit themes so:
-     * - off-white land (#F2EFE9) becomes dark slate (#151A22)
-     * - pure white minor roads (#FFFFFF) become crisp light slate (#748399) instead of pitch black
-     * - warm highways/trunks keep bright amber/coral hues
-     * - rivers/water (#AAD3DF) remain rich deep blue instead of turning brown
-     * - parks/forests stay muted emerald/sage
-     * - dark map labels/icons invert into crisp readable light text
+     * Continuously remaps a bright standard OpenStreetMap tile pixel for dark cockpit themes
+     * with ZERO hard threshold jumps so Mapnik anti-aliasing on curved roads, highways,
+     * shorelines, and street labels stays smooth instead of jagged or speckled:
+     * - off-white land (#F2EFE9, lum ~239) -> deep dark slate (#12171F)
+     * - road casings (#A5A5A5–#C6C6C6, lum ~165–215) -> recessed dark slate (no hollow double lines!)
+     * - pure white minor roads (#FFFFFF, lum 255) -> solid crisp slate-silver (#667386)
+     * - warm highways/trunks -> smooth warm amber/coral with anti-aliased edges
+     * - water (#AAD3DF) -> deep blue fill with readable light cyan-blue river labels
+     * - parks/forests -> muted emerald fill with readable soft mint labels
+     * - dark labels/icons -> crisp light slate text
      */
     fun transformOsmDarkTilePixel(argb: Int): Int {
         val a = argb ushr 24
@@ -468,75 +478,103 @@ object OsmMapMath {
         val r = (argb ushr 16) and 0xFF
         val g = (argb ushr 8) and 0xFF
         val b = argb and 0xFF
+        val rf = r.toFloat()
+        val gf = g.toFloat()
+        val bf = b.toFloat()
 
-        val maxC = max(r, max(g, b))
-        val minC = min(r, min(g, b))
-        val sat = maxC - minC
-        val lum = (r * 3 + g * 4 + b) ushr 3
+        val lum = (r * 3 + g * 4 + b) / 8f
 
-        val outR: Int
-        val outG: Int
-        val outB: Int
-
+        // 1) Continuous neutral tone curve (monotonically darkens casing/land, ramps white roads smoothly).
+        val nR: Float
+        val nG: Float
+        val nB: Float
         when {
-            // Water / rivers / lakes (cool blue-cyan dominance)
-            b > r + 14 && g >= r + 6 -> {
-                val depth = ((255 - lum).coerceIn(0, 120)) / 120f
-                outR = (26 - depth * 12).toInt().coerceIn(8, 52)
-                outG = (66 - depth * 20).toInt().coerceIn(28, 108)
-                outB = (108 - depth * 26).toInt().coerceIn(58, 152)
+            lum < 75f -> {
+                val t = lum / 75f
+                nR = lerp(230f, 188f, t)
+                nG = lerp(236f, 196f, t)
+                nB = lerp(244f, 208f, t)
             }
-            // Parks / forests / vegetation
-            g > r + 10 && g > b + 10 -> {
-                val shade = (lum.coerceIn(130, 235) - 130) / 105f
-                outR = (18 + shade * 12).toInt()
-                outG = (42 + shade * 20).toInt()
-                outB = (30 + shade * 12).toInt()
+            lum < 130f -> {
+                val t = (lum - 75f) / 55f
+                nR = lerp(188f, 102f, t)
+                nG = lerp(196f, 112f, t)
+                nB = lerp(208f, 126f, t)
             }
-            // Warm major roads / motorways / primary / secondary (bright & legible)
-            r > b + 20 && lum >= 145 -> {
-                outR = (r * 0.72f + 42f).toInt().coerceIn(120, 245)
-                outG = (g * 0.62f + 22f).toInt().coerceIn(80, 210)
-                outB = (b * 0.48f + 12f).toInt().coerceIn(40, 150)
+            lum < 165f -> {
+                val t = (lum - 130f) / 35f
+                nR = lerp(102f, 28f, t)
+                nG = lerp(112f, 34f, t)
+                nB = lerp(126f, 43f, t)
             }
-            // Pure white / anti-aliased minor roads — keep BRIGHTER than land!
-            sat <= 12 && lum >= 246 -> {
-                val t = ((lum - 246).coerceIn(0, 9)) / 9f
-                outR = (24 + t * 92).toInt()
-                outG = (30 + t * 102).toInt()
-                outB = (39 + t * 114).toInt()
+            lum < 215f -> {
+                val t = (lum - 165f) / 50f
+                nR = lerp(28f, 23f, t)
+                nG = lerp(34f, 29f, t)
+                nB = lerp(43f, 38f, t)
             }
-            // Standard off-white land background (#F2EFE9 and similar)
-            sat <= 16 && lum >= 228 -> {
-                outR = 21
-                outG = 26
-                outB = 34
+            lum < 237f -> {
+                val t = (lum - 215f) / 22f
+                nR = lerp(23f, 18f, t)
+                nG = lerp(29f, 23f, t)
+                nB = lerp(38f, 31f, t)
             }
-            // Buildings & light gray road casings
-            sat <= 24 && lum >= 170 -> {
-                val t = ((227 - lum).coerceIn(0, 57)) / 57f
-                outR = (31 + t * 44).toInt()
-                outG = (38 + t * 48).toInt()
-                outB = (48 + t * 56).toInt()
+            lum < 244f -> {
+                val t = (lum - 237f) / 7f
+                nR = lerp(18f, 34f, t)
+                nG = lerp(23f, 42f, t)
+                nB = lerp(31f, 54f, t)
             }
-            // Dark labels, street names, and crisp map icons -> invert to readable light slate
-            sat <= 48 && lum < 145 -> {
-                val bright = (222 - lum).coerceIn(115, 224)
-                outR = bright - 8
-                outG = bright - 2
-                outB = (bright + 8).coerceAtMost(242)
+            lum < 250f -> {
+                val t = (lum - 244f) / 6f
+                nR = lerp(34f, 66f, t)
+                nG = lerp(42f, 77f, t)
+                nB = lerp(54f, 93f, t)
             }
-            // Balanced fallback for mid-tone tinted symbols/rail/boundaries
             else -> {
-                val inv = 255 - lum
-                val scale = (inv.coerceIn(36, 185)) / max(lum, 1).toFloat()
-                outR = (r * scale * 0.85f + 18f).toInt().coerceIn(16, 225)
-                outG = (g * scale * 0.85f + 20f).toInt().coerceIn(20, 225)
-                outB = (b * scale * 0.90f + 26f).toInt().coerceIn(26, 235)
+                val t = ((lum - 250f) / 5f).coerceIn(0f, 1f)
+                nR = lerp(66f, 102f, t)
+                nG = lerp(77f, 115f, t)
+                nB = lerp(93f, 134f, t)
             }
         }
 
-        return (a shl 24) or (outR shl 16) or (outG shl 8) or outB
+        // 2) Smooth hue weights (zero abrupt cutoffs between anti-aliased edge pixels).
+        val wWater = smoothstep(4f, 22f, bf - rf) * smoothstep(2f, 14f, gf - rf)
+        val waterTextT = smoothstep(60f, 195f, lum) // 0 = dark blue river label, 1 = light blue water fill
+        val wR = lerp(126f, 20f, waterTextT)
+        val wG = lerp(186f, 58f, waterTextT)
+        val wB = lerp(232f, 104f, waterTextT)
+
+        val wPark = smoothstep(4f, 22f, gf - rf) * smoothstep(4f, 22f, gf - bf)
+        val parkTextT = smoothstep(55f, 190f, lum) // 0 = dark green park label, 1 = light green park fill
+        val pR = lerp(108f, 20f, parkTextT)
+        val pG = lerp(182f, 46f, parkTextT)
+        val pB = lerp(134f, 33f, parkTextT)
+
+        val wWarm = smoothstep(10f, 38f, rf - bf) * smoothstep(95f, 165f, lum)
+        val warmScale = ((lum - 85f) / 145f).coerceIn(0.25f, 1.0f)
+        val hR = (rf * 0.72f + 36f) * warmScale
+        val hG = (gf * 0.62f + 20f) * warmScale
+        val hB = (bf * 0.46f + 10f) * warmScale
+
+        // Blend sequentially from neutral base into water, park, and warm highway hues.
+        var outR = lerp(nR, wR, wWater)
+        var outG = lerp(nG, wG, wWater)
+        var outB = lerp(nB, wB, wWater)
+
+        outR = lerp(outR, pR, wPark)
+        outG = lerp(outG, pG, wPark)
+        outB = lerp(outB, pB, wPark)
+
+        outR = lerp(outR, hR, wWarm)
+        outG = lerp(outG, hG, wWarm)
+        outB = lerp(outB, hB, wWarm)
+
+        val ri = outR.roundToInt().coerceIn(0, 255)
+        val gi = outG.roundToInt().coerceIn(0, 255)
+        val bi = outB.roundToInt().coerceIn(0, 255)
+        return (a shl 24) or (ri shl 16) or (gi shl 8) or bi
     }
 
     fun computeTileIndex(worldPx: Double): Int = floor(worldPx / TILE_SIZE_PX).toInt()

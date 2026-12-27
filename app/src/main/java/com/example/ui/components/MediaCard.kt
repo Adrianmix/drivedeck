@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -220,8 +221,6 @@ fun MediaCard(
         )
         if (!media.hasNotificationAccess) {
             NotificationAccessPrompt(
-                compact = maxHeight < 250.dp,
-                ultraCompact = maxHeight < 185.dp,
                 onGrantClick = onOpenNotificationAccess,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -1541,83 +1540,98 @@ private fun MediaSeekBar(
 
 @Composable
 private fun NotificationAccessPrompt(
-    compact: Boolean,
-    ultraCompact: Boolean,
     onGrantClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier.padding(
-            horizontal = if (ultraCompact) 18.dp else 32.dp,
-            vertical = when {
-                ultraCompact -> 10.dp
-                compact -> 16.dp
-                else -> 28.dp
-            },
-        ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    BoxWithConstraints(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
     ) {
-        if (!ultraCompact) {
-            Box(
+        val compact = maxHeight < 290.dp
+        val ultraCompact = maxHeight < 225.dp
+        val hideIcon = maxHeight < 200.dp
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    horizontal = if (ultraCompact) 16.dp else 28.dp,
+                    vertical = when {
+                        ultraCompact -> 8.dp
+                        compact -> 12.dp
+                        else -> 24.dp
+                    },
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            if (!hideIcon) {
+                Box(
+                    modifier = Modifier
+                        .size(if (ultraCompact) 38.dp else if (compact) 46.dp else 64.dp)
+                        .clip(RoundedCornerShape(if (ultraCompact) 12.dp else 18.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LibraryMusic,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(if (ultraCompact) 20.dp else if (compact) 24.dp else 32.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.height(if (ultraCompact) 6.dp else if (compact) 10.dp else 16.dp))
+            }
+            Text(
+                text = stringResource(R.string.media_permission_title),
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontFamily = DisplayFontFamily,
+                    fontSize = if (ultraCompact) 17.sp else if (compact) 20.sp else 24.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(if (ultraCompact) 3.dp else 6.dp))
+            Text(
+                text = stringResource(R.string.media_permission_body),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = if (ultraCompact) 11.5.sp else if (compact) 13.sp else 15.sp,
+                    lineHeight = if (ultraCompact) 15.sp else if (compact) 18.sp else 22.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = if (ultraCompact) 2 else 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(if (ultraCompact) 8.dp else if (compact) 12.dp else 20.dp))
+            Button(
+                onClick = onGrantClick,
+                shape = RoundedCornerShape(26.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                contentPadding = PaddingValues(
+                    horizontal = if (ultraCompact) 22.dp else 28.dp,
+                    vertical = 10.dp,
+                ),
                 modifier = Modifier
-                    .size(if (compact) 52.dp else 64.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
+                    .heightIn(min = 48.dp)
+                    .testTag("media_grant_access_button"),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.LibraryMusic,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(if (compact) 26.dp else 32.dp),
+                Text(
+                    text = stringResource(R.string.media_permission_action),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = if (ultraCompact) 14.sp else 15.sp,
+                    ),
+                    maxLines = 1,
                 )
             }
-            Spacer(modifier = Modifier.height(if (compact) 12.dp else 18.dp))
-        }
-        Text(
-            text = stringResource(R.string.media_permission_title),
-            style = MaterialTheme.typography.headlineSmall.copy(
-                fontFamily = DisplayFontFamily,
-                fontSize = if (ultraCompact) 17.sp else if (compact) 20.sp else 24.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-        )
-        Spacer(modifier = Modifier.height(if (ultraCompact) 4.dp else 8.dp))
-        Text(
-            text = stringResource(R.string.media_permission_body),
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = if (ultraCompact) 12.sp else if (compact) 13.sp else 15.sp,
-                lineHeight = if (ultraCompact) 16.sp else if (compact) 18.sp else 22.sp,
-            ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            maxLines = if (ultraCompact) 2 else 3,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(modifier = Modifier.height(if (ultraCompact) 10.dp else if (compact) 16.dp else 22.dp))
-        Button(
-            onClick = onGrantClick,
-            shape = RoundedCornerShape(26.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
-            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
-            modifier = Modifier
-                .height(52.dp)
-                .testTag("media_grant_access_button"),
-        ) {
-            Text(
-                text = stringResource(R.string.media_permission_action),
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                ),
-            )
         }
     }
 }

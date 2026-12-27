@@ -21,6 +21,7 @@ import com.example.data.JournalTag
 import com.example.data.LauncherPreferences
 import com.example.data.LauncherSettings
 import com.example.data.NightClockStyle
+import com.example.data.SpeedometerStyle
 import com.example.data.PerformanceMode
 import com.example.data.RailAlignment
 import com.example.data.RailButtonId
@@ -623,6 +624,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setNightClockStyle(style: NightClockStyle) {
         viewModelScope.launch {
             preferences.setNightClockStyle(style)
+        }
+    }
+
+    fun setSpeedometerStyle(style: SpeedometerStyle) {
+        viewModelScope.launch {
+            preferences.setSpeedometerStyle(style)
         }
     }
 

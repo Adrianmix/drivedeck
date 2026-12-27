@@ -4,6 +4,49 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.19] (versionCode 31) — 2026-12-27
+
+Customizable speedometer gauge styles with live theme-aware previews.
+
+### Added
+- **5 Selectable Speedometer Styles:** Created `SpeedometerStyles.kt` and added `SpeedometerStyle` persistence (`ARC_CLASSIC`, `ANALOG_NEEDLE`, `SEGMENTED_LED`, `DIGITAL_MINIMAL`, `SPORT_TACH`).
+  - **Classic Arc:** Existing 270° rimmed luminous arc with 40 micro-ticks.
+  - **Analog Dial:** Circular instrument bezel with redline ticks and a ring-mounted tapered precision needle that keeps center speed digits unobscured.
+  - **Segmented:** 24-block motorsport/EV LED arc with progressive theme gradient and redline top segments.
+  - **Minimal HUD:** Oversized glare-free digital readout framed by subtle corner brackets and a sleek bottom progress bar.
+  - **Sport Split:** Bold 240° racing arc with upper redline band, inner radial hash marks, and baseline accent chord.
+- **Speedometer Style Gallery:** Added a responsive live preview picker at the top of **App Settings → Driving** (5-across on wide displays, 3+2 on narrower screens) respecting all 5 themes, speed limit glow, and Performance Mode.
+
+## [3.18] (versionCode 30) — 2026-12-27
+
+Responsive sizing and button-clipping fixes for smaller displays and short landscape aspect ratios.
+
+### Fixed
+- **Connect Media Players & Interactive Map Prompts:** Updated `NotificationAccessPrompt` (`MediaCard.kt`) and `OsmMapStartPrompt` (`OsmMapCard.kt`) to measure real available `maxHeight`, tighten vertical spacing/icon sizes on compact cards, use `heightIn(min = 48.dp)` buttons with single-line ellipsis, and add `verticalScroll` safety so action buttons (**Grant Access**, **Start Map**, **Open Nav App**) never clip.
+- **Map Controls Overlap on Short Screens:** Switched the right-side `+`, `−`, and **Recenter** map control pills into a horizontal row above the bottom bar when card height is below `275.dp`, eliminating overlap with the **Stop** button while keeping full `48.dp` touch targets.
+- **Speedometer Telemetry Column Clipping:** Raised the compact-height breakpoint (`< 235.dp`, tight `< 200.dp`), tightened vertical padding and row gaps, and added `verticalScroll` to the right telemetry column in `SpeedometerCard.kt` so **Odo**, **Journal**, and **Reset** remain fully visible without clipping.
+
+## [3.17] (versionCode 29) — 2026-12-27
+
+Map road-line sharpness and anti-aliasing upgrade for dark mode.
+
+### Fixed
+- **Smooth Anti-Aliased Road Lines & Labels:** Rebuilt `OsmMapMath.transformOsmDarkTilePixel` using a continuous piecewise-linear neutral curve and `smoothstep` hue blending (zero hard threshold jumps). Eliminates jagged stair-stepped orange highways, hollow double-line minor road borders (from gray casings turning brighter than anti-aliased road edges), and speckled noise inside curved street labels.
+- **Readable River & Park Labels:** Interpolates blue water and green park tones continuously from light readable labels (dark original text) down to deep muted navy/emerald fills.
+
+### Changed
+- **Sharper High-DPI Map Rendering:** Enabled `FilterQuality.High` when drawing scaled/rotated map tiles outside Performance Mode, capped `tileScale` to `1.0f..1.55f` for crisper road lines on high-DPI displays, and softened the post-remap dark-mode `ColorMatrix` multiplier (`1.02f`) to avoid re-clipping anti-aliased edges.
+
+## [3.16] (versionCode 28) — 2026-12-27
+
+Hotfix removing CARTO tile endpoints after CARTO began serving `"API KEY REQUIRED"` watermark tiles without a key.
+
+### Fixed
+- **Keyless OpenStreetMap Tiles Only:** Removed `basemaps.cartocdn.com` so the map never shows `"API KEY REQUIRED · carto.com/basemaps/apikey"` tiles. Map tiles now load directly from keyless OpenStreetMap mirrors (`tile.openstreetmap.org` → `a.tile.openstreetmap.fr/osmfr` → `b.tile.openstreetmap.fr/osmfr`) with the pixel-level dark-mode remapper keeping minor roads crisp and rivers blue.
+
+### Changed
+- **Automatic Watermark Cache Cleanup & Shared Disk Cache:** Automatically deletes any leftover `cdark_` / `clight_` CARTO cache files on startup and stores a single shared `osm_` tile on disk reused across light and dark modes (`odark_` / `olight_` in memory).
+
 ## [3.15] (versionCode 27) — 2026-12-27
 
 Theme-aware map coloring, expanded Diagnostics, wider Performance Mode coverage, and App Settings polish.

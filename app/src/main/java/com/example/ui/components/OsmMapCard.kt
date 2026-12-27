@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -95,6 +97,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -210,7 +213,7 @@ fun OsmMapCard(
     var isInitialMapLoading by remember { mutableStateOf(true) }
     var loadedVisibleTiles by remember { mutableIntStateOf(0) }
 
-    val tileScale = remember(density) { density.coerceIn(1.0f, 2.0f) }
+    val tileScale = remember(density) { density.coerceIn(1.0f, 1.55f) }
     val tileDrawPx = remember(tileScale) { (OsmMapMath.TILE_SIZE_PX * tileScale).toFloat() }
 
     val activeRoute = mapState.activeRoute
@@ -378,12 +381,11 @@ fun OsmMapCard(
         }
     }
 
-    // Native CARTO Dark Matter tiles get a subtle brightness lift + theme-harmonizing tint so
-    // streets, labels, and water read clearly across every cockpit palette without inverting roads.
+    // Keyless native-style hook kept for future providers; OpenStreetMap tiles use osmFallbackTileFilter.
     val nativeTileFilter = remember(autoColors.isDark, dashboardTheme) {
         buildNativeMapTileFilter(autoColors.isDark, dashboardTheme)
     }
-    // OSM fallback tiles in dark mode are already pixel-remapped at decode time (no RGB invert!).
+    // OpenStreetMap tiles in dark mode are already pixel-remapped at decode time (no RGB invert!).
     // In light mode, apply a crisp contrast lift so pale white minor roads stand out on #F2EFE9 land.
     val osmFallbackTileFilter = remember(autoColors.isDark, dashboardTheme) {
         buildOsmFallbackTileFilter(autoColors.isDark, dashboardTheme)
@@ -524,6 +526,7 @@ fun OsmMapCard(
                                 dstOffset = IntOffset(screenX, screenY),
                                 dstSize = IntSize(tileSizeInt, tileSizeInt),
                                 colorFilter = if (tile.isNativeStyle) nativeTileFilter else osmFallbackTileFilter,
+                                filterQuality = if (isPerfMode) FilterQuality.Low else FilterQuality.High,
                             )
                         } else {
                             onRequestTile(zoom, wrappedX, ty, autoColors.isDark)
@@ -729,44 +732,86 @@ fun OsmMapCard(
             }
         }
 
-        // Right-side map controls kept compact (max 3 pills) so they never overlap top/bottom HUD on short screens.
-        Column(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 6.dp, top = if (activeRoute != null) 14.dp else 6.dp, bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            MapControlPill(
-                icon = Icons.Rounded.Add,
-                contentDescription = stringResource(R.string.cd_osm_zoom_in),
-                enabled = zoom < OsmMapMath.MAX_ZOOM,
-                testTag = "osm_zoom_in_button",
-                onClick = { zoom = (zoom + 1).coerceAtMost(OsmMapMath.MAX_ZOOM) },
-            )
-            MapControlPill(
-                icon = Icons.Rounded.Remove,
-                contentDescription = stringResource(R.string.cd_osm_zoom_out),
-                enabled = zoom > OsmMapMath.MIN_ZOOM,
-                testTag = "osm_zoom_out_button",
-                onClick = { zoom = (zoom - 1).coerceAtLeast(OsmMapMath.MIN_ZOOM) },
-            )
-            MapControlPill(
-                icon = Icons.Rounded.MyLocation,
-                contentDescription = stringResource(R.string.cd_osm_recenter),
-                highlighted = isFollowingGps && gpsPoint != null,
-                testTag = "osm_recenter_button",
-                onClick = {
-                    if (activeRoute != null) {
-                        enterDrivingMode()
-                    } else {
-                        val target = gpsPoint ?: OsmMapMath.DEFAULT_FALLBACK_CENTER
-                        center = target
-                        if (zoom < OsmMapMath.DEFAULT_ZOOM) zoom = OsmMapMath.DEFAULT_ZOOM
-                        isFollowingGps = gpsPoint != null
-                    }
-                },
-            )
+        // On short landscape screens (< 275dp), place zoom/recenter in a horizontal row cleanly above
+        // the bottom-right action pills so they never overlap the Stop button or top search bar.
+        if (maxHeight < 275.dp) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 8.dp, bottom = if (showRouteBrief && activeRoute != null) 116.dp else 56.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MapControlPill(
+                    icon = Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.cd_osm_zoom_in),
+                    enabled = zoom < OsmMapMath.MAX_ZOOM,
+                    testTag = "osm_zoom_in_button",
+                    onClick = { zoom = (zoom + 1).coerceAtMost(OsmMapMath.MAX_ZOOM) },
+                )
+                MapControlPill(
+                    icon = Icons.Rounded.Remove,
+                    contentDescription = stringResource(R.string.cd_osm_zoom_out),
+                    enabled = zoom > OsmMapMath.MIN_ZOOM,
+                    testTag = "osm_zoom_out_button",
+                    onClick = { zoom = (zoom - 1).coerceAtLeast(OsmMapMath.MIN_ZOOM) },
+                )
+                MapControlPill(
+                    icon = Icons.Rounded.MyLocation,
+                    contentDescription = stringResource(R.string.cd_osm_recenter),
+                    highlighted = isFollowingGps && gpsPoint != null,
+                    testTag = "osm_recenter_button",
+                    onClick = {
+                        if (activeRoute != null) {
+                            enterDrivingMode()
+                        } else {
+                            val target = gpsPoint ?: OsmMapMath.DEFAULT_FALLBACK_CENTER
+                            center = target
+                            if (zoom < OsmMapMath.DEFAULT_ZOOM) zoom = OsmMapMath.DEFAULT_ZOOM
+                            isFollowingGps = gpsPoint != null
+                        }
+                    },
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 8.dp, top = if (activeRoute != null) 58.dp else 54.dp, bottom = 58.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                MapControlPill(
+                    icon = Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.cd_osm_zoom_in),
+                    enabled = zoom < OsmMapMath.MAX_ZOOM,
+                    testTag = "osm_zoom_in_button",
+                    onClick = { zoom = (zoom + 1).coerceAtMost(OsmMapMath.MAX_ZOOM) },
+                )
+                MapControlPill(
+                    icon = Icons.Rounded.Remove,
+                    contentDescription = stringResource(R.string.cd_osm_zoom_out),
+                    enabled = zoom > OsmMapMath.MIN_ZOOM,
+                    testTag = "osm_zoom_out_button",
+                    onClick = { zoom = (zoom - 1).coerceAtLeast(OsmMapMath.MIN_ZOOM) },
+                )
+                MapControlPill(
+                    icon = Icons.Rounded.MyLocation,
+                    contentDescription = stringResource(R.string.cd_osm_recenter),
+                    highlighted = isFollowingGps && gpsPoint != null,
+                    testTag = "osm_recenter_button",
+                    onClick = {
+                        if (activeRoute != null) {
+                            enterDrivingMode()
+                        } else {
+                            val target = gpsPoint ?: OsmMapMath.DEFAULT_FALLBACK_CENTER
+                            center = target
+                            if (zoom < OsmMapMath.DEFAULT_ZOOM) zoom = OsmMapMath.DEFAULT_ZOOM
+                            isFollowingGps = gpsPoint != null
+                        }
+                    },
+                )
+            }
         }
 
         // Bottom HUD: Route Brief preview card before Start, otherwise compact attribution + controls.
@@ -942,46 +987,63 @@ private fun OsmMapStartPrompt(
             .testTag("osm_map_start_prompt"),
         contentAlignment = Alignment.Center,
     ) {
-        val compact = maxHeight < 280.dp
+        val compact = maxHeight < 290.dp
+        val ultraCompact = maxHeight < 245.dp
+        val hideIcon = maxHeight < 210.dp
         Column(
             modifier = Modifier
-                .widthIn(max = 420.dp)
-                .padding(horizontal = 20.dp, vertical = if (compact) 10.dp else 16.dp),
+                .widthIn(max = 440.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    horizontal = if (ultraCompact) 14.dp else 20.dp,
+                    vertical = if (ultraCompact) 6.dp else if (compact) 8.dp else 16.dp,
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 11.dp),
+            verticalArrangement = Arrangement.spacedBy(if (ultraCompact) 5.dp else if (compact) 7.dp else 11.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(if (compact) 40.dp else 48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colorScheme.primaryContainer.copy(alpha = 0.85f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Map,
-                    contentDescription = null,
-                    tint = colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(if (compact) 22.dp else 26.dp),
-                )
+            if (!hideIcon) {
+                Box(
+                    modifier = Modifier
+                        .size(if (ultraCompact) 34.dp else if (compact) 40.dp else 48.dp)
+                        .clip(RoundedCornerShape(if (ultraCompact) 11.dp else 14.dp))
+                        .background(colorScheme.primaryContainer.copy(alpha = 0.85f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Map,
+                        contentDescription = null,
+                        tint = colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(if (ultraCompact) 18.dp else if (compact) 22.dp else 26.dp),
+                    )
+                }
             }
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = stringResource(R.string.osm_map_start_title),
-                    style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                    style = when {
+                        ultraCompact -> MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp)
+                        compact -> MaterialTheme.typography.titleMedium
+                        else -> MaterialTheme.typography.titleLarge
+                    },
                     fontWeight = FontWeight.SemiBold,
                     color = colorScheme.onSurface,
                     textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = stringResource(R.string.osm_map_start_note),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = if (ultraCompact) 11.sp else 12.sp,
+                        lineHeight = if (ultraCompact) 14.sp else 16.sp,
+                    ),
                     color = colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
+                    maxLines = if (ultraCompact) 2 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1009,13 +1071,14 @@ private fun OsmMapStartPrompt(
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Button(
                     onClick = onStartMap,
                     shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = if (ultraCompact) 16.dp else 20.dp, vertical = 10.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("osm_start_map_button"),
@@ -1023,7 +1086,7 @@ private fun OsmMapStartPrompt(
                     Icon(
                         imageVector = if (hasActiveRoute) Icons.Rounded.DirectionsCar else Icons.Rounded.PlayArrow,
                         contentDescription = null,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
@@ -1033,6 +1096,8 @@ private fun OsmMapStartPrompt(
                             stringResource(R.string.osm_map_start_button)
                         },
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -1040,7 +1105,7 @@ private fun OsmMapStartPrompt(
                     onClick = onOpenExternalNav,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = colorScheme.onSurface),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = if (ultraCompact) 12.dp else 14.dp, vertical = 10.dp),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("osm_prompt_external_nav_button"),
@@ -1055,6 +1120,7 @@ private fun OsmMapStartPrompt(
                         text = stringResource(R.string.osm_map_open_nav_button),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -1888,7 +1954,7 @@ private fun DrawScope.drawNavigationArrowhead(
 }
 
 /**
- * Builds a gentle, contrast-preserving ColorMatrix for native CARTO Dark Matter / Voyager tiles
+ * Builds a gentle, contrast-preserving ColorMatrix for native styled raster tiles
  * so every cockpit theme feels harmonized without darkening roads or distorting water hues.
  */
 internal fun buildNativeMapTileFilter(
@@ -1942,9 +2008,9 @@ internal fun buildOsmFallbackTileFilter(
             DashboardTheme.POLESTAR -> floatArrayOf(3f, 3f, 9f)
         }
         floatArrayOf(
-            1.06f, 0f, 0f, 0f, rOff,
-            0f, 1.06f, 0f, 0f, gOff,
-            0f, 0f, 1.06f, 0f, bOff,
+            1.02f, 0f, 0f, 0f, rOff,
+            0f, 1.02f, 0f, 0f, gOff,
+            0f, 0f, 1.02f, 0f, bOff,
             0f, 0f, 0f, 1f, 0f,
         )
     } else {

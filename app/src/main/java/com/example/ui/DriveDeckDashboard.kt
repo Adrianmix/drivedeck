@@ -54,6 +54,7 @@ import com.example.data.ActiveTrip
 import com.example.data.DashboardTheme
 import com.example.data.JournalTag
 import com.example.data.NightClockStyle
+import com.example.data.SpeedometerStyle
 import com.example.data.PerformanceMode
 import com.example.data.RailAlignment
 import com.example.data.RailButtonId
@@ -140,6 +141,7 @@ fun DriveDeckDashboard(
     onSelectRailPosition: (RailPosition) -> Unit,
     onSelectRailAlignment: (RailAlignment) -> Unit,
     onSelectNightClockStyle: (NightClockStyle) -> Unit,
+    onSelectSpeedometerStyle: (SpeedometerStyle) -> Unit,
     onToggleOpenNightClockOnStart: (Boolean) -> Unit,
     onToggleShowShamsiDate: (Boolean) -> Unit,
     onToggleHomeShamsiDate: (Boolean) -> Unit,
@@ -421,6 +423,7 @@ fun DriveDeckDashboard(
                 SpeedometerCard(
                     locationSpeed = state.locationSpeed,
                     speedUnit = state.settings.speedUnit,
+                    speedometerStyle = state.settings.speedometerStyle,
                     speedLimitValue = state.settings.speedLimitValue,
                     streetName = state.weather.streetName,
                     onToggleUnit = onToggleSpeedUnit,
@@ -863,6 +866,7 @@ fun DriveDeckDashboard(
                             homeShamsiDate = state.settings.homeShamsiDate,
                             performanceMode = state.settings.performanceMode,
                             speedUnit = state.settings.speedUnit,
+                            speedometerStyle = state.settings.speedometerStyle,
                             speedLimitValue = state.settings.speedLimitValue,
                             visualizerStyle = state.settings.visualizerStyle,
                             visualizerIntensity = state.settings.visualizerIntensity,
@@ -913,6 +917,7 @@ fun DriveDeckDashboard(
                             onToggleHomeShamsiDate = onToggleHomeShamsiDate,
                             onSelectPerformanceMode = onSelectPerformanceMode,
                             onSelectSpeedUnit = onSelectSpeedUnit,
+                            onSelectSpeedometerStyle = onSelectSpeedometerStyle,
                             onSetSpeedLimit = onSetSpeedLimit,
                             onSelectVisualizerStyle = onSelectVisualizerStyle,
                             onChangeVisualizerIntensity = onChangeVisualizerIntensity,

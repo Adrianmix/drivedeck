@@ -49,6 +49,14 @@ enum class SpeedUnit {
     MPH,
 }
 
+enum class SpeedometerStyle {
+    ARC_CLASSIC,
+    ANALOG_NEEDLE,
+    SEGMENTED_LED,
+    DIGITAL_MINIMAL,
+    SPORT_TACH,
+}
+
 enum class ActiveTrip {
     TRIP_A,
     TRIP_B,
@@ -119,6 +127,7 @@ data class LauncherSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val dashboardTheme: DashboardTheme = DashboardTheme.CLASSIC,
     val speedUnit: SpeedUnit = SpeedUnit.KMH,
+    val speedometerStyle: SpeedometerStyle = SpeedometerStyle.ARC_CLASSIC,
     val speedLimitValue: Int = 0,
     val quickAppPackages: List<String> = emptyList(),
     val hasCustomizedQuickApps: Boolean = false,
@@ -175,6 +184,7 @@ class LauncherPreferences(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DASHBOARD_THEME = stringPreferencesKey("dashboard_theme")
         val SPEED_UNIT = stringPreferencesKey("speed_unit")
+        val SPEEDOMETER_STYLE = stringPreferencesKey("speedometer_style")
         val SPEED_LIMIT = intPreferencesKey("speed_limit_value")
         val QUICK_APPS = stringPreferencesKey("quick_apps_packages")
         val QUICK_APPS_CUSTOMIZED = booleanPreferencesKey("quick_apps_customized")
@@ -233,6 +243,7 @@ class LauncherPreferences(private val context: Context) {
         val unit = prefs[Keys.SPEED_UNIT]?.let { raw ->
             SpeedUnit.entries.firstOrNull { it.name == raw }
         } ?: SpeedUnit.KMH
+        val speedometerStyle = decodeSpeedometerStyle(prefs[Keys.SPEEDOMETER_STYLE])
         val speedLimit = (prefs[Keys.SPEED_LIMIT] ?: 0).coerceIn(0, 300)
         val quickApps = decodePackageList(prefs[Keys.QUICK_APPS].orEmpty())
         val customized = prefs[Keys.QUICK_APPS_CUSTOMIZED] ?: false
@@ -278,6 +289,7 @@ class LauncherPreferences(private val context: Context) {
             themeMode = theme,
             dashboardTheme = dashboardTheme,
             speedUnit = unit,
+            speedometerStyle = speedometerStyle,
             speedLimitValue = speedLimit,
             quickAppPackages = quickApps,
             hasCustomizedQuickApps = customized,
@@ -457,6 +469,12 @@ class LauncherPreferences(private val context: Context) {
     suspend fun setNightClockStyle(style: NightClockStyle) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.NIGHT_CLOCK_STYLE] = style.name
+        }
+    }
+
+    suspend fun setSpeedometerStyle(style: SpeedometerStyle) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.SPEEDOMETER_STYLE] = style.name
         }
     }
 
@@ -648,6 +666,11 @@ class LauncherPreferences(private val context: Context) {
             raw?.let { token ->
                 NightClockStyle.entries.firstOrNull { it.name == token.trim() }
             } ?: NightClockStyle.DIGITAL_CLEAN
+
+        fun decodeSpeedometerStyle(raw: String?): SpeedometerStyle =
+            raw?.let { token ->
+                SpeedometerStyle.entries.firstOrNull { it.name == token.trim() }
+            } ?: SpeedometerStyle.ARC_CLASSIC
 
         fun decodeRailPosition(raw: String?): RailPosition =
             raw?.let { token ->
