@@ -153,6 +153,7 @@ class MainActivity : ComponentActivity() {
                     state = uiState,
                     audioSpectrumFlow = launcherViewModel.audioSpectrum,
                     mediaPositionMsFlow = launcherViewModel.mediaPositionMs,
+                    systemDiagnosticsFlow = launcherViewModel.systemDiagnostics,
                     mediaDiagnosticsFlow = launcherViewModel.mediaDiagnostics,
                     navigationNotificationFlow = launcherViewModel.navigationNotification,
                     phoneNotificationsFlow = launcherViewModel.phoneNotifications,
@@ -164,6 +165,10 @@ class MainActivity : ComponentActivity() {
                     osmTileVersionFlow = launcherViewModel.osmTileVersion,
                     getCachedOsmTile = launcherViewModel::getCachedOsmTile,
                     onRequestOsmTile = launcherViewModel::requestOsmTile,
+                    onClearOsmTileCache = {
+                        launcherViewModel.clearOsmTileCache()
+                        showMessage(getString(R.string.diagnostics_map_cache_cleared))
+                    },
                     onOsmQueryChange = launcherViewModel::updateOsmSearchQuery,
                     onOsmSearchSubmit = launcherViewModel::searchOsmPlaces,
                     onOsmClearSearch = launcherViewModel::clearOsmSearch,

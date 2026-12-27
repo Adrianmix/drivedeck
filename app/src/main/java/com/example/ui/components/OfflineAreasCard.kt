@@ -158,10 +158,11 @@ internal fun OfflineAreasCard(
 
                 OfflineAreaUtils.RADIUS_OPTIONS_KM.forEach { radiusKm ->
                     val isSelected = downloadState.radiusKm == radiusKm
+                    val isPerfMode = DriveDeckTheme.isPerformanceMode
                     val bg by animateColorAsState(
                         targetValue = if (isSelected) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.surface,
-                        animationSpec = tween(150),
+                        animationSpec = tween(if (isPerfMode) 0 else 150),
                         label = "offline_radius_bg_$radiusKm",
                     )
                     val interaction = remember { MutableInteractionSource() }

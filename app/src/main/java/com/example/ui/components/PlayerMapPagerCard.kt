@@ -42,7 +42,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -58,6 +57,7 @@ import com.example.data.VisualizerStyle
 import com.example.media.AudioSpectrumState
 import com.example.media.MediaPlaybackState
 import com.example.navigation.GeoPoint
+import com.example.navigation.OsmCachedTile
 import com.example.navigation.OsmMapUiState
 import com.example.navigation.OsmSearchResult
 import com.example.system.LocationSpeedState
@@ -108,8 +108,8 @@ fun PlayerMapPagerCard(
     showNext: Boolean,
     showRepeat: Boolean,
     showEqButton: Boolean,
-    getCachedOsmTile: (Int, Int, Int) -> ImageBitmap?,
-    onRequestOsmTile: (Int, Int, Int) -> Unit,
+    getCachedOsmTile: (Int, Int, Int, Boolean) -> OsmCachedTile?,
+    onRequestOsmTile: (Int, Int, Int, Boolean) -> Unit,
     onOsmQueryChange: (String) -> Unit,
     onOsmSearchSubmit: () -> Unit,
     onOsmClearSearch: () -> Unit,
@@ -121,6 +121,7 @@ fun PlayerMapPagerCard(
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     // When the map module is disabled (default), render MediaCard directly with zero pager/map overhead.
     if (!showMapModule) {
         MediaCard(
@@ -264,7 +265,10 @@ fun PlayerMapPagerCard(
             currentPage = pagerState.currentPage,
             hasActiveRoute = hasActiveRoute,
             onSelectPage = { target ->
-                scope.launch { pagerState.animateScrollToPage(target) }
+                scope.launch {
+                    if (isPerfMode) pagerState.scrollToPage(target)
+                    else pagerState.animateScrollToPage(target)
+                }
             },
             modifier = Modifier
                 .fillMaxWidth()
@@ -326,14 +330,15 @@ private fun HeroSwitcherTab(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     val pillBg by animateColorAsState(
         targetValue = if (isSelected) colorScheme.primaryContainer.copy(alpha = 0.85f) else Color.Transparent,
-        animationSpec = tween(180),
+        animationSpec = tween(if (isPerfMode) 0 else 180),
         label = "hero_tab_bg",
     )
     val contentTint by animateColorAsState(
         targetValue = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
-        animationSpec = tween(180),
+        animationSpec = tween(if (isPerfMode) 0 else 180),
         label = "hero_tab_tint",
     )
     val interaction = remember { MutableInteractionSource() }

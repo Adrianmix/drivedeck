@@ -32,7 +32,10 @@ import com.example.system.WeatherState
 import android.app.Notification
 import com.example.navigation.NavigationNotificationCandidate
 import com.example.navigation.NavigationNotificationRepository
+import com.example.navigation.OsmMapMath
+import com.example.system.SystemDiagnosticsState
 import com.example.system.WeatherTracker
+import com.example.system.formatFullDiagnosticsReport
 import com.example.ui.components.computeVisualizerHaloFactor
 import com.example.ui.components.computeVisualizerHarmonics
 import com.example.ui.components.fillBandsInto
@@ -1018,5 +1021,112 @@ class SpeedometerAndMediaTest {
         val defaults = LauncherSettings()
         assertTrue(defaults.autoWakePlayer)
         assertTrue(defaults.launchOnBoot)
+    }
+
+    @Test
+    fun remapsOsmDarkTilePixelsAndBuildsStyledCacheKeys() {
+        assertEquals("cdark_15_100_200", OsmMapMath.buildStyledTileCacheKey("cdark", 15, 100, 200))
+        assertEquals("clight_12_34_56", OsmMapMath.buildStyledTileCacheKey("clight", 12, 34, 56))
+        assertEquals("osm_10_5_6", OsmMapMath.buildStyledTileCacheKey("osm", 10, 5, 6))
+
+        fun lumOf(argb: Int): Int {
+            val r = (argb ushr 16) and 0xFF
+            val g = (argb ushr 8) and 0xFF
+            val b = argb and 0xFF
+            return (r * 3 + g * 4 + b) ushr 3
+        }
+
+        // Transparent pixel stays untouched
+        assertEquals(0x00112233, OsmMapMath.transformOsmDarkTilePixel(0x00112233))
+
+        // Land (#F2EFE9) becomes dark slate; minor white road (#FFFFFF) stays strictly brighter than land
+        val landOut = OsmMapMath.transformOsmDarkTilePixel(0xFFF2EFE9.toInt())
+        val roadOut = OsmMapMath.transformOsmDarkTilePixel(0xFFFFFFFF.toInt())
+        assertTrue(lumOf(landOut) < 40)
+        assertTrue(lumOf(roadOut) > lumOf(landOut) + 60)
+
+        // River/water (#AAD3DF) remains blue-dominant instead of turning brown
+        val waterOut = OsmMapMath.transformOsmDarkTilePixel(0xFFAAD3DF.toInt())
+        val waterR = (waterOut ushr 16) and 0xFF
+        val waterB = waterOut and 0xFF
+        assertTrue(waterB > waterR + 40)
+
+        // Dark map label (#333333) inverts into readable light slate
+        val labelOut = OsmMapMath.transformOsmDarkTilePixel(0xFF333333.toInt())
+        assertTrue(lumOf(labelOut) > 150)
+    }
+
+    @Test
+    fun formatsFullSystemAndMediaDiagnosticsReport() {
+        val report = formatFullDiagnosticsReport(
+            system = SystemDiagnosticsState(
+                manufacturer = "Alps",
+                model = "K80_bsp",
+                device = "k80",
+                androidRelease = "10",
+                sdkInt = 29,
+                totalRamMb = 2048L,
+                availableRamMb = 712L,
+                isLowRamFlag = false,
+                isLowRamDetected = true,
+                performanceModeSetting = "AUTO",
+                isPerformanceModeActive = true,
+                hasNotificationAccess = true,
+                hasLocationPermission = true,
+                hasBluetoothPermission = true,
+                hasAudioPermission = false,
+                isBatteryUnrestricted = true,
+                isDefaultHomeApp = true,
+                launchOnBootEnabled = true,
+                autoWakePlayerEnabled = true,
+                lastKnownMediaPackage = "com.android.music",
+                legacyNotificationActive = true,
+                legacyNotificationSummary = "Stock Music",
+                legacyBroadcastActive = false,
+                networkStatusLabel = "Online",
+                networkTypeLabel = "Wi-Fi",
+                gpsStatusLabel = "Fix",
+                hasGpsFix = true,
+                latitude = 35.6892,
+                longitude = 51.3890,
+                altitudeMeters = 1200.0,
+                weatherStatusLabel = "Ready",
+                weatherProvider = "wttr.in",
+                weatherLocation = "Tehran",
+                weatherLastUpdatedMs = 1_000L,
+                mapModuleEnabled = true,
+                mapTileSource = "CARTO Dark Matter",
+                mapTileCacheCount = 42,
+                mapTileCacheBytes = 1_048_576L,
+                mapMemoryTileLimit = 48,
+                offlineCityCount = 2,
+                offlineWeatherHours = 18,
+                autoCachedStreetCount = 15,
+            ),
+            media = MediaDiagnosticsState(
+                activePackage = "com.android.music",
+                activeAppName = "Music",
+                hasNotificationAccess = true,
+                activeQueueSource = MediaQueueSource.NONE,
+            ),
+            visualizerStatus = "Mic permission",
+            appVersion = "3.15",
+            buildNumber = 27,
+            nowMs = 61_000L,
+        )
+        assertTrue(report.contains("DriveDeck Full Diagnostics v3.15 (Build 27)"))
+        assertTrue(report.contains("--- Device & Performance ---"))
+        assertTrue(report.contains("RAM: 712 MB free / 2048 MB total"))
+        assertTrue(report.contains("--- Head-Unit Health & Permissions ---"))
+        assertTrue(report.contains("Battery optimization: Unrestricted"))
+        assertTrue(report.contains("--- GPS, Network & Weather ---"))
+        assertTrue(report.contains("Network: Online (Wi-Fi)"))
+        assertTrue(report.contains("Weather age: 1m ago"))
+        assertTrue(report.contains("--- Map & Offline Cache ---"))
+        assertTrue(report.contains("Active tile source: CARTO Dark Matter"))
+        assertTrue(report.contains("Map memory tile cap: 48 tiles"))
+        assertTrue(report.contains("--- Legacy Media Fallbacks ---"))
+        assertTrue(report.contains("Notification fallback: Stock Music"))
+        assertTrue(report.contains("DriveDeck Media Diagnostics v3.15 (Build 27)"))
     }
 }

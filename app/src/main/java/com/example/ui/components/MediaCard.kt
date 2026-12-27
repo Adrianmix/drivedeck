@@ -186,7 +186,7 @@ fun MediaCard(
     }
     val ambientAccent by animateColorAsState(
         targetValue = rawAccent,
-        animationSpec = tween(durationMillis = 500),
+        animationSpec = tween(durationMillis = if (isPerfMode) 0 else 500),
         label = "media_ambient_accent",
     )
 

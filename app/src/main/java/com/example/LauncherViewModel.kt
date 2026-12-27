@@ -1,7 +1,14 @@
 package com.example
 
+import android.Manifest
+import android.app.ActivityManager
 import android.app.Application
+import android.app.role.RoleManager
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.apps.InstalledApp
@@ -25,38 +32,45 @@ import com.example.data.VisualizerStyle
 import com.example.media.AudioSpectrumState
 import com.example.media.AudioVisualizerMonitor
 import com.example.media.HeadUnitNotificationListenerService
+import com.example.media.LegacyMediaNotificationRepository
 import com.example.media.MediaBrowsePage
 import com.example.media.MediaBrowserItemState
 import com.example.media.MediaDiagnosticsState
 import com.example.media.MediaPlaybackState
 import com.example.media.MediaSessionHelper
 import com.example.media.MediaTrackHistoryItem
-import androidx.compose.ui.graphics.ImageBitmap
 import com.example.navigation.GeoPoint
 import com.example.navigation.NavigationNotificationRepository
 import com.example.navigation.NavigationNotificationState
+import com.example.navigation.OsmCachedTile
 import com.example.navigation.OsmMapMath
 import com.example.navigation.OsmMapRepository
 import com.example.navigation.OsmMapUiState
 import com.example.navigation.OsmSearchResult
 import com.example.navigation.PhoneNotificationState
 import com.example.system.BluetoothStatus
+import com.example.system.DevicePerformance
+import com.example.system.GpsStatus
 import com.example.system.LocationSpeedState
 import com.example.system.NetworkType
 import com.example.system.OfflineAreaRepository
+import com.example.system.OfflineAreaUtils
 import com.example.system.OfflineCityPack
 import com.example.system.OfflineDownloadState
 import com.example.system.OfflineWeatherCache
 import com.example.system.SpeedometerTracker
+import com.example.system.SystemDiagnosticsState
 import com.example.system.SystemStatusMonitor
 import com.example.system.SystemStatusState
 import com.example.system.WeatherState
 import com.example.system.WeatherTracker
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -296,6 +310,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val audioSpectrum: StateFlow<AudioSpectrumState> = audioVisualizerMonitor.state
     val mediaPositionMs: StateFlow<Long> = mediaSessionHelper.positionMs
     val mediaDiagnostics: StateFlow<MediaDiagnosticsState> = mediaSessionHelper.diagnostics
+    private val _systemDiagnostics = MutableStateFlow(SystemDiagnosticsState())
+    val systemDiagnostics: StateFlow<SystemDiagnosticsState> = _systemDiagnostics.asStateFlow()
     val navigationNotification: StateFlow<NavigationNotificationState> = NavigationNotificationRepository.state
     val phoneNotifications: StateFlow<List<PhoneNotificationState>> = NavigationNotificationRepository.phoneNotifications
     val offlineCities: StateFlow<List<OfflineCityPack>> = offlineAreaRepository.cityPacks
@@ -481,11 +497,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setOfflineDownloadRadius(radiusKm: Int) = offlineAreaRepository.setDownloadRadiusKm(radiusKm)
 
-    fun getCachedOsmTile(zoom: Int, x: Int, y: Int): ImageBitmap? =
-        osmMapRepository.getCachedTile(zoom, x, y)
+    fun getCachedOsmTile(zoom: Int, x: Int, y: Int, isDark: Boolean): OsmCachedTile? =
+        osmMapRepository.getCachedTileEntry(zoom, x, y, isDark)
 
-    fun requestOsmTile(zoom: Int, x: Int, y: Int) =
-        osmMapRepository.requestTile(zoom, x, y)
+    fun requestOsmTile(zoom: Int, x: Int, y: Int, isDark: Boolean) =
+        osmMapRepository.requestTile(zoom, x, y, isDark)
+
+    fun clearOsmTileCache() {
+        osmMapRepository.clearTileCache {
+            refreshSystemDiagnostics()
+        }
+    }
 
     fun updateOsmSearchQuery(query: String) = osmMapRepository.updateQuery(query)
 
@@ -1391,7 +1413,150 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun requestPowerampAccess() = mediaSessionHelper.requestPowerampAccess()
 
-    fun runMediaDiagnostics() = mediaSessionHelper.runMediaDiagnostics()
+    fun runMediaDiagnostics() {
+        mediaSessionHelper.runMediaDiagnostics()
+        refreshSystemDiagnostics()
+    }
+
+    fun refreshSystemDiagnostics() {
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val am = app.getSystemService(ActivityManager::class.java)
+            val memInfo = ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(memInfo)
+            val totalRamMb = (memInfo.totalMem / (1024L * 1024L)).coerceAtLeast(0L)
+            val availableRamMb = (memInfo.availMem / (1024L * 1024L)).coerceAtLeast(0L)
+            val isLowRamFlag = am?.isLowRamDevice == true
+            val isLowRamDetected = DevicePerformance.isLowRamDevice(app)
+
+            val settings = uiState.value.settings
+            val perfActive = DevicePerformance.resolvePerformanceMode(settings.performanceMode, isLowRamDetected)
+            val pm = app.getSystemService(PowerManager::class.java)
+            val isBatteryUnrestricted = pm?.isIgnoringBatteryOptimizations(app.packageName) == true
+
+            val isDefaultHome = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                runCatching {
+                    val rm = app.getSystemService(RoleManager::class.java)
+                    rm?.isRoleHeld(RoleManager.ROLE_HOME) == true
+                }.getOrDefault(false)
+            } else {
+                val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                val resolved = app.packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+                resolved?.activityInfo?.packageName == app.packageName
+            }
+
+            val hasNotifAccess = MediaSessionHelper.hasNotificationListenerAccess(app)
+            val hasLocPerm = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val hasBtPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                ContextCompat.checkSelfPermission(app, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+            val hasAudioPerm = ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+            val sys = systemStatusMonitor.state.value
+            val netStatusLabel = if (sys.networkType == NetworkType.OFFLINE) "Offline" else "Online"
+            val netTypeLabel = when (sys.networkType) {
+                NetworkType.WIFI -> sys.wifiName.ifBlank { "Wi-Fi" }
+                NetworkType.CELLULAR -> "Cellular"
+                NetworkType.ETHERNET -> "Ethernet"
+                NetworkType.OFFLINE -> "Disconnected"
+            }
+
+            val loc = speedometerTracker.state.value
+            val gpsLabel = when (loc.gpsStatus) {
+                GpsStatus.ACTIVE -> "Active"
+                GpsStatus.SEARCHING -> "Searching"
+                GpsStatus.PERMISSION_DENIED -> "Denied"
+                GpsStatus.PROVIDER_DISABLED -> "Disabled"
+            }
+
+            val weather = weatherTracker.state.value
+            val weatherStatusLabel = when {
+                weather.isLoading -> "Updating"
+                weather.isOfflineCache && weather.hasData -> "Offline Cache"
+                weather.hasData -> "Live"
+                weather.hasError -> "Error"
+                else -> "Idle"
+            }
+            val weatherLoc = listOf(weather.streetName, weather.cityName)
+                .filter { it.isNotBlank() }
+                .joinToString(", ")
+
+            val notif = LegacyMediaNotificationRepository.state.value
+            val notifSummary = if (notif.isActive) {
+                listOf(notif.appName.ifBlank { notif.packageName }, notif.title)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+            } else {
+                ""
+            }
+            val bcast = mediaSessionHelper.getLegacyBroadcastSnapshot()
+            val bcastActive = bcast?.isActive == true
+            val bcastSummary = if (bcastActive && bcast != null) {
+                listOf(bcast.sourcePackage, bcast.title)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+            } else {
+                ""
+            }
+
+            val tileStats = osmMapRepository.getCacheStatsSnapshot()
+            val weatherCacheHours = OfflineAreaUtils.countRemainingForecastHours(
+                offlineAreaRepository.weatherCache.value.points,
+                System.currentTimeMillis(),
+            )
+
+            _systemDiagnostics.value = SystemDiagnosticsState(
+                manufacturer = Build.MANUFACTURER.orEmpty(),
+                model = Build.MODEL.orEmpty(),
+                device = Build.DEVICE.orEmpty(),
+                androidRelease = Build.VERSION.RELEASE.orEmpty(),
+                sdkInt = Build.VERSION.SDK_INT,
+                totalRamMb = totalRamMb,
+                availableRamMb = availableRamMb,
+                isLowRamFlag = isLowRamFlag,
+                isLowRamDetected = isLowRamDetected,
+                performanceModeSetting = settings.performanceMode.name,
+                isPerformanceModeActive = perfActive,
+                hasNotificationAccess = hasNotifAccess,
+                hasLocationPermission = hasLocPerm,
+                hasBluetoothPermission = hasBtPerm,
+                hasAudioPermission = hasAudioPerm,
+                isBatteryUnrestricted = isBatteryUnrestricted,
+                isDefaultHomeApp = isDefaultHome,
+                launchOnBootEnabled = settings.launchOnBoot,
+                autoWakePlayerEnabled = settings.autoWakePlayer,
+                lastKnownMediaPackage = mediaSessionHelper.lastKnownPackage,
+                legacyNotificationActive = notif.isActive,
+                legacyNotificationSummary = notifSummary,
+                legacyBroadcastActive = bcastActive,
+                legacyBroadcastSummary = bcastSummary,
+                networkStatusLabel = netStatusLabel,
+                networkTypeLabel = netTypeLabel,
+                gpsStatusLabel = gpsLabel,
+                hasGpsFix = loc.hasFix,
+                latitude = loc.latitude,
+                longitude = loc.longitude,
+                altitudeMeters = loc.altitudeMeters,
+                speedKmh = loc.speedKmh,
+                weatherStatusLabel = weatherStatusLabel,
+                weatherProvider = weather.activeProvider,
+                weatherLocation = weatherLoc,
+                weatherLastUpdatedMs = weather.lastUpdatedMs,
+                mapModuleEnabled = settings.showMapModule,
+                mapTileSource = tileStats.activeTileSource,
+                mapTileCacheCount = tileStats.fileCount,
+                mapTileCacheBytes = tileStats.totalBytes,
+                mapMemoryTileLimit = tileStats.memoryLimit,
+                offlineCityCount = offlineAreaRepository.cityPacks.value.size,
+                offlineWeatherHours = weatherCacheHours,
+                autoCachedStreetCount = offlineAreaRepository.autoCachedCount.value,
+                lastCheckedTimeMs = System.currentTimeMillis(),
+            )
+        }
+    }
 
     fun playTrackHistoryItem(item: MediaTrackHistoryItem): Boolean =
         mediaSessionHelper.playHistoryItem(item)

@@ -147,6 +147,8 @@ class MediaSessionHelper(
     private var autoWakePlayerEnabled: Boolean = true
     var lastKnownPackage: String = ""
         private set
+
+    fun getLegacyBroadcastSnapshot(): LegacyMediaBroadcastState? = legacyBroadcastState
     private var activeCompatController: MediaControllerCompat? = null
     private var activePlatformController: MediaController? = null
     private var activeSessionToken: MediaSessionCompat.Token? = null

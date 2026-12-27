@@ -95,7 +95,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -124,9 +123,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.DashboardTheme
 import com.example.navigation.ActiveOsmRoute
 import com.example.navigation.GeoPoint
 import com.example.navigation.ManeuverType
+import com.example.navigation.OsmCachedTile
 import com.example.navigation.OsmMapMath
 import com.example.navigation.OsmMapUiState
 import com.example.navigation.OsmSearchResult
@@ -134,6 +135,7 @@ import com.example.navigation.RouteStep
 import com.example.system.LocationSpeedState
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.PersianFontFamily
+import com.example.ui.theme.PureWhite
 import com.example.ui.theme.TabularFigures
 import com.example.ui.theme.containsPersianOrArabic
 import kotlin.math.ceil
@@ -156,8 +158,8 @@ fun OsmMapCard(
     isMapStarted: Boolean,
     onStartMap: () -> Unit,
     onStopMap: () -> Unit,
-    getCachedTile: (Int, Int, Int) -> ImageBitmap?,
-    onRequestTile: (Int, Int, Int) -> Unit,
+    getCachedTile: (Int, Int, Int, Boolean) -> OsmCachedTile?,
+    onRequestTile: (Int, Int, Int, Boolean) -> Unit,
     onQueryChange: (String) -> Unit,
     onSearchSubmit: () -> Unit,
     onClearSearch: () -> Unit,
@@ -185,6 +187,8 @@ fun OsmMapCard(
 
     val autoColors = DriveDeckTheme.colors
     val colorScheme = MaterialTheme.colorScheme
+    val dashboardTheme = DriveDeckTheme.dashboardTheme
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     val focusManager = LocalFocusManager.current
     val density = LocalDensity.current.density
 
@@ -241,11 +245,12 @@ fun OsmMapCard(
     LaunchedEffect(desiredMapRotation) {
         rotationTargetDeg = OsmMapMath.shortestAngleTarget(rotationTargetDeg, desiredMapRotation)
     }
-    val mapRotationDeg by animateFloatAsState(
+    val animatedRotationDeg by animateFloatAsState(
         targetValue = rotationTargetDeg,
-        animationSpec = tween(durationMillis = 380),
+        animationSpec = tween(durationMillis = if (isPerfMode) 0 else 380),
         label = "osm_map_heading_rotation",
     )
+    val mapRotationDeg = if (isPerfMode) rotationTargetDeg else animatedRotationDeg
 
     val latestCenter by rememberUpdatedState(center)
     val latestZoom by rememberUpdatedState(zoom)
@@ -329,7 +334,7 @@ fun OsmMapCard(
     }
 
     // Count cached tiles in the visible viewport without mutating state during Canvas draw.
-    LaunchedEffect(isInitialMapLoading, tileVersion, center, zoom, mapSize, tileScale) {
+    LaunchedEffect(isInitialMapLoading, tileVersion, center, zoom, mapSize, tileScale, autoColors.isDark) {
         if (!isInitialMapLoading || mapSize.width <= 0 || mapSize.height <= 0) return@LaunchedEffect
         val centerWorldX = OsmMapMath.lonToWorldX(center.lon, zoom)
         val centerWorldY = OsmMapMath.latToWorldY(center.lat, zoom)
@@ -344,7 +349,7 @@ fun OsmMapCard(
             if (!OsmMapMath.isValidTileY(ty, zoom)) continue
             for (tx in minTileX..maxTileX) {
                 val wrappedX = OsmMapMath.wrapTileX(tx, zoom)
-                if (getCachedTile(zoom, wrappedX, ty) != null) {
+                if (getCachedTile(zoom, wrappedX, ty, autoColors.isDark) != null) {
                     count++
                 }
             }
@@ -373,36 +378,38 @@ fun OsmMapCard(
         }
     }
 
-    val darkTileFilter = remember(autoColors.isDark) {
-        if (autoColors.isDark) {
-            ColorFilter.colorMatrix(
-                ColorMatrix(
-                    floatArrayOf(
-                        -0.78f, 0f, 0f, 0f, 206f,
-                        0f, -0.78f, 0f, 0f, 210f,
-                        0f, 0f, -0.74f, 0f, 216f,
-                        0f, 0f, 0f, 1f, 0f,
-                    ),
-                ),
-            )
-        } else {
-            null
-        }
+    // Native CARTO Dark Matter tiles get a subtle brightness lift + theme-harmonizing tint so
+    // streets, labels, and water read clearly across every cockpit palette without inverting roads.
+    val nativeTileFilter = remember(autoColors.isDark, dashboardTheme) {
+        buildNativeMapTileFilter(autoColors.isDark, dashboardTheme)
+    }
+    // OSM fallback tiles in dark mode are already pixel-remapped at decode time (no RGB invert!).
+    // In light mode, apply a crisp contrast lift so pale white minor roads stand out on #F2EFE9 land.
+    val osmFallbackTileFilter = remember(autoColors.isDark, dashboardTheme) {
+        buildOsmFallbackTileFilter(autoColors.isDark, dashboardTheme)
+    }
+    val mapBackgroundColor = remember(autoColors.isDark, colorScheme.surfaceContainerLowest) {
+        if (autoColors.isDark) colorScheme.surfaceContainerLowest else Color(0xFFEEECE7)
     }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
-            .background(colorScheme.surfaceContainerLowest)
+            .background(mapBackgroundColor)
             .testTag("osm_map_card"),
     ) {
         val compact = maxHeight < 290.dp
         val routeStrokeColor = colorScheme.primary
-        val routeCasingColor = colorScheme.onPrimary.copy(alpha = 0.92f)
+        val routeCasingColor = if (autoColors.isDark) {
+            PureWhite.copy(alpha = 0.88f)
+        } else {
+            Color(0xFF1E293B).copy(alpha = 0.78f)
+        }
         val destinationColor = colorScheme.error
         val gpsDotColor = colorScheme.primary
-        val gpsRingColor = colorScheme.surface
+        val gpsRingColor = PureWhite
+        val gpsOuterHaloColor = if (autoColors.isDark) Color.Transparent else Color(0xFF0F172A).copy(alpha = 0.35f)
         val tileGridColor = colorScheme.outlineVariant.copy(alpha = 0.25f)
 
         // Strictly clipped Canvas so raster tiles never draw outside the Map page bounds.
@@ -510,22 +517,24 @@ fun OsmMapCard(
                         val wrappedX = OsmMapMath.wrapTileX(tx, zoom)
                         val screenX = ((tx * OsmMapMath.TILE_SIZE_PX - centerWorldX) * tileScale + anchorX).roundToInt()
                         val screenY = ((ty * OsmMapMath.TILE_SIZE_PX - centerWorldY) * tileScale + anchorY).roundToInt()
-                        val tile = getCachedTile(zoom, wrappedX, ty)
+                        val tile = getCachedTile(zoom, wrappedX, ty, autoColors.isDark)
                         if (tile != null) {
                             drawImage(
-                                image = tile,
+                                image = tile.bitmap,
                                 dstOffset = IntOffset(screenX, screenY),
                                 dstSize = IntSize(tileSizeInt, tileSizeInt),
-                                colorFilter = darkTileFilter,
+                                colorFilter = if (tile.isNativeStyle) nativeTileFilter else osmFallbackTileFilter,
                             )
                         } else {
-                            onRequestTile(zoom, wrappedX, ty)
-                            drawRect(
-                                color = tileGridColor,
-                                topLeft = Offset(screenX.toFloat(), screenY.toFloat()),
-                                size = Size(tileDrawPx, tileDrawPx),
-                                style = Stroke(width = 1f),
-                            )
+                            onRequestTile(zoom, wrappedX, ty, autoColors.isDark)
+                            if (!isPerfMode) {
+                                drawRect(
+                                    color = tileGridColor,
+                                    topLeft = Offset(screenX.toFloat(), screenY.toFloat()),
+                                    size = Size(tileDrawPx, tileDrawPx),
+                                    style = Stroke(width = 1f),
+                                )
+                            }
                         }
                     }
                 }
@@ -601,6 +610,9 @@ fun OsmMapCard(
                         drawPath(path = cone, color = gpsDotColor.copy(alpha = 0.30f))
                     }
                     drawCircle(color = gpsDotColor.copy(alpha = 0.22f), radius = 15f * density, center = screenPuck)
+                    if (gpsOuterHaloColor.alpha > 0f) {
+                        drawCircle(color = gpsOuterHaloColor, radius = 10.2f * density, center = screenPuck)
+                    }
                     drawCircle(color = gpsRingColor, radius = 9f * density, center = screenPuck)
                     drawCircle(color = gpsDotColor, radius = 6.2f * density, center = screenPuck)
                 }
@@ -843,8 +855,8 @@ fun OsmMapCard(
                         }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (isDrivingMode) colorScheme.surface.copy(alpha = 0.92f) else colorScheme.primary,
-                            shadowElevation = 2.dp,
+                            color = if (isDrivingMode) colorScheme.surface.copy(alpha = 0.94f) else colorScheme.primary,
+                            shadowElevation = if (isPerfMode) 0.dp else 2.dp,
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .clickable(
@@ -899,8 +911,8 @@ fun OsmMapCard(
         // Smooth loading overlay shown while weaker devices decode initial map tiles.
         AnimatedVisibility(
             visible = isInitialMapLoading,
-            enter = fadeIn(animationSpec = tween(durationMillis = 150)),
-            exit = fadeOut(animationSpec = tween(durationMillis = 320)),
+            enter = fadeIn(animationSpec = tween(durationMillis = if (isPerfMode) 0 else 150)),
+            exit = fadeOut(animationSpec = tween(durationMillis = if (isPerfMode) 60 else 320)),
             modifier = Modifier.fillMaxSize(),
         ) {
             OsmMapLoadingOverlay(
@@ -1101,14 +1113,15 @@ private fun OsmSearchBar(
     onCloseOverlay: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     val isRtlQuery = remember(query) { containsPersianOrArabic(query) }
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = colorScheme.surface.copy(alpha = 0.94f),
-        shadowElevation = 2.dp,
+        color = colorScheme.surface.copy(alpha = 0.95f),
+        shadowElevation = if (isPerfMode) 0.dp else 2.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(14.dp)),
+            .border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.72f), RoundedCornerShape(14.dp)),
     ) {
         Row(
             modifier = Modifier
@@ -1207,10 +1220,11 @@ private fun OsmSearchResultsList(
     onSelect: (OsmSearchResult) -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = colorScheme.surface.copy(alpha = 0.96f),
-        shadowElevation = 4.dp,
+        shadowElevation = if (isPerfMode) 0.dp else 4.dp,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = maxHeightDp.dp)
@@ -1300,6 +1314,7 @@ private fun OsmManeuverBanner(
     onClearRoute: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     val instruction = step?.instruction?.ifBlank { destinationName } ?: destinationName
     val isPersianInstruction = remember(instruction) { containsPersianOrArabic(instruction) }
     val etaText = remember(remainingDurationSeconds) { OsmMapMath.formatDuration(remainingDurationSeconds) }
@@ -1309,7 +1324,7 @@ private fun OsmManeuverBanner(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = colorScheme.surface.copy(alpha = 0.96f),
-        shadowElevation = 4.dp,
+        shadowElevation = if (isPerfMode) 0.dp else 4.dp,
         modifier = Modifier
             .fillMaxWidth()
             .border(
@@ -1429,10 +1444,11 @@ private fun OsmStepsList(
     maxHeightDp: Int,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = colorScheme.surface.copy(alpha = 0.96f),
-        shadowElevation = 4.dp,
+        shadowElevation = if (isPerfMode) 0.dp else 4.dp,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = maxHeightDp.dp)
@@ -1501,8 +1517,9 @@ private fun MapControlPill(
     onClick: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     val interaction = remember { MutableInteractionSource() }
-    val bgColor = if (highlighted) colorScheme.primary else colorScheme.surface.copy(alpha = 0.92f)
+    val bgColor = if (highlighted) colorScheme.primary else colorScheme.surface.copy(alpha = 0.94f)
     val iconTint = when {
         highlighted -> colorScheme.onPrimary
         !enabled -> colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
@@ -1525,10 +1542,10 @@ private fun MapControlPill(
         Surface(
             shape = CircleShape,
             color = bgColor,
-            shadowElevation = 2.dp,
+            shadowElevation = if (isPerfMode) 0.dp else 2.dp,
             modifier = Modifier
                 .size(38.dp)
-                .border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.55f), CircleShape),
+                .border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.65f), CircleShape),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -1550,14 +1567,15 @@ private fun OsmCompassButton(
     onClick: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     val interaction = remember { MutableInteractionSource() }
     val northCd = stringResource(
         if (isNorthLocked) R.string.cd_osm_heading_up else R.string.cd_osm_north_up,
     )
     val northNeedleColor = colorScheme.error
     val southNeedleColor = colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-    val ringColor = if (isHighlighted) colorScheme.primary else colorScheme.outlineVariant.copy(alpha = 0.55f)
-    val bgColor = if (isNorthLocked) colorScheme.primaryContainer.copy(alpha = 0.94f) else colorScheme.surface.copy(alpha = 0.92f)
+    val ringColor = if (isHighlighted) colorScheme.primary else colorScheme.outlineVariant.copy(alpha = 0.65f)
+    val bgColor = if (isNorthLocked) colorScheme.primaryContainer.copy(alpha = 0.94f) else colorScheme.surface.copy(alpha = 0.94f)
 
     Box(
         modifier = Modifier
@@ -1575,7 +1593,7 @@ private fun OsmCompassButton(
         Surface(
             shape = CircleShape,
             color = bgColor,
-            shadowElevation = 2.dp,
+            shadowElevation = if (isPerfMode) 0.dp else 2.dp,
             modifier = Modifier
                 .size(38.dp)
                 .border(if (isHighlighted) 1.5.dp else 1.dp, ringColor, CircleShape),
@@ -1714,6 +1732,7 @@ private fun OsmRouteBriefCard(
     onCancelRoute: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     val isPersianDest = remember(route.destinationName) { containsPersianOrArabic(route.destinationName) }
     val distText = remember(route.totalDistanceMeters) { OsmMapMath.formatDistance(route.totalDistanceMeters) }
     val etaText = remember(route.totalDurationSeconds) { OsmMapMath.formatDuration(route.totalDurationSeconds) }
@@ -1722,7 +1741,7 @@ private fun OsmRouteBriefCard(
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = colorScheme.surface.copy(alpha = 0.96f),
-        shadowElevation = 5.dp,
+        shadowElevation = if (isPerfMode) 0.dp else 5.dp,
         modifier = Modifier
             .fillMaxWidth()
             .border(1.5.dp, colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
@@ -1866,4 +1885,78 @@ private fun DrawScope.drawNavigationArrowhead(
             color = fillColor,
         )
     }
+}
+
+/**
+ * Builds a gentle, contrast-preserving ColorMatrix for native CARTO Dark Matter / Voyager tiles
+ * so every cockpit theme feels harmonized without darkening roads or distorting water hues.
+ */
+internal fun buildNativeMapTileFilter(
+    isDark: Boolean,
+    dashboardTheme: DashboardTheme,
+): ColorFilter {
+    val params = if (isDark) {
+        when (dashboardTheme) {
+            DashboardTheme.CLASSIC -> floatArrayOf(1.16f, 1.22f, 1.32f, 6f, 12f, 20f)
+            DashboardTheme.PERFORMANCE -> floatArrayOf(1.22f, 1.14f, 1.16f, 14f, 9f, 11f)
+            DashboardTheme.EMERALD_EV -> floatArrayOf(1.12f, 1.24f, 1.20f, 6f, 16f, 13f)
+            DashboardTheme.AMBER_RETRO -> floatArrayOf(1.28f, 1.18f, 1.06f, 18f, 12f, 4f)
+            DashboardTheme.POLESTAR -> floatArrayOf(1.18f, 1.20f, 1.30f, 10f, 12f, 19f)
+        }
+    } else {
+        when (dashboardTheme) {
+            DashboardTheme.CLASSIC -> floatArrayOf(1.03f, 1.03f, 1.05f, -6f, -6f, -3f)
+            DashboardTheme.PERFORMANCE -> floatArrayOf(1.05f, 1.02f, 1.02f, -4f, -8f, -8f)
+            DashboardTheme.EMERALD_EV -> floatArrayOf(1.02f, 1.05f, 1.03f, -8f, -4f, -6f)
+            DashboardTheme.AMBER_RETRO -> floatArrayOf(1.06f, 1.03f, 0.99f, -2f, -6f, -12f)
+            DashboardTheme.POLESTAR -> floatArrayOf(1.03f, 1.03f, 1.05f, -7f, -7f, -4f)
+        }
+    }
+    return ColorFilter.colorMatrix(
+        ColorMatrix(
+            floatArrayOf(
+                params[0], 0f, 0f, 0f, params[3],
+                0f, params[1], 0f, 0f, params[4],
+                0f, 0f, params[2], 0f, params[5],
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        ),
+    )
+}
+
+/**
+ * Builds a ColorFilter for OpenStreetMap fallback tiles.
+ * Dark-mode fallback tiles are already pixel-remapped at decode time, so only a light theme
+ * harmonizing tint is needed; light-mode tiles get a contrast boost so pale roads stand out.
+ */
+internal fun buildOsmFallbackTileFilter(
+    isDark: Boolean,
+    dashboardTheme: DashboardTheme,
+): ColorFilter {
+    val matrix = if (isDark) {
+        val (rOff, gOff, bOff) = when (dashboardTheme) {
+            DashboardTheme.CLASSIC -> floatArrayOf(0f, 3f, 8f)
+            DashboardTheme.PERFORMANCE -> floatArrayOf(7f, 1f, 2f)
+            DashboardTheme.EMERALD_EV -> floatArrayOf(0f, 6f, 4f)
+            DashboardTheme.AMBER_RETRO -> floatArrayOf(10f, 4f, -4f)
+            DashboardTheme.POLESTAR -> floatArrayOf(3f, 3f, 9f)
+        }
+        floatArrayOf(
+            1.06f, 0f, 0f, 0f, rOff,
+            0f, 1.06f, 0f, 0f, gOff,
+            0f, 0f, 1.06f, 0f, bOff,
+            0f, 0f, 0f, 1f, 0f,
+        )
+    } else {
+        // Subtle contrast & saturation boost so #FFFFFF minor roads separate cleanly from #F2EFE9 land.
+        val contrast = 1.14f
+        val offset = -24f
+        floatArrayOf(
+            contrast, 0f, 0f, 0f, offset,
+            0f, contrast, 0f, 0f, offset,
+            0f, 0f, contrast, 0f, offset,
+            0f, 0f, 0f, 1f, 0f,
+        )
+    }
+    return ColorFilter.colorMatrix(ColorMatrix(matrix))
 }

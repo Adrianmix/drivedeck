@@ -64,11 +64,11 @@
     <string name="app_settings_cat_themes">Themes</string>
     <string name="app_settings_cat_themes_desc">Cockpit layouts, color palettes, and card geometry</string>
     <string name="app_settings_cat_driving">Driving</string>
-    <string name="app_settings_cat_driving_desc">Speedometer units and speed limit ring alerts</string>
+    <string name="app_settings_cat_driving_desc">Speedometer units, alerts, Drive Journal, map module &amp; offline areas</string>
     <string name="app_settings_cat_media">Media</string>
-    <string name="app_settings_cat_media_desc">Audio visualizer style and player/navigation sync</string>
+    <string name="app_settings_cat_media_desc">Audio visualizer style, player controls &amp; playback automation</string>
     <string name="app_settings_cat_system">System</string>
-    <string name="app_settings_cat_system_desc">Default apps, quick shelf, and home launcher</string>
+    <string name="app_settings_cat_system_desc">Default apps, quick shelf, home launcher, boot &amp; battery settings</string>
     <string name="app_settings_cat_about">About</string>
     <string name="app_settings_cat_about_desc">App overview, support contact, and release changelog</string>
     <string name="app_settings_section_layout">Screen &amp; Layout</string>
@@ -577,7 +577,7 @@
     <string name="cd_open_browse_folder">Open %1$s</string>
 
     <string name="app_settings_cat_diagnostics">Diagnostics</string>
-    <string name="app_settings_cat_diagnostics_desc">Media queue, Poweramp API, and browser service checks</string>
+    <string name="app_settings_cat_diagnostics_desc">Device RAM, permissions, GPS, network, map cache &amp; media checks</string>
     <string name="diagnostics_run_check">Run Check</string>
     <string name="diagnostics_copy_report">Copy Report</string>
     <string name="diagnostics_report_copied">Diagnostics report copied</string>
@@ -606,7 +606,7 @@
 
     <!-- v3.7 Performance Mode -->
     <string name="app_settings_performance_mode">Performance Mode</string>
-    <string name="app_settings_performance_mode_desc">Lighter animations, shadows &amp; artwork memory for smoother scrolling (Auto enables on ≤ 2 GB RAM)</string>
+    <string name="app_settings_performance_mode_desc">Lighter animations, shadows, map tiles &amp; artwork memory for smoother scrolling (Auto enables on ≤ 2 GB RAM)</string>
     <string name="app_settings_performance_auto">Auto</string>
     <string name="app_settings_performance_on">On</string>
     <string name="app_settings_performance_off">Off</string>
@@ -711,4 +711,53 @@
     <string name="app_settings_changelog_v3_14_item_1">Added a compass North button on the map that shows true North while rotating and toggles between North-up and heading-up Driving Mode</string>
     <string name="app_settings_changelog_v3_14_item_2">Added a smooth loading screen when launching the map so weaker head units show progress while initial map tiles and GPS load</string>
     <string name="app_settings_changelog_v3_14_item_3">Removed the © OpenStreetMap label from the map canvas and moved full OpenStreetMap attribution into App Settings → About</string>
+
+    <!-- v3.15 Expanded Diagnostics -->
+    <string name="diagnostics_map_cache_cleared">Map tile cache cleared</string>
+    <string name="diagnostics_enabled">Enabled</string>
+    <string name="diagnostics_disabled">Disabled</string>
+    <string name="diagnostics_section_device">Device &amp; Performance</string>
+    <string name="diagnostics_label_ram">RAM Free</string>
+    <string name="diagnostics_label_perf_mode">Perf Mode</string>
+    <string name="diagnostics_label_android">Android</string>
+    <string name="diagnostics_label_device">Device</string>
+    <string name="diagnostics_label_low_ram">Low-RAM detected</string>
+    <string name="diagnostics_label_tile_ram_cap">Map tile memory cap</string>
+    <string name="diagnostics_tile_cap_value">%1$d tiles</string>
+    <string name="diagnostics_section_health">Head-Unit Health &amp; Permissions</string>
+    <string name="diagnostics_label_default_home">Default Home App</string>
+    <string name="diagnostics_label_battery">Battery Optimization</string>
+    <string name="diagnostics_battery_unrestricted">Unrestricted (recommended)</string>
+    <string name="diagnostics_battery_optimized">Optimized — vendor may close app</string>
+    <string name="diagnostics_label_launch_on_boot">Launch on Boot</string>
+    <string name="diagnostics_label_location_perm">Location permission</string>
+    <string name="diagnostics_label_bluetooth_perm">Bluetooth permission</string>
+    <string name="diagnostics_label_audio_perm">Audio visualizer permission</string>
+    <string name="diagnostics_section_gps_network">GPS, Network &amp; Weather</string>
+    <string name="diagnostics_label_gps">GPS</string>
+    <string name="diagnostics_label_network">Network</string>
+    <string name="diagnostics_label_weather">Weather</string>
+    <string name="diagnostics_label_network_type">Network type</string>
+    <string name="diagnostics_label_coordinates">Coordinates</string>
+    <string name="diagnostics_label_altitude">Altitude</string>
+    <string name="diagnostics_label_weather_provider">Weather provider</string>
+    <string name="diagnostics_label_weather_location">Weather location</string>
+    <string name="diagnostics_label_weather_age">Weather updated</string>
+    <string name="diagnostics_section_map_cache">Map &amp; Offline Cache</string>
+    <string name="diagnostics_map_cache_title">Cached Map Tiles</string>
+    <string name="diagnostics_map_cache_subtitle">%1$d tiles · %2$s stored on device</string>
+    <string name="diagnostics_clear_cache_action">Clear Cache</string>
+    <string name="diagnostics_label_map_module">Built-in map module</string>
+    <string name="diagnostics_label_tile_source">Active tile source</string>
+    <string name="diagnostics_label_offline_packs">Offline data</string>
+    <string name="diagnostics_label_auto_wake">Auto-wake closed player</string>
+    <string name="diagnostics_label_last_player">Last known player</string>
+    <string name="diagnostics_label_notif_fallback">Notification fallback</string>
+    <string name="diagnostics_label_broadcast_fallback">Legacy broadcast fallback</string>
+
+    <string name="app_settings_changelog_v3_15_date">2026-12-27</string>
+    <string name="app_settings_changelog_v3_15_item_1">Fixed map road and river colors in dark mode, light mode, and all 5 cockpit themes by switching to CARTO Dark Matter / Voyager tiles with a proper pixel-level OSM dark remapper (keeping minor roads crisp and rivers blue)</string>
+    <string name="app_settings_changelog_v3_15_item_2">Expanded Performance Mode across the map, Player/Map pager, offline area chips, media glow, and Settings tabs/chips — eliminating shadows, fading transitions, and map grid strokes when active</string>
+    <string name="app_settings_changelog_v3_15_item_3">Expanded App Settings → Diagnostics beyond music with Device &amp; Performance, Head-Unit Health &amp; Permissions, GPS/Network/Weather, Map &amp; Offline Cache (with Clear Cache), legacy media fallbacks, and a full copyable report</string>
+    <string name="app_settings_changelog_v3_15_item_4">Updated App Settings descriptions, populated Material 3 surface container tokens across all 5 themes, and fixed stale map user-agent version and unused imports</string>
 </resources>

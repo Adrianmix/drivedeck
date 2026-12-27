@@ -68,9 +68,9 @@ import com.example.media.MediaBrowserItemState
 import com.example.media.MediaDiagnosticsState
 import com.example.media.MediaPlaybackState
 import com.example.media.MediaTrackHistoryItem
-import androidx.compose.ui.graphics.ImageBitmap
 import com.example.navigation.GeoPoint
 import com.example.navigation.NavigationNotificationState
+import com.example.navigation.OsmCachedTile
 import com.example.navigation.OsmMapUiState
 import com.example.navigation.OsmSearchResult
 import com.example.navigation.PhoneNotificationState
@@ -80,6 +80,7 @@ import com.example.system.OfflineCityPack
 import com.example.system.OfflineDownloadState
 import com.example.system.OfflineWeatherCache
 import com.example.system.ShamsiDate
+import com.example.system.SystemDiagnosticsState
 import com.example.system.WeatherTracker
 import kotlinx.coroutines.flow.StateFlow
 import com.example.ui.components.AppDrawerOverlay
@@ -108,6 +109,7 @@ fun DriveDeckDashboard(
     state: LauncherUiState,
     audioSpectrumFlow: StateFlow<AudioSpectrumState>,
     mediaPositionMsFlow: StateFlow<Long>,
+    systemDiagnosticsFlow: StateFlow<SystemDiagnosticsState>,
     mediaDiagnosticsFlow: StateFlow<MediaDiagnosticsState>,
     navigationNotificationFlow: StateFlow<NavigationNotificationState>,
     phoneNotificationsFlow: StateFlow<List<PhoneNotificationState>>,
@@ -117,8 +119,9 @@ fun DriveDeckDashboard(
     offlineDownloadStateFlow: StateFlow<OfflineDownloadState>,
     osmMapStateFlow: StateFlow<OsmMapUiState>,
     osmTileVersionFlow: StateFlow<Long>,
-    getCachedOsmTile: (Int, Int, Int) -> ImageBitmap?,
-    onRequestOsmTile: (Int, Int, Int) -> Unit,
+    getCachedOsmTile: (Int, Int, Int, Boolean) -> OsmCachedTile?,
+    onRequestOsmTile: (Int, Int, Int, Boolean) -> Unit,
+    onClearOsmTileCache: () -> Unit,
     onOsmQueryChange: (String) -> Unit,
     onOsmSearchSubmit: () -> Unit,
     onOsmClearSearch: () -> Unit,
@@ -867,6 +870,7 @@ fun DriveDeckDashboard(
                             visualizerColorMode = state.settings.visualizerColorMode,
                             visualizerManualColorArgb = state.settings.visualizerManualColorArgb,
                             audioSpectrumFlow = audioSpectrumFlow,
+                            systemDiagnosticsFlow = systemDiagnosticsFlow,
                             mediaDiagnosticsFlow = mediaDiagnosticsFlow,
                             offlineCitiesFlow = offlineCitiesFlow,
                             offlineWeatherCacheFlow = offlineWeatherCacheFlow,
@@ -952,6 +956,7 @@ fun DriveDeckDashboard(
                             onOpenSystemSettings = onOpenSystemSettings,
                             onRunMediaDiagnostics = onRunMediaDiagnostics,
                             onRequestPowerampAccess = onRequestPowerampAccess,
+                            onClearMapCache = onClearOsmTileCache,
                             onCopyDiagnosticsReport = onCopyDiagnosticsReport,
                             onSelectOfflineRadius = onSelectOfflineRadius,
                             onDownloadOfflineArea = onDownloadOfflineArea,
@@ -1389,8 +1394,8 @@ private fun ReactiveMediaCard(
     showNext: Boolean,
     showRepeat: Boolean,
     showEqButton: Boolean,
-    getCachedOsmTile: (Int, Int, Int) -> ImageBitmap?,
-    onRequestOsmTile: (Int, Int, Int) -> Unit,
+    getCachedOsmTile: (Int, Int, Int, Boolean) -> OsmCachedTile?,
+    onRequestOsmTile: (Int, Int, Int, Boolean) -> Unit,
     onOsmQueryChange: (String) -> Unit,
     onOsmSearchSubmit: () -> Unit,
     onOsmClearSearch: () -> Unit,

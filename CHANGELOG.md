@@ -4,6 +4,21 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.15] (versionCode 27) — 2026-12-27
+
+Theme-aware map coloring, expanded Diagnostics, wider Performance Mode coverage, and App Settings polish.
+
+### Fixed
+- **Map Colors Across Dark, Light & All 5 Themes:** Switched primary keyless map tiles to **CARTO Dark Matter** (dark mode) and **CARTO Voyager** (light mode) with OpenStreetMap mirrors as fallback, replaced the naive RGB-inversion matrix with a pixel-level dark remapper (`OsmMapMath.transformOsmDarkTilePixel`) so minor roads remain crisp and rivers stay blue, added per-theme subtle color tinting, and updated route casing and GPS puck contrast for both light and dark modes.
+- **Material 3 Theme Surface Containers & Cleanup:** Populated `surfaceContainerLowest..Highest`, `outlineVariant`, and `errorContainer`/`onErrorContainer` across all 5 themes × Light/Dark, switched the map tile `USER_AGENT` to `BuildConfig.VERSION_NAME`, and removed unused imports and stale tab-count comments.
+
+### Changed
+- **Expanded Performance Mode:** Extended `DriveDeckTheme.isPerformanceMode` to the map (instant rotation snap, no placeholder grid lines, zero shadow elevation on floating pills/cards, faster loading overlay), **Player | Map** pager (`scrollToPage` + `0 ms` tab transitions), Offline Areas chips, Media ambient glow, and App Settings tabs/chips/segmented controls, with tighter low-RAM tile memory/disk caps.
+- **Updated App Settings Descriptions:** Refreshed **Driving**, **Media**, **System**, **Diagnostics**, and **Performance Mode** descriptions to match the latest modules and controls.
+
+### Added
+- **Expanded Head-Unit Diagnostics:** Upgraded **App Settings → Diagnostics** with **Device & Performance** (free/total RAM, low-RAM flag, Perf Mode, map tile RAM cap), **Head-Unit Health & Permissions** (clickable **Default Home App** and **Battery Optimization** rows, boot/location/Bluetooth/audio status), **GPS, Network & Weather** (fix, coordinates, altitude, network type, weather provider/location/age), **Map & Offline Cache** (tile count, storage size, active source, offline packs, and **Clear Cache**), **Legacy Media Fallbacks** (auto-wake, last known player, notification & legacy broadcast fallbacks), and a unified full diagnostics report.
+
 ## [3.14] (versionCode 26) — 2026-12-26
 
 Map usability and polish update: adds a compass **North** button, a smooth loading screen for slower head units, and moves the OpenStreetMap credit off the map into **App Settings → About**.

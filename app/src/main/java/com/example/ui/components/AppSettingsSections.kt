@@ -533,10 +533,11 @@ internal fun DrivingSettingsSection(
                                     } else {
                                         "$preset $unitLabel"
                                     }
+                                    val isPerfMode = DriveDeckTheme.isPerformanceMode
                                     val bg by animateColorAsState(
                                         targetValue = if (isSelected) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.surface,
-                                        animationSpec = tween(150),
+                                        animationSpec = tween(if (isPerfMode) 0 else 150),
                                         label = "preset_bg",
                                     )
                                     val interaction = remember { MutableInteractionSource() }
@@ -1643,10 +1644,11 @@ private fun VisualizerShowcaseTile(
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     val tileShape = RoundedCornerShape(16.dp)
     val borderColor by animateColorAsState(
         targetValue = if (isSelected) MaterialTheme.colorScheme.primary else autoColors.cardBorder,
-        animationSpec = tween(160),
+        animationSpec = tween(if (isPerfMode) 0 else 160),
         label = "viz_border",
     )
     val interaction = remember { MutableInteractionSource() }
@@ -1734,6 +1736,7 @@ internal fun <T> SettingsSegmentedControl(
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
@@ -1746,7 +1749,7 @@ internal fun <T> SettingsSegmentedControl(
             val isSelected = value == selected
             val bg by animateColorAsState(
                 targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                animationSpec = tween(150),
+                animationSpec = tween(if (isPerfMode) 0 else 150),
                 label = "seg_bg",
             )
             val interaction = remember { MutableInteractionSource() }

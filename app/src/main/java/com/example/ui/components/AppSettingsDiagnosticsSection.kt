@@ -15,8 +15,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Refresh
@@ -42,17 +45,25 @@ import com.example.R
 import com.example.media.MediaDiagnosticsState
 import com.example.media.MediaQueueSource
 import com.example.media.VisualizerCaptureStatus
-import com.example.media.formatMediaDiagnosticsReport
+import com.example.system.OfflineAreaUtils
+import com.example.system.SystemDiagnosticsState
+import com.example.system.formatDiagnosticsAge
+import com.example.system.formatFullDiagnosticsReport
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.TabularFigures
+import java.util.Locale
 
 @Composable
 internal fun DiagnosticsSettingsSection(
+    systemDiagnostics: SystemDiagnosticsState,
     diagnostics: MediaDiagnosticsState,
     visualizerCaptureStatus: VisualizerCaptureStatus,
     onRunDiagnostics: () -> Unit,
     onRequestPowerampAccess: () -> Unit,
+    onClearMapCache: () -> Unit,
+    onOpenDefaultLauncherSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
     onCopyReport: (String) -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
@@ -62,6 +73,11 @@ internal fun DiagnosticsSettingsSection(
         VisualizerCaptureStatus.UNAVAILABLE -> stringResource(R.string.visualizer_status_unavailable)
         VisualizerCaptureStatus.IDLE -> stringResource(R.string.visualizer_status_idle)
     }
+    val grantedText = stringResource(R.string.app_settings_media_granted)
+    val missingText = stringResource(R.string.app_settings_media_missing)
+    val enabledText = stringResource(R.string.diagnostics_enabled)
+    val disabledText = stringResource(R.string.diagnostics_disabled)
+    val noneText = stringResource(R.string.diagnostics_none)
 
     LaunchedEffect(Unit) {
         onRunDiagnostics()
@@ -102,8 +118,9 @@ internal fun DiagnosticsSettingsSection(
 
             FilledTonalButton(
                 onClick = {
-                    val report = formatMediaDiagnosticsReport(
-                        state = diagnostics,
+                    val report = formatFullDiagnosticsReport(
+                        system = systemDiagnostics,
+                        media = diagnostics,
                         visualizerStatus = visualizerLabel,
                         appVersion = BuildConfig.VERSION_NAME,
                         buildNumber = BuildConfig.VERSION_CODE,
@@ -131,7 +148,244 @@ internal fun DiagnosticsSettingsSection(
             }
         }
 
-        // Active Media Session & Queue Summary
+        // Device & Performance
+        SettingsGroupCard(title = stringResource(R.string.diagnostics_section_device)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    DiagnosticPill(
+                        label = stringResource(R.string.diagnostics_label_ram),
+                        value = if (systemDiagnostics.totalRamMb > 0L) {
+                            "${systemDiagnostics.availableRamMb}/${systemDiagnostics.totalRamMb} MB"
+                        } else {
+                            noneText
+                        },
+                        accent = if (systemDiagnostics.isLowRamDetected) autoColors.statusWarning else autoColors.statusSuccess,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DiagnosticPill(
+                        label = stringResource(R.string.diagnostics_label_perf_mode),
+                        value = "${systemDiagnostics.performanceModeSetting} · ${if (systemDiagnostics.isPerformanceModeActive) enabledText else disabledText}",
+                        accent = if (systemDiagnostics.isPerformanceModeActive) MaterialTheme.colorScheme.primary else autoColors.gaugeGlow,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DiagnosticPill(
+                        label = stringResource(R.string.diagnostics_label_android),
+                        value = "API ${systemDiagnostics.sdkInt.takeIf { it > 0 } ?: "?"}",
+                        accent = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                HorizontalDivider(thickness = 1.dp, color = autoColors.cardBorder)
+
+                val deviceName = listOf(systemDiagnostics.manufacturer, systemDiagnostics.model)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+                    .ifBlank { noneText }
+                DiagnosticInfoRow(
+                    label = stringResource(R.string.diagnostics_label_device),
+                    value = deviceName,
+                )
+                DiagnosticInfoRow(
+                    label = stringResource(R.string.diagnostics_label_low_ram),
+                    value = buildString {
+                        append(if (systemDiagnostics.isLowRamDetected) enabledText else disabledText)
+                        if (systemDiagnostics.isLowRamFlag) append(" (OS flag)")
+                    },
+                )
+                if (systemDiagnostics.mapMemoryTileLimit > 0) {
+                    DiagnosticInfoRow(
+                        label = stringResource(R.string.diagnostics_label_tile_ram_cap),
+                        value = stringResource(
+                            R.string.diagnostics_tile_cap_value,
+                            systemDiagnostics.mapMemoryTileLimit,
+                        ),
+                    )
+                }
+            }
+        }
+
+        // Head-Unit Health & Permissions
+        SettingsGroupCard(title = stringResource(R.string.diagnostics_section_health)) {
+            SettingsRowItem(
+                icon = Icons.Rounded.Home,
+                title = stringResource(R.string.diagnostics_label_default_home),
+                subtitle = if (systemDiagnostics.isDefaultHomeApp) enabledText else missingText,
+                onClick = onOpenDefaultLauncherSettings,
+                testTag = "diagnostics_default_home_row",
+            ) {
+                ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
+            }
+            SettingsHairlineDivider()
+            SettingsRowItem(
+                icon = Icons.Rounded.BatteryChargingFull,
+                title = stringResource(R.string.diagnostics_label_battery),
+                subtitle = if (systemDiagnostics.isBatteryUnrestricted) {
+                    stringResource(R.string.diagnostics_battery_unrestricted)
+                } else {
+                    stringResource(R.string.diagnostics_battery_optimized)
+                },
+                onClick = onOpenBatterySettings,
+                testTag = "diagnostics_battery_row",
+            ) {
+                ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
+            }
+            HorizontalDivider(thickness = 1.dp, color = autoColors.cardBorder)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DiagnosticInfoRow(
+                    label = stringResource(R.string.diagnostics_label_launch_on_boot),
+                    value = if (systemDiagnostics.launchOnBootEnabled) enabledText else disabledText,
+                )
+                DiagnosticInfoRow(
+                    label = stringResource(R.string.diagnostics_label_notification_access),
+                    value = if (systemDiagnostics.hasNotificationAccess) grantedText else missingText,
+                )
+                DiagnosticInfoRow(
+                    label = stringResource(R.string.diagnostics_label_location_perm),
+                    value = if (systemDiagnostics.hasLocationPermission) grantedText else missingText,
+                )
+                DiagnosticInfoRow(
+                    label = stringResource(R.string.diagnostics_label_bluetooth_perm),
+                    value = if (systemDiagnostics.hasBluetoothPermission) grantedText else missingText,
+                )
+                DiagnosticInfoRow(
+                    label = stringResource(R.string.diagnostics_label_audio_perm),
+                    value = if (systemDiagnostics.hasAudioPermission) grantedText else missingText,
+                )
+            }
+        }
+
+        // GPS, Network & Weather
+        SettingsGroupCard(title = stringResource(R.string.diagnostics_section_gps_network)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    DiagnosticPill(
+                        label = stringResource(R.string.diagnostics_label_gps),
+                        value = systemDiagnostics.gpsStatusLabel,
+                        accent = if (systemDiagnostics.hasGpsFix) autoColors.statusSuccess else autoColors.statusWarning,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DiagnosticPill(
+                        label = stringResource(R.string.diagnostics_label_network),
+                        value = systemDiagnostics.networkStatusLabel,
+                        accent = if (systemDiagnostics.networkStatusLabel.equals("Online", ignoreCase = true)) {
+                            autoColors.statusSuccess
+                        } else {
+                            autoColors.statusWarning
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    DiagnosticPill(
+                        label = stringResource(R.string.diagnostics_label_weather),
+                        value = systemDiagnostics.weatherStatusLabel,
+                        accent = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                HorizontalDivider(thickness = 1.dp, color = autoColors.cardBorder)
+
+                DiagnosticInfoRow(
+                    label = stringResource(R.string.diagnostics_label_network_type),
+                    value = systemDiagnostics.networkTypeLabel,
+                )
+                if (systemDiagnostics.latitude != null && systemDiagnostics.longitude != null) {
+                    DiagnosticInfoRow(
+                        label = stringResource(R.string.diagnostics_label_coordinates),
+                        value = String.format(
+                            Locale.US,
+                            "%.4f, %.4f",
+                            systemDiagnostics.latitude,
+                            systemDiagnostics.longitude,
+                        ),
+                    )
+                }
+                if (systemDiagnostics.altitudeMeters != null) {
+                    DiagnosticInfoRow(
+                        label = stringResource(R.string.diagnostics_label_altitude),
+                        value = String.format(Locale.US, "%.0f m", systemDiagnostics.altitudeMeters),
+                    )
+                }
+                if (systemDiagnostics.weatherProvider.isNotBlank()) {
+                    DiagnosticInfoRow(
+                        label = stringResource(R.string.diagnostics_label_weather_provider),
+                        value = systemDiagnostics.weatherProvider,
+                    )
+                }
+                if (systemDiagnostics.weatherLocation.isNotBlank()) {
+                    DiagnosticInfoRow(
+                        label = stringResource(R.string.diagnostics_label_weather_location),
+                        value = systemDiagnostics.weatherLocation,
+                    )
+                }
+                if (systemDiagnostics.weatherLastUpdatedMs > 0L) {
+                    DiagnosticInfoRow(
+                        label = stringResource(R.string.diagnostics_label_weather_age),
+                        value = formatDiagnosticsAge(systemDiagnostics.weatherLastUpdatedMs),
+                    )
+                }
+            }
+        }
+
+        // Map & Offline Cache
+        SettingsGroupCard(title = stringResource(R.string.diagnostics_section_map_cache)) {
+            SettingsRowItem(
+                icon = Icons.Rounded.DeleteSweep,
+                title = stringResource(R.string.diagnostics_map_cache_title),
+                subtitle = stringResource(
+                    R.string.diagnostics_map_cache_subtitle,
+                    systemDiagnostics.mapTileCacheCount,
+                    OfflineAreaUtils.formatStorageSize(systemDiagnostics.mapTileCacheBytes),
+                ),
+                onClick = onClearMapCache,
+                testTag = "diagnostics_clear_map_cache_row",
+            ) {
+                ActionPillLabel(label = stringResource(R.string.diagnostics_clear_cache_action))
+            }
+            HorizontalDivider(thickness = 1.dp, color = autoColors.cardBorder)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DiagnosticInfoRow(
+                    label = stringResource(R.string.diagnostics_label_map_module),
+                    value = if (systemDiagnostics.mapModuleEnabled) enabledText else disabledText,
+                )
+                DiagnosticInfoRow(
+                    label = stringResource(R.string.diagnostics_label_tile_source),
+                    value = systemDiagnostics.mapTileSource.ifBlank { noneText },
+                )
+                DiagnosticInfoRow(
+                    label = stringResource(R.string.diagnostics_label_offline_packs),
+                    value = "${systemDiagnostics.offlineCityCount} · ${systemDiagnostics.offlineWeatherHours}h weather · ${systemDiagnostics.autoCachedStreetCount} streets",
+                )
+            }
+        }
+
+        // Active Media Session & Queue Summary + Legacy Fallbacks
         SettingsGroupCard(title = stringResource(R.string.diagnostics_section_session)) {
             Column(
                 modifier = Modifier
@@ -145,7 +399,7 @@ internal fun DiagnosticsSettingsSection(
                 ) {
                     DiagnosticPill(
                         label = stringResource(R.string.diagnostics_label_player),
-                        value = diagnostics.activeAppName.ifBlank { stringResource(R.string.diagnostics_none) },
+                        value = diagnostics.activeAppName.ifBlank { noneText },
                         accent = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f),
                     )
@@ -173,19 +427,35 @@ internal fun DiagnosticsSettingsSection(
 
                 DiagnosticInfoRow(
                     label = stringResource(R.string.diagnostics_label_package),
-                    value = diagnostics.activePackage.ifBlank { stringResource(R.string.diagnostics_none) },
-                )
-                DiagnosticInfoRow(
-                    label = stringResource(R.string.diagnostics_label_notification_access),
-                    value = if (diagnostics.hasNotificationAccess) {
-                        stringResource(R.string.app_settings_media_granted)
-                    } else {
-                        stringResource(R.string.app_settings_media_missing)
-                    },
+                    value = diagnostics.activePackage.ifBlank { noneText },
                 )
                 DiagnosticInfoRow(
                     label = stringResource(R.string.diagnostics_label_visualizer),
                     value = visualizerLabel,
+                )
+                DiagnosticInfoRow(
+                    label = stringResource(R.string.diagnostics_label_auto_wake),
+                    value = if (systemDiagnostics.autoWakePlayerEnabled) enabledText else disabledText,
+                )
+                DiagnosticInfoRow(
+                    label = stringResource(R.string.diagnostics_label_last_player),
+                    value = systemDiagnostics.lastKnownMediaPackage.ifBlank { noneText },
+                )
+                DiagnosticInfoRow(
+                    label = stringResource(R.string.diagnostics_label_notif_fallback),
+                    value = if (systemDiagnostics.legacyNotificationActive) {
+                        systemDiagnostics.legacyNotificationSummary.ifBlank { enabledText }
+                    } else {
+                        disabledText
+                    },
+                )
+                DiagnosticInfoRow(
+                    label = stringResource(R.string.diagnostics_label_broadcast_fallback),
+                    value = if (systemDiagnostics.legacyBroadcastActive) {
+                        systemDiagnostics.legacyBroadcastSummary.ifBlank { enabledText }
+                    } else {
+                        disabledText
+                    },
                 )
             }
         }
@@ -264,7 +534,7 @@ internal fun DiagnosticsSettingsSection(
                 DiagnosticInfoRow(
                     label = stringResource(R.string.diagnostics_label_services),
                     value = diagnostics.browserServicesFound
-                        .ifEmpty { listOf(stringResource(R.string.diagnostics_none)) }
+                        .ifEmpty { listOf(noneText) }
                         .joinToString("\n"),
                 )
                 if (diagnostics.browserRootId.isNotBlank()) {
@@ -276,7 +546,7 @@ internal fun DiagnosticsSettingsSection(
                 DiagnosticInfoRow(
                     label = stringResource(R.string.diagnostics_label_root_folders),
                     value = diagnostics.browserRootFolders
-                        .ifEmpty { listOf(stringResource(R.string.diagnostics_none)) }
+                        .ifEmpty { listOf(noneText) }
                         .joinToString(" · "),
                 )
                 if (diagnostics.lastError.isNotBlank()) {

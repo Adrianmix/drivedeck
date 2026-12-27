@@ -84,6 +84,7 @@ import com.example.media.MediaDiagnosticsState
 import com.example.system.OfflineCityPack
 import com.example.system.OfflineDownloadState
 import com.example.system.OfflineWeatherCache
+import com.example.system.SystemDiagnosticsState
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.TabularFigures
@@ -152,6 +153,7 @@ fun AppSettingsOverlay(
     visualizerColorMode: VisualizerColorMode,
     visualizerManualColorArgb: Long,
     audioSpectrumFlow: StateFlow<AudioSpectrumState>,
+    systemDiagnosticsFlow: StateFlow<SystemDiagnosticsState>,
     mediaDiagnosticsFlow: StateFlow<MediaDiagnosticsState>,
     offlineCitiesFlow: StateFlow<List<OfflineCityPack>>,
     offlineWeatherCacheFlow: StateFlow<OfflineWeatherCache>,
@@ -231,6 +233,7 @@ fun AppSettingsOverlay(
     onOpenSystemSettings: () -> Unit,
     onRunMediaDiagnostics: () -> Unit,
     onRequestPowerampAccess: () -> Unit,
+    onClearMapCache: () -> Unit,
     onCopyDiagnosticsReport: (String) -> Unit,
     onSelectOfflineRadius: (Int) -> Unit,
     onDownloadOfflineArea: () -> Unit,
@@ -327,7 +330,7 @@ fun AppSettingsOverlay(
             val contentPadV = if (compactHeight) 10.dp else 14.dp
 
             Column(modifier = Modifier.fillMaxSize()) {
-                // Unified top automotive console header with all 5 tabs always visible
+                // Unified top automotive console header with all 7 category tabs
                 SettingsConsoleHeader(
                     wideHeader = wideHeader,
                     compactHeight = compactHeight,
@@ -520,6 +523,7 @@ fun AppSettingsOverlay(
                             )
 
                             SettingsCategory.DIAGNOSTICS -> {
+                                val sysDiag by systemDiagnosticsFlow.collectAsStateWithLifecycle()
                                 val diagnostics by mediaDiagnosticsFlow.collectAsStateWithLifecycle()
                                 val captureStatusFlow = remember(audioSpectrumFlow) {
                                     audioSpectrumFlow.map { it.captureStatus }.distinctUntilChanged()
@@ -528,10 +532,14 @@ fun AppSettingsOverlay(
                                     initialValue = audioSpectrumFlow.value.captureStatus,
                                 )
                                 DiagnosticsSettingsSection(
+                                    systemDiagnostics = sysDiag,
                                     diagnostics = diagnostics,
                                     visualizerCaptureStatus = captureStatus,
                                     onRunDiagnostics = onRunMediaDiagnostics,
                                     onRequestPowerampAccess = onRequestPowerampAccess,
+                                    onClearMapCache = onClearMapCache,
+                                    onOpenDefaultLauncherSettings = onOpenDefaultLauncherSettings,
+                                    onOpenBatterySettings = onOpenBatterySettings,
                                     onCopyReport = onCopyDiagnosticsReport,
                                 )
                             }
@@ -580,7 +588,7 @@ private fun SettingsConsoleHeader(
         ) {
             SettingsBrandEmblem(compact = compactHeight)
 
-            // Centered capsule tab dock keeping all 5 tabs immediately visible
+            // Centered scrollable capsule tab dock for all 7 settings categories
             Row(
                 modifier = Modifier
                     .weight(1f)
@@ -746,13 +754,14 @@ private fun HeaderCategoryTab(
     standalone: Boolean = false,
 ) {
     val autoColors = DriveDeckTheme.colors
+    val isPerfMode = DriveDeckTheme.isPerformanceMode
     val bgColor by animateColorAsState(
         targetValue = when {
             selected -> MaterialTheme.colorScheme.primary
             standalone -> MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
             else -> Color.Transparent
         },
-        animationSpec = tween(170),
+        animationSpec = tween(if (isPerfMode) 0 else 170),
         label = "header_tab_bg_${category.name}",
     )
     val contentColor by animateColorAsState(
@@ -761,7 +770,7 @@ private fun HeaderCategoryTab(
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = tween(170),
+        animationSpec = tween(if (isPerfMode) 0 else 170),
         label = "header_tab_fg_${category.name}",
     )
     val interaction = remember { MutableInteractionSource() }
