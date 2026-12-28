@@ -4,6 +4,21 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.25] (versionCode 37) — 2026-12-28
+
+Clean, readable dark-mode street labels with zero black-outline ringing.
+
+### Fixed
+- **Dark-Mode Street Name Outline Ringing:** Made `OsmMapMath.transformOsmDarkTilePixel` strictly monotonic (`0..255` maps smoothly from bright off-white labels → visible slate-gray road casings → calm dark slate land → sleek dark asphalt/halos). Previously, dark text drawn over white roads passed through a non-monotonic valley, carving a jagged black outline around every letter (e.g., `Marina Drive` and Farsi street names).
+
+## [3.24] (versionCode 36) — 2026-12-28
+
+Readable street labels (Farsi & English) and smoother anti-aliased roads on high-DPI phones.
+
+### Fixed
+- **Readable Street Labels on High-DPI Phones:** Raised `tileScale` cap from `1.55f` to `2.75f` so `256 px` OpenStreetMap tiles render at true device-DPI physical size instead of shrinking to half-size specks on modern phones.
+- **Smoother Anti-Aliased Roads & Calm Highway Colors:** Softened the `lum 240..255` ramp in `OsmMapMath.transformOsmDarkTilePixel` (removing the steep `7.2×` edge cliff), widened hue feathering, calmed neon orange/yellow highway colors into muted amber/terracotta, and relaxed light/dark `buildOsmFallbackTileFilter` contrast so text halos and curved road edges stay clean instead of jagged or speckled.
+
 ## [3.23] (versionCode 35) — 2026-12-28
 
 Smoother map zooming, animated recenter countdown, and a bigger unobstructed navigation map.

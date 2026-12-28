@@ -859,4 +859,11 @@
     <string name="app_settings_changelog_v3_23_item_2">Animated recenter camera transition with a 5-second auto-recenter countdown ring on the recenter button when panning or zooming away during active navigation</string>
     <string name="app_settings_changelog_v3_23_item_3">Moved the active turn-by-turn maneuver banner fully off the map into the Live Navigation card (with auto-switch on start and inline Search, Steps, and Cancel buttons) for a bigger unobstructed map view</string>
     <string name="app_settings_changelog_v3_23_item_4">Fixed a release APK lint error in Auto Backup rules by removing redundant exclude entries</string>
+
+    <string name="app_settings_changelog_v3_24_date">2026-12-28</string>
+    <string name="app_settings_changelog_v3_24_item_1">Scaled OpenStreetMap tiles to true device DPI (up to 2.75x) so Farsi and English street names render at full readable size on high-DPI phones</string>
+    <string name="app_settings_changelog_v3_24_item_2">Smoothed the dark-mode tile tone curve, calmed highway colors, and relaxed light-mode contrast to eliminate jagged edges, halo ringing, and speckled highway noise</string>
+
+    <string name="app_settings_changelog_v3_25_date">2026-12-28</string>
+    <string name="app_settings_changelog_v3_25_item_1">Made dark-mode tile luminance strictly monotonic (white roads become sleek dark asphalt with crisp gray borders), completely removing the black outline ringing carved around street names like Marina Drive and Farsi road labels</string>
 </resources>

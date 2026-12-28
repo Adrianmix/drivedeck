@@ -1039,11 +1039,12 @@ class SpeedometerAndMediaTest {
         // Transparent pixel stays untouched
         assertEquals(0x00112233, OsmMapMath.transformOsmDarkTilePixel(0x00112233))
 
-        // Land (#F2EFE9) becomes dark slate; minor white road (#FFFFFF) stays strictly brighter than land
+        // Land (#F2EFE9) becomes dark slate; white road fill/halo (#FFFFFF) becomes sleek dark asphalt
+        // so dark street labels on white roads fade smoothly with zero black-outline ringing.
         val landOut = OsmMapMath.transformOsmDarkTilePixel(0xFFF2EFE9.toInt())
         val roadOut = OsmMapMath.transformOsmDarkTilePixel(0xFFFFFFFF.toInt())
-        assertTrue(lumOf(landOut) < 40)
-        assertTrue(lumOf(roadOut) > lumOf(landOut) + 60)
+        assertTrue(lumOf(landOut) < 45)
+        assertTrue(lumOf(roadOut) < lumOf(landOut))
 
         // River/water (#AAD3DF) remains blue-dominant instead of turning brown
         val waterOut = OsmMapMath.transformOsmDarkTilePixel(0xFFAAD3DF.toInt())
@@ -1062,15 +1063,17 @@ class SpeedometerAndMediaTest {
         val parkLabelOut = OsmMapMath.transformOsmDarkTilePixel(0xFF2A5C34.toInt())
         assertTrue(lumOf(parkLabelOut) > lumOf(parkFillOut) + 45)
 
-        // Road casing (#C6C6C6) stays dark & recessed instead of forming bright hollow double borders
+        // Road casing (#C6C6C6) stays visibly brighter than both land and dark asphalt lane
         val casingOut = OsmMapMath.transformOsmDarkTilePixel(0xFFC6C6C6.toInt())
-        assertTrue(lumOf(casingOut) < 40)
+        assertTrue(lumOf(casingOut) > lumOf(landOut) + 20)
+        assertTrue(lumOf(casingOut) > lumOf(roadOut) + 30)
 
-        // Anti-aliasing continuity across adjacent grayscale values (no abrupt jumps!)
+        // Strictly monotonic & smooth anti-aliasing across all grayscale values (no black trench!)
         var prevLum = lumOf(OsmMapMath.transformOsmDarkTilePixel(0xFF000000.toInt()))
         for (v in 1..255) {
             val curLum = lumOf(OsmMapMath.transformOsmDarkTilePixel((0xFF shl 24) or (v shl 16) or (v shl 8) or v))
-            assertTrue("Step jump at gray=$v: $prevLum -> $curLum", kotlin.math.abs(curLum - prevLum) <= 12)
+            assertTrue("Non-monotonic at gray=$v: $prevLum -> $curLum", curLum <= prevLum)
+            assertTrue("Step jump at gray=$v: $prevLum -> $curLum", prevLum - curLum <= 4)
             prevLum = curLum
         }
     }

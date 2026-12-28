@@ -251,7 +251,9 @@ fun OsmMapCard(
         }
     }
 
-    val tileScale = remember(density) { density.coerceIn(1.0f, 1.55f) }
+    // Scale 256px OSM tiles to device DPI (up to 2.75x) so Farsi and English street labels stay
+    // at natural readable physical size on modern phones instead of shrinking to half-size specks.
+    val tileScale = remember(density) { density.coerceIn(1.0f, 2.75f) }
     val zoomScaleFactor = 2.0.pow((displayZoom - tileZoom).toDouble()).toFloat()
     val effectiveTileScale = tileScale * zoomScaleFactor
 
@@ -2367,22 +2369,22 @@ internal fun buildOsmFallbackTileFilter(
 ): ColorFilter {
     val matrix = if (isDark) {
         val (rOff, gOff, bOff) = when (dashboardTheme) {
-            DashboardTheme.CLASSIC -> floatArrayOf(0f, 3f, 8f)
-            DashboardTheme.PERFORMANCE -> floatArrayOf(7f, 1f, 2f)
-            DashboardTheme.EMERALD_EV -> floatArrayOf(0f, 6f, 4f)
-            DashboardTheme.AMBER_RETRO -> floatArrayOf(10f, 4f, -4f)
-            DashboardTheme.POLESTAR -> floatArrayOf(3f, 3f, 9f)
+            DashboardTheme.CLASSIC -> floatArrayOf(0f, 2f, 5f)
+            DashboardTheme.PERFORMANCE -> floatArrayOf(5f, 1f, 2f)
+            DashboardTheme.EMERALD_EV -> floatArrayOf(0f, 4f, 3f)
+            DashboardTheme.AMBER_RETRO -> floatArrayOf(6f, 3f, -2f)
+            DashboardTheme.POLESTAR -> floatArrayOf(2f, 2f, 6f)
         }
         floatArrayOf(
-            1.02f, 0f, 0f, 0f, rOff,
-            0f, 1.02f, 0f, 0f, gOff,
-            0f, 0f, 1.02f, 0f, bOff,
+            1.00f, 0f, 0f, 0f, rOff,
+            0f, 1.00f, 0f, 0f, gOff,
+            0f, 0f, 1.00f, 0f, bOff,
             0f, 0f, 0f, 1f, 0f,
         )
     } else {
-        // Subtle contrast & saturation boost so #FFFFFF minor roads separate cleanly from #F2EFE9 land.
-        val contrast = 1.14f
-        val offset = -24f
+        // Gentle contrast lift keeps white minor roads visible without clipping anti-aliased text edges.
+        val contrast = 1.06f
+        val offset = -11f
         floatArrayOf(
             contrast, 0f, 0f, 0f, offset,
             0f, contrast, 0f, 0f, offset,

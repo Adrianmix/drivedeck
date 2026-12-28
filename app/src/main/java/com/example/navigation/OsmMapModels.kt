@@ -632,16 +632,14 @@ object OsmMapMath {
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
     /**
-     * Continuously remaps a bright standard OpenStreetMap tile pixel for dark cockpit themes
-     * with ZERO hard threshold jumps so Mapnik anti-aliasing on curved roads, highways,
-     * shorelines, and street labels stays smooth instead of jagged or speckled:
-     * - off-white land (#F2EFE9, lum ~239) -> deep dark slate (#12171F)
-     * - road casings (#A5A5A5–#C6C6C6, lum ~165–215) -> recessed dark slate (no hollow double lines!)
-     * - pure white minor roads (#FFFFFF, lum 255) -> solid crisp slate-silver (#667386)
-     * - warm highways/trunks -> smooth warm amber/coral with anti-aliased edges
-     * - water (#AAD3DF) -> deep blue fill with readable light cyan-blue river labels
-     * - parks/forests -> muted emerald fill with readable soft mint labels
-     * - dark labels/icons -> crisp light slate text
+     * Strictly monotonic dark-mode remapper for standard OpenStreetMap tiles:
+     * - Dark labels/icons (#000000–#444444) -> crisp bright off-white text
+     * - Road casings (#A5A5A5–#C6C6C6) -> clearly visible slate-gray street borders
+     * - Buildings (#D9D0C9) -> subtle elevated dark blocks
+     * - Off-white land (#F2EFE9) -> calm deep slate (#1F252E)
+     * - White road fills & text halos (#FFFFFF) -> sleek dark asphalt/halos (#11151C)
+     *   (eliminates the jagged black outline/trench carved around dark letters on white roads!)
+     * - Water, parks, and warm highways keep natural dark-mode blue, emerald, and amber tones.
      */
     fun transformOsmDarkTilePixel(argb: Int): Int {
         val a = argb ushr 24
@@ -655,79 +653,64 @@ object OsmMapMath {
 
         val lum = (r * 3 + g * 4 + b) / 8f
 
-        // 1) Continuous neutral tone curve (monotonically darkens casing/land, ramps white roads smoothly).
+        // 1) Strictly monotonic neutral curve (never dips dark and jumps back bright at lum 240..255).
+        // Ensures dark street names printed on white roads smoothly transition: bright letter ->
+        // mid-gray anti-aliased edge -> sleek dark asphalt, with zero black halo ringing.
         val nR: Float
         val nG: Float
         val nB: Float
         when {
-            lum < 75f -> {
-                val t = lum / 75f
-                nR = lerp(230f, 188f, t)
-                nG = lerp(236f, 196f, t)
-                nB = lerp(244f, 208f, t)
-            }
-            lum < 130f -> {
-                val t = (lum - 75f) / 55f
-                nR = lerp(188f, 102f, t)
-                nG = lerp(196f, 112f, t)
-                nB = lerp(208f, 126f, t)
+            lum < 85f -> {
+                val t = lum / 85f
+                nR = lerp(232f, 155f, t)
+                nG = lerp(236f, 162f, t)
+                nB = lerp(242f, 174f, t)
             }
             lum < 165f -> {
-                val t = (lum - 130f) / 35f
-                nR = lerp(102f, 28f, t)
-                nG = lerp(112f, 34f, t)
-                nB = lerp(126f, 43f, t)
+                val t = (lum - 85f) / 80f
+                nR = lerp(155f, 88f, t)
+                nG = lerp(162f, 96f, t)
+                nB = lerp(174f, 109f, t)
             }
-            lum < 215f -> {
-                val t = (lum - 165f) / 50f
-                nR = lerp(28f, 23f, t)
-                nG = lerp(34f, 29f, t)
-                nB = lerp(43f, 38f, t)
+            lum < 210f -> {
+                val t = (lum - 165f) / 45f
+                nR = lerp(88f, 50f, t)
+                nG = lerp(96f, 57f, t)
+                nB = lerp(109f, 67f, t)
             }
-            lum < 237f -> {
-                val t = (lum - 215f) / 22f
-                nR = lerp(23f, 18f, t)
-                nG = lerp(29f, 23f, t)
-                nB = lerp(38f, 31f, t)
-            }
-            lum < 244f -> {
-                val t = (lum - 237f) / 7f
-                nR = lerp(18f, 34f, t)
-                nG = lerp(23f, 42f, t)
-                nB = lerp(31f, 54f, t)
-            }
-            lum < 250f -> {
-                val t = (lum - 244f) / 6f
-                nR = lerp(34f, 66f, t)
-                nG = lerp(42f, 77f, t)
-                nB = lerp(54f, 93f, t)
+            lum < 240f -> {
+                val t = (lum - 210f) / 30f
+                nR = lerp(50f, 31f, t)
+                nG = lerp(57f, 37f, t)
+                nB = lerp(67f, 46f, t)
             }
             else -> {
-                val t = ((lum - 250f) / 5f).coerceIn(0f, 1f)
-                nR = lerp(66f, 102f, t)
-                nG = lerp(77f, 115f, t)
-                nB = lerp(93f, 134f, t)
+                val t = ((lum - 240f) / 15f).coerceIn(0f, 1f)
+                nR = lerp(31f, 17f, t)
+                nG = lerp(37f, 21f, t)
+                nB = lerp(46f, 28f, t)
             }
         }
 
-        // 2) Smooth hue weights (zero abrupt cutoffs between anti-aliased edge pixels).
-        val wWater = smoothstep(4f, 22f, bf - rf) * smoothstep(2f, 14f, gf - rf)
+        // 2) Smooth, wider hue feathering so water, park, and highway casings never stipple.
+        val wWater = smoothstep(4f, 24f, bf - rf) * smoothstep(2f, 16f, gf - rf)
         val waterTextT = smoothstep(60f, 195f, lum) // 0 = dark blue river label, 1 = light blue water fill
-        val wR = lerp(126f, 20f, waterTextT)
-        val wG = lerp(186f, 58f, waterTextT)
-        val wB = lerp(232f, 104f, waterTextT)
+        val wR = lerp(126f, 18f, waterTextT)
+        val wG = lerp(186f, 52f, waterTextT)
+        val wB = lerp(232f, 92f, waterTextT)
 
-        val wPark = smoothstep(4f, 22f, gf - rf) * smoothstep(4f, 22f, gf - bf)
+        val wPark = smoothstep(4f, 24f, gf - rf) * smoothstep(4f, 24f, gf - bf)
         val parkTextT = smoothstep(55f, 190f, lum) // 0 = dark green park label, 1 = light green park fill
-        val pR = lerp(108f, 20f, parkTextT)
-        val pG = lerp(182f, 46f, parkTextT)
-        val pB = lerp(134f, 33f, parkTextT)
+        val pR = lerp(104f, 20f, parkTextT)
+        val pG = lerp(176f, 46f, parkTextT)
+        val pB = lerp(130f, 33f, parkTextT)
 
-        val wWarm = smoothstep(10f, 38f, rf - bf) * smoothstep(95f, 165f, lum)
-        val warmScale = ((lum - 85f) / 145f).coerceIn(0.25f, 1.0f)
-        val hR = (rf * 0.72f + 36f) * warmScale
-        val hG = (gf * 0.62f + 20f) * warmScale
-        val hB = (bf * 0.46f + 10f) * warmScale
+        // Calm night-map amber/copper highway hues (avoids glaring neon orange-yellow confetti).
+        val wWarm = smoothstep(8f, 44f, rf - bf) * smoothstep(105f, 175f, lum)
+        val warmScale = ((lum - 95f) / 150f).coerceIn(0.28f, 0.82f)
+        val hR = (rf * 0.64f + 26f) * warmScale
+        val hG = (gf * 0.46f + 16f) * warmScale
+        val hB = (bf * 0.34f + 10f) * warmScale
 
         // Blend sequentially from neutral base into water, park, and warm highway hues.
         var outR = lerp(nR, wR, wWater)

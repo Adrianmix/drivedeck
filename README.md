@@ -17,7 +17,7 @@ DriveDeck is a lightweight, single-activity native Android multimedia Home launc
   - **Responsive Transport Controls & Equalizer (EQ/DSP) Shortcut:** Shuffle, Previous, `-10s`, Play/Pause, `+10s`, Next, Repeat, Seek Bar, and a quick **EQ** button (opens your chosen default EQ/DSP app, or a searchable picker with a **System EQ** fallback on first tap) — each individually toggleable in **App Settings → Media** — with tactile spring press animations, cleanly aligned bottom-docked seekbar timestamps, automatic track-change progress sync, and `basicMarquee` auto-scrolling for long track metadata.
 - **Optional Swipeable Player | OpenStreetMap Console (Off by Default):**
   - Enable **Built-in Map Module** in **App Settings → Driving** (hidden by default so low-RAM head units never load map/pager components at startup).
-  - Opens to a lightweight **Start Map** screen (live **Internet** & **GPS** status chips + reminder note + **Stop** control) with a smooth **Loading Map** overlay while initial tiles decode on weaker head units. Once started, renders cached keyless **OpenStreetMap** raster tiles (zero API keys, `tile.openstreetmap.org` → `a/b.tile.openstreetmap.fr/osmfr` mirrors with failure cooldowns, smooth anti-aliased dark-mode remapping, high-quality scaling/rotation filtering, per-theme tinting, and smooth continuous fractional/pinch zoom with ancestor/child tile pyramid fallback so zooming never flashes black; attribution shown in **App Settings → About**), a compass **North** button (shows true North and toggles North-up vs heading-up rotation), an animated **Recenter** button with a **5-second auto-recenter countdown ring** during active navigation, saved **Home / Work** favorites and recent destinations, keyless nearest-first destination search (**Nominatim bounded → Nominatim → Photon**, sorted by GPS distance with inline `m`/`km` labels), resilient long-press & search routing (**OSRM FOSSGIS → project-osrm → Valhalla FOSSGIS**) with off-route auto-rerouting, a **Route Brief** preview card (full route, distance, wall-clock ETA, step count, pin buttons, **Start** button), speed-based auto-zoom, and heading-up **Driving Mode** with a large white-outlined navigation arrowhead chevron. During active navigation, the turn-by-turn banner moves completely into the **Live Navigation** card for a bigger unobstructed map view.
+  - Opens to a lightweight **Start Map** screen (live **Internet** & **GPS** status chips + reminder note + **Stop** control) with a smooth **Loading Map** overlay while initial tiles decode on weaker head units. Once started, renders cached keyless **OpenStreetMap** raster tiles (zero API keys, `tile.openstreetmap.org` → `a/b.tile.openstreetmap.fr/osmfr` mirrors with failure cooldowns, DPI-accurate scaling for readable Farsi and English street labels, smooth anti-aliased dark-mode remapping, calm highway colors, high-quality scaling/rotation filtering, per-theme tinting, and smooth continuous fractional/pinch zoom with ancestor/child tile pyramid fallback so zooming never flashes black; attribution shown in **App Settings → About**), a compass **North** button (shows true North and toggles North-up vs heading-up rotation), an animated **Recenter** button with a **5-second auto-recenter countdown ring** during active navigation, saved **Home / Work** favorites and recent destinations, keyless nearest-first destination search (**Nominatim bounded → Nominatim → Photon**, sorted by GPS distance with inline `m`/`km` labels), resilient long-press & search routing (**OSRM FOSSGIS → project-osrm → Valhalla FOSSGIS**) with off-route auto-rerouting, a **Route Brief** preview card (full route, distance, wall-clock ETA, step count, pin buttons, **Start** button), speed-based auto-zoom, and heading-up **Driving Mode** with a large white-outlined navigation arrowhead chevron. During active navigation, the turn-by-turn banner moves completely into the **Live Navigation** card for a bigger unobstructed map view.
 - **Interactive Queue | Browse Playlist Panel & Poweramp API:**
   - Opens alongside the player with **Queue** and **Browse** tabs plus **Play All**, **Shuffle**, and **Refresh** buttons.
   - Supports official **Poweramp API** integration (`com.maxmpz.audioplayer`) for reading Poweramp's live queue, playlists, and library tracks directly (with one-tap permission request), alongside an interactive **Android Auto `MediaBrowser`** folder explorer for **Spotify**, **YouTube Music**, **jetAudio**, and other compatible players.
@@ -58,13 +58,13 @@ DriveDeck is a lightweight, single-activity native Android multimedia Home launc
 | Property | Value |
 | --- | --- |
 | Application ID | `com.aistudio.drivedeck.vrmkpx` |
-| Version | `3.23` (`versionCode 35`) |
+| Version | `3.25` (`versionCode 37`) |
 | Minimum SDK | Android 8.0 (API 26) |
 | Target SDK | Android 14 (API 34) |
 | Compile SDK | API 36.1 |
 | Language / UI | Kotlin, Jetpack Compose, Material 3 |
 | Build Tools | AGP 9.1.1, Gradle 9.3.1, JDK 21 |
-| Output APK Naming | `DriveDeck-v3.23-debug.apk` / `DriveDeck-v3.23-release.apk` *(GitHub Actions; release uses R8 shrinking)* |
+| Output APK Naming | `DriveDeck-v3.25-debug.apk` / `DriveDeck-v3.25-release.apk` *(GitHub Actions; release uses R8 shrinking)* |
 | External API Keys | None required |
 
 ## Building on GitHub Actions
@@ -73,7 +73,7 @@ This repository includes `.github/workflows/android-build.yml`, which installs A
 
 - Every push to `main` (or `master`) builds a **debug** APK automatically.
 - You can also run a build anytime under **Actions → Build Android APK → Run workflow**, choose `debug` or `release`, and click **Run workflow**.
-- When the run finishes, scroll to **Artifacts** at the bottom of the workflow summary, download **`DriveDeck-debug`** (or **`DriveDeck-release`**), and extract `DriveDeck-v3.23-debug.apk` (or `DriveDeck-v3.23-release.apk`).
+- When the run finishes, scroll to **Artifacts** at the bottom of the workflow summary, download **`DriveDeck-debug`** (or **`DriveDeck-release`**), and extract `DriveDeck-v3.25-debug.apk` (or `DriveDeck-v3.25-release.apk`).
 
 Both `.github/workflows/android-build.yml` and `.github/workflows/release-apk.yml` resolve the debug signing key in priority order: **`DEBUG_KEYSTORE_BASE64` repository secret → committed `debug.keystore.base64` → cached CI keystore (`drivedeck-debug-keystore-v1`)**. That prevents build failures if `debug.keystore.base64` isn't synced to GitHub while keeping updates installable in place. For permanent signing that survives cache expiration, add the contents of `debug.keystore.base64` as a repository secret named **`DEBUG_KEYSTORE_BASE64`**. *(If you previously installed an APK signed with a different key, uninstall that one copy first to move onto the shared key.)*
 
@@ -90,7 +90,7 @@ To build a `release` APK via **Run workflow**, add these three repository secret
 ## Installing on Your Device or Car Head Unit
 
 1. Extract the `.apk` file from the downloaded artifact ZIP.
-2. Transfer `DriveDeck-v3.23-debug.apk` (or `DriveDeck-v3.23-release.apk`) to your Android phone or car head unit (Android 8.0+) and tap to install (enable **Install unknown apps** if prompted). *(Tip: use the R8-optimized **release** build for the fastest performance on low-RAM head units.)*
+2. Transfer `DriveDeck-v3.25-debug.apk` (or `DriveDeck-v3.25-release.apk`) to your Android phone or car head unit (Android 8.0+) and tap to install (enable **Install unknown apps** if prompted). *(Tip: use the R8-optimized **release** build for the fastest performance on low-RAM head units.)*
 3. On first launch, allow:
    - **Notification access** — to display album art, queue, media controls, and live navigation notification cards.
    - **Location** — for the live GPS speedometer, street lookup, local weather, and Wi-Fi SSID (required by Android).
@@ -110,7 +110,7 @@ To build a `release` APK via **Run workflow**, add these three repository secret
    ./gradlew :app:testDebugUnitTest
    ./gradlew :app:assembleDebug
    ```
-   The APK is written to `app/build/outputs/apk/debug/app-debug.apk` (release builds output `app/build/outputs/apk/release/app-release.apk`). GitHub Actions artifacts automatically package versioned copies (`DriveDeck-v3.23-debug.apk` / `DriveDeck-v3.23-release.apk`).
+   The APK is written to `app/build/outputs/apk/debug/app-debug.apk` (release builds output `app/build/outputs/apk/release/app-release.apk`). GitHub Actions artifacts automatically package versioned copies (`DriveDeck-v3.25-debug.apk` / `DriveDeck-v3.25-release.apk`).
 
 ## Permissions
 
