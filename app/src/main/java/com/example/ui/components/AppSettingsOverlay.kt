@@ -146,12 +146,12 @@ fun AppSettingsOverlay(
     nightClockStyle: NightClockStyle,
     openNightClockOnStart: Boolean,
     showShamsiDate: Boolean,
-    homeShamsiDate: Boolean,
     speedUnit: SpeedUnit,
     speedometerStyle: SpeedometerStyle,
     speedLimitValue: Int,
     speedLimitAlertSound: Boolean,
     visualizerStyle: VisualizerStyle,
+    visualizerIdleMode: Boolean,
     visualizerIntensity: Float,
     visualizerScale: Float,
     visualizerColorMode: VisualizerColorMode,
@@ -201,12 +201,12 @@ fun AppSettingsOverlay(
     onSelectNightClockStyle: (NightClockStyle) -> Unit,
     onToggleOpenNightClockOnStart: (Boolean) -> Unit,
     onToggleShowShamsiDate: (Boolean) -> Unit,
-    onToggleHomeShamsiDate: (Boolean) -> Unit,
     onSelectSpeedUnit: (SpeedUnit) -> Unit,
     onSelectSpeedometerStyle: (SpeedometerStyle) -> Unit,
     onSetSpeedLimit: (Int) -> Unit,
     onToggleSpeedLimitAlertSound: (Boolean) -> Unit,
     onSelectVisualizerStyle: (VisualizerStyle) -> Unit,
+    onToggleVisualizerIdleMode: (Boolean) -> Unit,
     onChangeVisualizerIntensity: (Float) -> Unit,
     onChangeVisualizerScale: (Float) -> Unit,
     onSelectVisualizerColorMode: (VisualizerColorMode) -> Unit,
@@ -258,8 +258,8 @@ fun AppSettingsOverlay(
     onExportSettings: () -> Unit,
     onImportSettings: () -> Unit,
     onResetSettings: () -> Unit,
-    onContactSupport: () -> Unit,
-    onCopySupportEmail: () -> Unit,
+    onOpenGitHubRepo: () -> Unit,
+    onCopyGitHubRepo: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -412,77 +412,50 @@ fun AppSettingsOverlay(
                         when (category) {
                             SettingsCategory.DISPLAY -> DisplaySettingsSection(
                                 themeMode = themeMode,
-                                performanceMode = performanceMode,
-                                dashboardTheme = dashboardTheme,
                                 fullscreenEnabled = fullscreenEnabled,
                                 autoSunsetTheme = autoSunsetTheme,
-                                homeShamsiDate = homeShamsiDate,
+                                railPosition = railPosition,
+                                railAlignment = railAlignment,
                                 sunriseTimeText = sunriseTimeText,
                                 sunsetTimeText = sunsetTimeText,
                                 compactHeight = compactHeight,
                                 onSelectThemeMode = onSelectThemeMode,
-                                onSelectPerformanceMode = onSelectPerformanceMode,
                                 onToggleFullscreen = onToggleFullscreen,
                                 onToggleAutoSunsetTheme = onToggleAutoSunsetTheme,
-                                onToggleHomeShamsiDate = onToggleHomeShamsiDate,
+                                onSelectRailPosition = onSelectRailPosition,
+                                onSelectRailAlignment = onSelectRailAlignment,
                                 onCustomizeRailOrder = onCustomizeRailOrder,
                             )
 
                             SettingsCategory.THEMES -> ThemesSettingsSection(
                                 dashboardTheme = dashboardTheme,
-                                railPosition = railPosition,
-                                railAlignment = railAlignment,
                                 nightClockStyle = nightClockStyle,
                                 openNightClockOnStart = openNightClockOnStart,
-                                showShamsiDate = showShamsiDate,
                                 compactHeight = compactHeight,
                                 onSelectDashboardTheme = onSelectDashboardTheme,
-                                onSelectRailPosition = onSelectRailPosition,
-                                onSelectRailAlignment = onSelectRailAlignment,
                                 onSelectNightClockStyle = onSelectNightClockStyle,
                                 onToggleOpenNightClockOnStart = onToggleOpenNightClockOnStart,
-                                onToggleShowShamsiDate = onToggleShowShamsiDate,
                                 onOpenNightClock = onOpenNightClock,
                             )
 
-                            SettingsCategory.DRIVING -> {
-                                val offlineCities by offlineCitiesFlow.collectAsStateWithLifecycle()
-                                val offlineWeatherCache by offlineWeatherCacheFlow.collectAsStateWithLifecycle()
-                                val autoCachedStreetCount by autoCachedStreetCountFlow.collectAsStateWithLifecycle()
-                                val offlineDownloadState by offlineDownloadStateFlow.collectAsStateWithLifecycle()
-                                val tilePrefetchState by osmTilePrefetchStateFlow.collectAsStateWithLifecycle()
-                                DrivingSettingsSection(
-                                    speedUnit = speedUnit,
-                                    speedometerStyle = speedometerStyle,
-                                    speedLimitValue = speedLimitValue,
-                                    speedLimitAlertSound = speedLimitAlertSound,
-                                    autoShowNavCard = autoShowNavCard,
-                                    showMapModule = showMapModule,
-                                    showPhoneNotifications = showPhoneNotifications,
-                                    journalEntryCount = journalEntryCount,
-                                    offlineCities = offlineCities,
-                                    offlineWeatherCache = offlineWeatherCache,
-                                    autoCachedStreetCount = autoCachedStreetCount,
-                                    offlineDownloadState = offlineDownloadState,
-                                    tilePrefetchState = tilePrefetchState,
-                                    use24HourClock = use24HourClock,
-                                    onSelectSpeedUnit = onSelectSpeedUnit,
-                                    onSelectSpeedometerStyle = onSelectSpeedometerStyle,
-                                    onSetSpeedLimit = onSetSpeedLimit,
-                                    onToggleSpeedLimitAlertSound = onToggleSpeedLimitAlertSound,
-                                    onToggleAutoShowNavCard = onToggleAutoShowNavCard,
-                                    onToggleShowMapModule = onToggleShowMapModule,
-                                    onToggleShowPhoneNotifications = onToggleShowPhoneNotifications,
-                                    onOpenJournal = onOpenJournal,
-                                    onSelectOfflineRadius = onSelectOfflineRadius,
-                                    onDownloadOfflineArea = onDownloadOfflineArea,
-                                    onPrecacheAreaTiles = onPrecacheAreaTiles,
-                                    onCancelTilePrefetch = onCancelTilePrefetch,
-                                    onRefreshOfflineCity = onRefreshOfflineCity,
-                                    onDeleteOfflineCity = onDeleteOfflineCity,
-                                    onClearAutoCachedStreets = onClearAutoCachedStreets,
-                                )
-                            }
+                            SettingsCategory.DRIVING -> DrivingSettingsSection(
+                                speedUnit = speedUnit,
+                                speedometerStyle = speedometerStyle,
+                                speedLimitValue = speedLimitValue,
+                                speedLimitAlertSound = speedLimitAlertSound,
+                                autoShowNavCard = autoShowNavCard,
+                                showMapModule = showMapModule,
+                                showPhoneNotifications = showPhoneNotifications,
+                                journalEntryCount = journalEntryCount,
+                                onSelectSpeedUnit = onSelectSpeedUnit,
+                                onSelectSpeedometerStyle = onSelectSpeedometerStyle,
+                                onSetSpeedLimit = onSetSpeedLimit,
+                                onToggleSpeedLimitAlertSound = onToggleSpeedLimitAlertSound,
+                                onToggleAutoShowNavCard = onToggleAutoShowNavCard,
+                                onToggleShowMapModule = onToggleShowMapModule,
+                                onToggleShowPhoneNotifications = onToggleShowPhoneNotifications,
+                                onOpenJournal = onOpenJournal,
+                            )
 
                             SettingsCategory.MEDIA -> {
                                 val captureStatusFlow = remember(audioSpectrumFlow) {
@@ -493,6 +466,7 @@ fun AppSettingsOverlay(
                                 )
                                 MediaSettingsSection(
                                     visualizerStyle = visualizerStyle,
+                                    visualizerIdleMode = visualizerIdleMode,
                                     visualizerIntensity = visualizerIntensity,
                                     visualizerScale = visualizerScale,
                                     visualizerColorMode = visualizerColorMode,
@@ -511,6 +485,7 @@ fun AppSettingsOverlay(
                                     showMediaRepeat = showMediaRepeat,
                                     showMediaEqButton = showMediaEqButton,
                                     onSelectVisualizerStyle = onSelectVisualizerStyle,
+                                    onToggleVisualizerIdleMode = onToggleVisualizerIdleMode,
                                     onChangeVisualizerIntensity = onChangeVisualizerIntensity,
                                     onChangeVisualizerScale = onChangeVisualizerScale,
                                     onSelectVisualizerColorMode = onSelectVisualizerColorMode,
@@ -531,28 +506,51 @@ fun AppSettingsOverlay(
                                 )
                             }
 
-                            SettingsCategory.SYSTEM -> SystemSettingsSection(
-                                selectedNavigationApp = selectedNavigationApp,
-                                selectedDefaultMusicApp = selectedDefaultMusicApp,
-                                selectedEqApp = selectedEqApp,
-                                selectedBluetoothPlayerApp = selectedBluetoothPlayerApp,
-                                quickAppsCount = quickAppsCount,
-                                launchOnBoot = launchOnBoot,
-                                keepScreenOn = keepScreenOn,
-                                onToggleLaunchOnBoot = onToggleLaunchOnBoot,
-                                onToggleKeepScreenOn = onToggleKeepScreenOn,
-                                onChangeNavigationApp = onChangeNavigationApp,
-                                onChangeDefaultMusicApp = onChangeDefaultMusicApp,
-                                onChangeEqApp = onChangeEqApp,
-                                onChangeBluetoothPlayerApp = onChangeBluetoothPlayerApp,
-                                onManageQuickApps = onManageQuickApps,
-                                onOpenDefaultLauncherSettings = onOpenDefaultLauncherSettings,
-                                onOpenBatterySettings = onOpenBatterySettings,
-                                onOpenSystemSettings = onOpenSystemSettings,
-                                onExportSettings = onExportSettings,
-                                onImportSettings = onImportSettings,
-                                onResetSettings = onResetSettings,
-                            )
+                            SettingsCategory.SYSTEM -> {
+                                val offlineCities by offlineCitiesFlow.collectAsStateWithLifecycle()
+                                val offlineWeatherCache by offlineWeatherCacheFlow.collectAsStateWithLifecycle()
+                                val autoCachedStreetCount by autoCachedStreetCountFlow.collectAsStateWithLifecycle()
+                                val offlineDownloadState by offlineDownloadStateFlow.collectAsStateWithLifecycle()
+                                val tilePrefetchState by osmTilePrefetchStateFlow.collectAsStateWithLifecycle()
+                                SystemSettingsSection(
+                                    selectedNavigationApp = selectedNavigationApp,
+                                    selectedDefaultMusicApp = selectedDefaultMusicApp,
+                                    selectedEqApp = selectedEqApp,
+                                    selectedBluetoothPlayerApp = selectedBluetoothPlayerApp,
+                                    quickAppsCount = quickAppsCount,
+                                    launchOnBoot = launchOnBoot,
+                                    keepScreenOn = keepScreenOn,
+                                    showShamsiDate = showShamsiDate,
+                                    performanceMode = performanceMode,
+                                    offlineCities = offlineCities,
+                                    offlineWeatherCache = offlineWeatherCache,
+                                    autoCachedStreetCount = autoCachedStreetCount,
+                                    offlineDownloadState = offlineDownloadState,
+                                    tilePrefetchState = tilePrefetchState,
+                                    use24HourClock = use24HourClock,
+                                    onToggleLaunchOnBoot = onToggleLaunchOnBoot,
+                                    onToggleKeepScreenOn = onToggleKeepScreenOn,
+                                    onToggleShowShamsiDate = onToggleShowShamsiDate,
+                                    onSelectPerformanceMode = onSelectPerformanceMode,
+                                    onChangeNavigationApp = onChangeNavigationApp,
+                                    onChangeDefaultMusicApp = onChangeDefaultMusicApp,
+                                    onChangeEqApp = onChangeEqApp,
+                                    onChangeBluetoothPlayerApp = onChangeBluetoothPlayerApp,
+                                    onManageQuickApps = onManageQuickApps,
+                                    onOpenDefaultLauncherSettings = onOpenDefaultLauncherSettings,
+                                    onOpenSystemSettings = onOpenSystemSettings,
+                                    onSelectOfflineRadius = onSelectOfflineRadius,
+                                    onDownloadOfflineArea = onDownloadOfflineArea,
+                                    onPrecacheAreaTiles = onPrecacheAreaTiles,
+                                    onCancelTilePrefetch = onCancelTilePrefetch,
+                                    onRefreshOfflineCity = onRefreshOfflineCity,
+                                    onDeleteOfflineCity = onDeleteOfflineCity,
+                                    onClearAutoCachedStreets = onClearAutoCachedStreets,
+                                    onExportSettings = onExportSettings,
+                                    onImportSettings = onImportSettings,
+                                    onResetSettings = onResetSettings,
+                                )
+                            }
 
                             SettingsCategory.DIAGNOSTICS -> {
                                 val sysDiag by systemDiagnosticsFlow.collectAsStateWithLifecycle()
@@ -584,8 +582,8 @@ fun AppSettingsOverlay(
                                 dashboardTheme = dashboardTheme,
                                 speedUnit = speedUnit,
                                 hasNotificationAccess = hasNotificationAccess,
-                                onContactSupport = onContactSupport,
-                                onCopySupportEmail = onCopySupportEmail,
+                                onOpenGitHubRepo = onOpenGitHubRepo,
+                                onCopyGitHubRepo = onCopyGitHubRepo,
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))

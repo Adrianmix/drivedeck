@@ -79,6 +79,8 @@ import com.example.ui.theme.NordicDarkCanvas
 import com.example.ui.theme.NordicLightCanvas
 import com.example.ui.theme.SportDarkCanvas
 import com.example.ui.theme.SportLightCanvas
+import com.example.ui.theme.TitaniumDarkCanvas
+import com.example.ui.theme.TitaniumLightCanvas
 import com.example.ui.theme.resolveAutomotiveColors
 
 @Composable
@@ -88,6 +90,7 @@ internal fun dashboardThemeLabel(theme: DashboardTheme): String = when (theme) {
     DashboardTheme.EMERALD_EV -> stringResource(R.string.dashboard_theme_emerald)
     DashboardTheme.AMBER_RETRO -> stringResource(R.string.dashboard_theme_amber)
     DashboardTheme.POLESTAR -> stringResource(R.string.dashboard_theme_nordic)
+    DashboardTheme.TITANIUM -> stringResource(R.string.dashboard_theme_titanium)
 }
 
 @Composable
@@ -97,6 +100,7 @@ internal fun dashboardThemeSubtitle(theme: DashboardTheme): String = when (theme
     DashboardTheme.EMERALD_EV -> stringResource(R.string.dashboard_theme_emerald_sub)
     DashboardTheme.AMBER_RETRO -> stringResource(R.string.dashboard_theme_amber_sub)
     DashboardTheme.POLESTAR -> stringResource(R.string.dashboard_theme_nordic_sub)
+    DashboardTheme.TITANIUM -> stringResource(R.string.dashboard_theme_titanium_sub)
 }
 
 @Composable
@@ -128,6 +132,7 @@ internal fun nightClockStyleLabel(style: NightClockStyle): String = when (style)
     NightClockStyle.ANALOG_MINIMAL -> stringResource(R.string.night_clock_style_analog_minimal)
     NightClockStyle.FLIP_RETRO -> stringResource(R.string.night_clock_style_flip)
     NightClockStyle.DASH_HUD -> stringResource(R.string.night_clock_style_hud)
+    NightClockStyle.NIGHT_RED -> stringResource(R.string.night_clock_style_night_red)
 }
 
 internal fun resolveThemeCanvasColor(theme: DashboardTheme, darkTheme: Boolean): Color = when (theme) {
@@ -136,23 +141,18 @@ internal fun resolveThemeCanvasColor(theme: DashboardTheme, darkTheme: Boolean):
     DashboardTheme.EMERALD_EV -> if (darkTheme) EmeraldDarkCanvas else EmeraldLightCanvas
     DashboardTheme.AMBER_RETRO -> if (darkTheme) AmberDarkCanvas else AmberLightCanvas
     DashboardTheme.POLESTAR -> if (darkTheme) NordicDarkCanvas else NordicLightCanvas
+    DashboardTheme.TITANIUM -> if (darkTheme) TitaniumDarkCanvas else TitaniumLightCanvas
 }
 
 @Composable
 internal fun ThemesSettingsSection(
     dashboardTheme: DashboardTheme,
-    railPosition: RailPosition,
-    railAlignment: RailAlignment,
     nightClockStyle: NightClockStyle,
     openNightClockOnStart: Boolean,
-    showShamsiDate: Boolean,
     compactHeight: Boolean,
     onSelectDashboardTheme: (DashboardTheme) -> Unit,
-    onSelectRailPosition: (RailPosition) -> Unit,
-    onSelectRailAlignment: (RailAlignment) -> Unit,
     onSelectNightClockStyle: (NightClockStyle) -> Unit,
     onToggleOpenNightClockOnStart: (Boolean) -> Unit,
-    onToggleShowShamsiDate: (Boolean) -> Unit,
     onOpenNightClock: () -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
@@ -166,6 +166,8 @@ internal fun ThemesSettingsSection(
     val amberSub = stringResource(R.string.dashboard_theme_amber_sub)
     val nordicTitle = stringResource(R.string.dashboard_theme_nordic)
     val nordicSub = stringResource(R.string.dashboard_theme_nordic_sub)
+    val titaniumTitle = stringResource(R.string.dashboard_theme_titanium)
+    val titaniumSub = stringResource(R.string.dashboard_theme_titanium_sub)
 
     val themes = remember(
         classicTitle, classicSub,
@@ -173,6 +175,7 @@ internal fun ThemesSettingsSection(
         emeraldTitle, emeraldSub,
         amberTitle, amberSub,
         nordicTitle, nordicSub,
+        titaniumTitle, titaniumSub,
     ) {
         listOf(
             Triple(DashboardTheme.CLASSIC, classicTitle, classicSub),
@@ -180,168 +183,38 @@ internal fun ThemesSettingsSection(
             Triple(DashboardTheme.EMERALD_EV, emeraldTitle, emeraldSub),
             Triple(DashboardTheme.AMBER_RETRO, amberTitle, amberSub),
             Triple(DashboardTheme.POLESTAR, nordicTitle, nordicSub),
+            Triple(DashboardTheme.TITANIUM, titaniumTitle, titaniumSub),
         )
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(if (compactHeight) 10.dp else 14.dp)) {
-        // Live Hero Preview Card (no duplicate dark/light toggles — brightness lives in Display tab)
-        HeroCockpitPreviewCard(
-            activeTheme = dashboardTheme,
-            railPosition = railPosition,
-            previewDark = autoColors.isDark,
-            compactHeight = compactHeight,
-        )
-
-        // Adaptive 5-Theme Gallery (5-across on wide head units, 3+2 on medium, 2-up on narrow)
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            when {
-                maxWidth >= 760.dp -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        themes.forEach { (theme, title, subtitle) ->
-                            CockpitThemePreviewCard(
-                                theme = theme,
-                                title = title,
-                                subtitle = subtitle,
-                                previewDark = autoColors.isDark,
-                                selected = theme == dashboardTheme,
-                                previewHeight = if (compactHeight) 68.dp else 80.dp,
-                                onClick = { onSelectDashboardTheme(theme) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+        // 6-Theme Gallery in a 2 rows x 3 cols grid
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            themes.chunked(3).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    rowItems.forEach { (theme, title, subtitle) ->
+                        CockpitThemePreviewCard(
+                            theme = theme,
+                            title = title,
+                            subtitle = subtitle,
+                            previewDark = autoColors.isDark,
+                            selected = theme == dashboardTheme,
+                            previewHeight = if (compactHeight) 68.dp else 80.dp,
+                            onClick = { onSelectDashboardTheme(theme) },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
-                }
-
-                maxWidth >= 480.dp -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            themes.take(3).forEach { (theme, title, subtitle) ->
-                                CockpitThemePreviewCard(
-                                    theme = theme,
-                                    title = title,
-                                    subtitle = subtitle,
-                                    previewDark = autoColors.isDark,
-                                    selected = theme == dashboardTheme,
-                                    previewHeight = 76.dp,
-                                    onClick = { onSelectDashboardTheme(theme) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            themes.drop(3).forEach { (theme, title, subtitle) ->
-                                CockpitThemePreviewCard(
-                                    theme = theme,
-                                    title = title,
-                                    subtitle = subtitle,
-                                    previewDark = autoColors.isDark,
-                                    selected = theme == dashboardTheme,
-                                    previewHeight = 76.dp,
-                                    onClick = { onSelectDashboardTheme(theme) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-
-                else -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        themes.chunked(2).forEach { rowItems ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                rowItems.forEach { (theme, title, subtitle) ->
-                                    CockpitThemePreviewCard(
-                                        theme = theme,
-                                        title = title,
-                                        subtitle = subtitle,
-                                        previewDark = autoColors.isDark,
-                                        selected = theme == dashboardTheme,
-                                        previewHeight = 72.dp,
-                                        onClick = { onSelectDashboardTheme(theme) },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                                if (rowItems.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
+                    repeat(3 - rowItems.size) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
         }
 
-        // Independent Navigation Rail Position & Alignment controls
-        SettingsGroupCard(
-            title = stringResource(R.string.app_settings_rail_layout_title),
-            description = stringResource(R.string.app_settings_rail_layout_desc),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.app_settings_rail_position_label),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    SettingsSegmentedControl(
-                        options = listOf(
-                            RailPosition.LEFT to stringResource(R.string.app_settings_rail_left),
-                            RailPosition.RIGHT to stringResource(R.string.app_settings_rail_right),
-                            RailPosition.TOP to stringResource(R.string.app_settings_rail_top),
-                            RailPosition.BOTTOM to stringResource(R.string.app_settings_rail_bottom),
-                        ),
-                        selected = railPosition,
-                        onSelect = onSelectRailPosition,
-                        tagPrefix = "settings_rail_pos",
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.app_settings_rail_alignment_label),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    val isHorizontal = railPosition == RailPosition.TOP || railPosition == RailPosition.BOTTOM
-                    SettingsSegmentedControl(
-                        options = listOf(
-                            RailAlignment.START to stringResource(
-                                if (isHorizontal) R.string.app_settings_rail_align_left else R.string.app_settings_rail_align_top,
-                            ),
-                            RailAlignment.CENTER to stringResource(R.string.app_settings_rail_align_center),
-                            RailAlignment.END to stringResource(
-                                if (isHorizontal) R.string.app_settings_rail_align_right else R.string.app_settings_rail_align_bottom,
-                            ),
-                        ),
-                        selected = railAlignment,
-                        onSelect = onSelectRailAlignment,
-                        tagPrefix = "settings_rail_align",
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        }
-
-        // Night Clock section (moved from Display tab) with 5 theme-independent styles + Shamsi date toggle
+        // Night Clock section with 6 theme-independent styles in 2 rows x 3 cols
         SettingsGroupCard(
             title = stringResource(R.string.app_settings_night_clock),
             description = stringResource(R.string.app_settings_night_clock_body),
@@ -353,23 +226,24 @@ internal fun ThemesSettingsSection(
                 onClick = onOpenNightClock,
                 testTag = "settings_night_clock_button",
             ) {
-                ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
+                ActionPillLabel(label = stringResource(R.string.app_settings_action_preview))
             }
 
             SettingsHairlineDivider()
 
-            BoxWithConstraints(
+            val styles = NightClockStyle.entries
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val styles = NightClockStyle.entries
-                if (maxWidth >= 680.dp) {
+                styles.chunked(3).forEach { row ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        styles.forEach { style ->
+                        row.forEach { style ->
                             NightClockStyleCard(
                                 style = style,
                                 label = nightClockStyleLabel(style),
@@ -378,27 +252,8 @@ internal fun ThemesSettingsSection(
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        styles.chunked(3).forEach { row ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                row.forEach { style ->
-                                    NightClockStyleCard(
-                                        style = style,
-                                        label = nightClockStyleLabel(style),
-                                        selected = style == nightClockStyle,
-                                        onClick = { onSelectNightClockStyle(style) },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                                repeat(3 - row.size) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
+                        repeat(3 - row.size) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -419,24 +274,6 @@ internal fun ThemesSettingsSection(
                         checkedTrackColor = MaterialTheme.colorScheme.primary,
                     ),
                     modifier = Modifier.testTag("settings_night_clock_on_start_switch"),
-                )
-            }
-
-            SettingsHairlineDivider()
-
-            SettingsRowItem(
-                icon = Icons.Rounded.CalendarMonth,
-                title = stringResource(R.string.app_settings_shamsi_date),
-                subtitle = stringResource(R.string.app_settings_shamsi_date_body),
-            ) {
-                Switch(
-                    checked = showShamsiDate,
-                    onCheckedChange = onToggleShowShamsiDate,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    ),
-                    modifier = Modifier.testTag("settings_shamsi_date_switch"),
                 )
             }
         }
@@ -586,6 +423,29 @@ private fun NightClockStyleCard(
                             cornerRadius = CornerRadius(2f, 2f),
                         )
                         drawLine(palette.accent, Offset(cx + 2f, cy + 7f), Offset(cx + 22f, cy + 7f), strokeWidth = 2f)
+                    }
+
+                    NightClockStyle.NIGHT_RED -> {
+                        drawRoundRect(
+                            color = palette.dialStroke,
+                            topLeft = Offset(cx - 28f, cy - 15f),
+                            size = Size(56f, 30f),
+                            cornerRadius = CornerRadius(6f, 6f),
+                            style = Stroke(1.6f),
+                        )
+                        drawRoundRect(
+                            color = palette.primaryText,
+                            topLeft = Offset(cx - 18f, cy - 6f),
+                            size = Size(14f, 11f),
+                            cornerRadius = CornerRadius(2f, 2f),
+                        )
+                        drawRoundRect(
+                            color = palette.primaryText,
+                            topLeft = Offset(cx + 4f, cy - 6f),
+                            size = Size(14f, 11f),
+                            cornerRadius = CornerRadius(2f, 2f),
+                        )
+                        drawLine(palette.accent, Offset(cx - 12f, cy + 9f), Offset(cx + 12f, cy + 9f), strokeWidth = 1.8f, cap = StrokeCap.Round)
                     }
                 }
             }
@@ -892,6 +752,7 @@ internal fun CockpitMiniCanvas(
             DashboardTheme.EMERALD_EV -> if (detailed) 15f else 10f
             DashboardTheme.AMBER_RETRO -> if (detailed) 7f else 5f
             DashboardTheme.POLESTAR -> if (detailed) 3f else 2f
+            DashboardTheme.TITANIUM -> if (detailed) 5f else 4f
         }
         val cr = CornerRadius(r, r)
 
@@ -1123,6 +984,23 @@ internal fun CockpitMiniCanvas(
                 drawCard(mx, qy, w * 0.79f, qh)
                 drawQuickDots(mx, qy, w * 0.79f, qh, count = 5)
             }
+
+            DashboardTheme.TITANIUM -> {
+                drawRailIcons(isRight = false)
+                val topH = areaH * 0.64f
+                val sx = w * 0.16f
+                val sw = w * 0.30f
+                drawCard(sx, areaTop, sw, topH)
+                drawDial(sx + sw * 0.5f, areaTop + topH * 0.52f, minOf(sw, topH) * 0.34f)
+                val mx = w * 0.50f
+                val mw = w * 0.45f
+                drawCard(mx, areaTop, mw, topH)
+                drawMediaDetail(mx, areaTop, mw, topH)
+                val qy = areaTop + topH + areaH * 0.08f
+                val qh = areaH * 0.28f
+                drawCard(sx, qy, w * 0.79f, qh)
+                drawQuickDots(sx, qy, w * 0.79f, qh, count = 5)
+            }
         }
     }
 }
@@ -1130,195 +1008,60 @@ internal fun CockpitMiniCanvas(
 @Composable
 internal fun ThemeSwatchCard(
     mode: ThemeMode,
-    dashboardTheme: DashboardTheme,
     title: String,
-    subtitle: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
-    val darkPalette = remember(dashboardTheme) { resolveAutomotiveColors(dashboardTheme, darkTheme = true) }
-    val lightPalette = remember(dashboardTheme) { resolveAutomotiveColors(dashboardTheme, darkTheme = false) }
-    val darkBg = remember(dashboardTheme) { resolveThemeCanvasColor(dashboardTheme, darkTheme = true) }
-    val lightBg = remember(dashboardTheme) { resolveThemeCanvasColor(dashboardTheme, darkTheme = false) }
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(12.dp)
     val borderColor by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primary else autoColors.cardBorder,
         animationSpec = tween(160),
         label = "theme_border",
     )
     val interaction = remember { MutableInteractionSource() }
+    val modeIcon = when (mode) {
+        ThemeMode.SYSTEM -> Icons.Rounded.AutoMode
+        ThemeMode.LIGHT -> Icons.Rounded.LightMode
+        ThemeMode.DARK -> Icons.Rounded.DarkMode
+    }
 
-    Column(
+    Row(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(
-                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f)
+                if (selected) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.surface,
             )
-            .border(if (selected) 2.dp else 1.dp, borderColor, shape)
+            .border(1.dp, if (selected) MaterialTheme.colorScheme.primary else borderColor, shape)
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(bounded = true),
                 onClick = onClick,
             )
-            .padding(8.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("settings_theme_${mode.name.lowercase()}"),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .border(1.dp, autoColors.cardBorder, RoundedCornerShape(9.dp)),
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                when (mode) {
-                    ThemeMode.DARK -> {
-                        drawRect(color = darkBg)
-                        drawRoundRect(
-                            color = darkPalette.cardSurfaceTop,
-                            topLeft = Offset(w * 0.10f, h * 0.18f),
-                            size = Size(w * 0.38f, h * 0.64f),
-                            cornerRadius = CornerRadius(6f, 6f),
-                        )
-                        drawRoundRect(
-                            color = darkPalette.cardSurfaceTop,
-                            topLeft = Offset(w * 0.54f, h * 0.18f),
-                            size = Size(w * 0.36f, h * 0.64f),
-                            cornerRadius = CornerRadius(6f, 6f),
-                        )
-                        drawCircle(
-                            color = darkPalette.gaugeGlow,
-                            radius = h * 0.18f,
-                            center = Offset(w * 0.29f, h * 0.50f),
-                            style = Stroke(width = 3f),
-                        )
-                        drawRoundRect(
-                            color = darkPalette.gaugeGlow,
-                            topLeft = Offset(w * 0.61f, h * 0.45f),
-                            size = Size(w * 0.22f, h * 0.11f),
-                            cornerRadius = CornerRadius(4f, 4f),
-                        )
-                    }
-
-                    ThemeMode.LIGHT -> {
-                        drawRect(color = lightBg)
-                        drawRoundRect(
-                            color = lightPalette.cardSurfaceTop,
-                            topLeft = Offset(w * 0.10f, h * 0.18f),
-                            size = Size(w * 0.38f, h * 0.64f),
-                            cornerRadius = CornerRadius(6f, 6f),
-                        )
-                        drawRoundRect(
-                            color = lightPalette.cardSurfaceTop,
-                            topLeft = Offset(w * 0.54f, h * 0.18f),
-                            size = Size(w * 0.36f, h * 0.64f),
-                            cornerRadius = CornerRadius(6f, 6f),
-                        )
-                        drawCircle(
-                            color = lightPalette.gaugeGlow,
-                            radius = h * 0.18f,
-                            center = Offset(w * 0.29f, h * 0.50f),
-                            style = Stroke(width = 3f),
-                        )
-                        drawRoundRect(
-                            color = lightPalette.gaugeGlow,
-                            topLeft = Offset(w * 0.61f, h * 0.45f),
-                            size = Size(w * 0.22f, h * 0.11f),
-                            cornerRadius = CornerRadius(4f, 4f),
-                        )
-                    }
-
-                    ThemeMode.SYSTEM -> {
-                        drawRect(color = lightBg, size = Size(w * 0.5f, h))
-                        drawRect(color = darkBg, topLeft = Offset(w * 0.5f, 0f), size = Size(w * 0.5f, h))
-                        drawRoundRect(
-                            color = lightPalette.cardSurfaceTop,
-                            topLeft = Offset(w * 0.10f, h * 0.22f),
-                            size = Size(w * 0.32f, h * 0.56f),
-                            cornerRadius = CornerRadius(5f, 5f),
-                        )
-                        drawCircle(
-                            color = lightPalette.gaugeGlow,
-                            radius = h * 0.15f,
-                            center = Offset(w * 0.26f, h * 0.50f),
-                            style = Stroke(width = 2.6f),
-                        )
-                        drawRoundRect(
-                            color = darkPalette.cardSurfaceTop,
-                            topLeft = Offset(w * 0.58f, h * 0.22f),
-                            size = Size(w * 0.32f, h * 0.56f),
-                            cornerRadius = CornerRadius(5f, 5f),
-                        )
-                        drawCircle(
-                            color = darkPalette.gaugeGlow,
-                            radius = h * 0.15f,
-                            center = Offset(w * 0.74f, h * 0.50f),
-                            style = Stroke(width = 2.6f),
-                        )
-                    }
-                }
-            }
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                        .size(16.dp)
-                        .background(MaterialTheme.colorScheme.surface, CircleShape),
-                )
-            }
-        }
-
-        val modeIcon = when (mode) {
-            ThemeMode.SYSTEM -> Icons.Rounded.AutoMode
-            ThemeMode.LIGHT -> Icons.Rounded.LightMode
-            ThemeMode.DARK -> Icons.Rounded.DarkMode
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = modeIcon,
-                    contentDescription = null,
-                    tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        Icon(
+            imageVector = modeIcon,
+            contentDescription = null,
+            tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
+

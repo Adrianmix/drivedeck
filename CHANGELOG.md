@@ -4,6 +4,27 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.27] (versionCode 39) — 2026-12-28
+
+Reorganized App Settings across all tabs, added 4 new styles (completing 2×3 galleries), unified Shamsi date, added Visualizer Idle Mode toggle, and updated About to point to the open-source GitHub repository.
+
+### Added
+- **6th Styles Across All Galleries:**
+  - **Titanium** cockpit theme (`DashboardTheme.TITANIUM` — brushed steel palette, Speedometer top-left, Media top-right, wide Quick Apps strip bottom).
+  - **Night Red** Night Clock style (`NightClockStyle.NIGHT_RED` — dark-adaptation crimson digital face).
+  - **Twin Arc** speedometer style (`SpeedometerStyle.HORIZON_DUAL` — symmetrical dual curved arc gauge).
+  - **Starlight Dots** visualizer style (`VisualizerStyle.SPECTRUM_DOTS` — radial dot equalizer ring).
+- **Visualizer Idle Mode Toggle (`Active` / `Off`):** Added `visualizerIdleMode` preference (default `true`) in **App Settings → Media**. When set to **Off**, the visualizer pauses gently while media is paused and reveals the **Visualizer Intensity** slider.
+- **Open Source GitHub Card:** Added an **Open Source** card in **App Settings → About** linking to `github_repo_url` with one-tap **Open** and **Copy** buttons.
+
+### Changed
+- **Display Tab:** Simplified **Brightness Mode** buttons to compact icon + title pills (no mini previews), moved **Performance Mode** and **Home Clock Shamsi Date** to **System**, and grouped **Sidebar Position**, **Sidebar Alignment**, and **Sidebar Buttons** into a dedicated **Sidebar Settings** card (renaming "Rail" wording to **Sidebar**).
+- **Themes Tab:** Removed the top active-theme hero banner, arranged all 6 cockpit themes and 6 Night Clock styles into clean **2×3** grids, renamed the Night Clock action button from `Open` to **Preview**, and removed duplicate sidebar/Shamsi controls.
+- **Driving Tab:** Arranged all 6 speedometer styles into a **2×3** grid, stacked **Speed Unit** full-width above **Speed Limit Alert** (removing empty space), added numeric scale labels under the 3-zone bar, placed **Speed Limit Chime** inside **Speed Limit Alert**, and moved **Offline Areas** to **System**.
+- **Media Tab:** Arranged all 6 visualizer styles into a **2×3** grid and moved **Visualizer Intensity** inside the `!visualizerIdleMode` condition.
+- **System Tab:** Compacted **Default Apps** into a single row (4 across on wide screens, 2×2 on narrow), removed **Battery Optimization** (kept in **Diagnostics**), unified both Shamsi toggles into one **Shamsi (Solar Hijri) Date** switch controlling both the home clock and Night Clock, and added **Performance Mode** and **Offline Areas**.
+- **About Tab:** Replaced the placeholder car icon with the actual installer app icon (`#0D1117` backdrop) and removed personal email and the in-app changelog in favor of the open-source GitHub repository card.
+
 ## [3.26] (versionCode 38) — 2026-12-28
 
 Smooth GPS dot, navigation arrowhead, and follow camera motion between fixes.

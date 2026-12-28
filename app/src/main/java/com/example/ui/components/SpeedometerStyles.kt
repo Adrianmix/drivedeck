@@ -72,6 +72,7 @@ internal fun speedometerStyleLabel(style: SpeedometerStyle): String = when (styl
     SpeedometerStyle.SEGMENTED_LED -> stringResource(R.string.speedometer_style_segmented_led)
     SpeedometerStyle.DIGITAL_MINIMAL -> stringResource(R.string.speedometer_style_digital_minimal)
     SpeedometerStyle.SPORT_TACH -> stringResource(R.string.speedometer_style_sport_tach)
+    SpeedometerStyle.HORIZON_DUAL -> stringResource(R.string.speedometer_style_horizon_dual)
 }
 
 @Composable
@@ -104,6 +105,7 @@ internal fun StyledSpeedGaugeDial(
         SpeedometerStyle.SPORT_TACH -> (gaugeSize.value * 0.31f).coerceIn(26f, 74f)
         SpeedometerStyle.SEGMENTED_LED -> (gaugeSize.value * 0.29f).coerceIn(25f, 70f)
         SpeedometerStyle.ARC_CLASSIC -> (gaugeSize.value * 0.30f).coerceIn(26f, 72f)
+        SpeedometerStyle.HORIZON_DUAL -> (gaugeSize.value * 0.31f).coerceIn(26f, 74f)
     }
     val unitFontSp = when (style) {
         SpeedometerStyle.DIGITAL_MINIMAL -> (gaugeSize.value * 0.095f).coerceIn(10f, 19f)
@@ -170,6 +172,19 @@ internal fun StyledSpeedGaugeDial(
                 )
 
                 SpeedometerStyle.SPORT_TACH -> drawSportTachGauge(
+                    autoColors = autoColors,
+                    animatedFraction = animatedFraction,
+                    hasLimitGlow = hasLimitGlow,
+                    ringHaloColor = ringHaloColor,
+                    ringHaloAlpha = ringHaloAlpha,
+                    arcStart = arcStart,
+                    arcEnd = arcEnd,
+                    glowColor = glowColor,
+                    alertAccent = alertAccent,
+                    isPerfMode = isPerfMode,
+                )
+
+                SpeedometerStyle.HORIZON_DUAL -> drawHorizonDualGauge(
                     autoColors = autoColors,
                     animatedFraction = animatedFraction,
                     hasLimitGlow = hasLimitGlow,
@@ -738,6 +753,149 @@ private fun DrawScope.drawSportTachGauge(
     )
 }
 
+private fun DrawScope.drawHorizonDualGauge(
+    autoColors: AutomotiveColors,
+    animatedFraction: Float,
+    hasLimitGlow: Boolean,
+    ringHaloColor: Color,
+    ringHaloAlpha: Float,
+    arcStart: Color,
+    arcEnd: Color,
+    glowColor: Color,
+    alertAccent: Color?,
+    isPerfMode: Boolean,
+) {
+    val diameter = size.minDimension
+    val center = Offset(size.width / 2f, size.height / 2f)
+    val bandWidth = (diameter * 0.068f).coerceIn(3.5.dp.toPx(), 13.dp.toPx())
+    val arcR = (diameter * 0.44f) - bandWidth / 2f
+    val arcTopLeft = Offset(center.x - arcR, center.y - arcR)
+    val arcSize = Size(arcR * 2f, arcR * 2f)
+    val wingSweep = 112f
+    val leftBaseStart = 124f // sweeps clockwise to 236° (bottom-left up to top-left)
+    val rightBaseStart = 56f // sweeps counter-clockwise via negative sweep to -56°
+    val clamped = animatedFraction.coerceIn(0f, 1f)
+    val activeColor = alertAccent ?: arcEnd
+
+    if (hasLimitGlow) {
+        drawArc(
+            color = ringHaloColor.copy(alpha = 0.24f * ringHaloAlpha),
+            startAngle = leftBaseStart,
+            sweepAngle = wingSweep,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = Stroke(width = bandWidth * if (isPerfMode) 1.5f else 2.2f, cap = StrokeCap.Round),
+        )
+        drawArc(
+            color = ringHaloColor.copy(alpha = 0.24f * ringHaloAlpha),
+            startAngle = rightBaseStart,
+            sweepAngle = -wingSweep,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = Stroke(width = bandWidth * if (isPerfMode) 1.5f else 2.2f, cap = StrokeCap.Round),
+        )
+    }
+
+    // Track wings (mirrored left & right)
+    drawArc(
+        color = autoColors.gaugeTrack.copy(alpha = 0.78f),
+        startAngle = leftBaseStart,
+        sweepAngle = wingSweep,
+        useCenter = false,
+        topLeft = arcTopLeft,
+        size = arcSize,
+        style = Stroke(width = bandWidth, cap = StrokeCap.Round),
+    )
+    drawArc(
+        color = autoColors.gaugeTrack.copy(alpha = 0.78f),
+        startAngle = rightBaseStart,
+        sweepAngle = -wingSweep,
+        useCenter = false,
+        topLeft = arcTopLeft,
+        size = arcSize,
+        style = Stroke(width = bandWidth, cap = StrokeCap.Round),
+    )
+
+    // Active mirrored progress wings rising symmetrically
+    val activeSweep = wingSweep * clamped
+    if (activeSweep >= 0.8f) {
+        val wingBrush = Brush.verticalGradient(
+            colors = listOf(activeColor, glowColor, arcStart),
+            startY = center.y - arcR,
+            endY = center.y + arcR,
+        )
+        if (!isPerfMode) {
+            drawArc(
+                color = (alertAccent ?: glowColor).copy(alpha = 0.22f),
+                startAngle = leftBaseStart,
+                sweepAngle = activeSweep,
+                useCenter = false,
+                topLeft = arcTopLeft,
+                size = arcSize,
+                style = Stroke(width = bandWidth * 1.65f, cap = StrokeCap.Round),
+            )
+            drawArc(
+                color = (alertAccent ?: glowColor).copy(alpha = 0.22f),
+                startAngle = rightBaseStart,
+                sweepAngle = -activeSweep,
+                useCenter = false,
+                topLeft = arcTopLeft,
+                size = arcSize,
+                style = Stroke(width = bandWidth * 1.65f, cap = StrokeCap.Round),
+            )
+        }
+        drawArc(
+            brush = wingBrush,
+            startAngle = leftBaseStart,
+            sweepAngle = activeSweep,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = Stroke(width = bandWidth, cap = StrokeCap.Round),
+        )
+        drawArc(
+            brush = wingBrush,
+            startAngle = rightBaseStart,
+            sweepAngle = -activeSweep,
+            useCenter = false,
+            topLeft = arcTopLeft,
+            size = arcSize,
+            style = Stroke(width = bandWidth, cap = StrokeCap.Round),
+        )
+    }
+
+    // Inner dot scale along both wings
+    val dotR = arcR - bandWidth * 0.95f
+    val dotRadius = (diameter * 0.011f).coerceIn(1.2.dp.toPx(), 2.8.dp.toPx())
+    val steps = 8
+    for (i in 0..steps) {
+        val f = i.toFloat() / steps.toFloat()
+        val lit = clamped > 0.005f && f <= clamped
+        val dotColor = if (lit) (alertAccent ?: autoColors.gaugeTickActive) else autoColors.gaugeTick.copy(alpha = 0.35f)
+        val leftRad = (leftBaseStart + wingSweep * f) * (PI / 180.0)
+        val rightRad = (rightBaseStart - wingSweep * f) * (PI / 180.0)
+        drawCircle(
+            color = dotColor,
+            radius = if (i % 4 == 0) dotRadius * 1.25f else dotRadius,
+            center = Offset(center.x + (dotR * cos(leftRad)).toFloat(), center.y + (dotR * sin(leftRad)).toFloat()),
+        )
+        drawCircle(
+            color = dotColor,
+            radius = if (i % 4 == 0) dotRadius * 1.25f else dotRadius,
+            center = Offset(center.x + (dotR * cos(rightRad)).toFloat(), center.y + (dotR * sin(rightRad)).toFloat()),
+        )
+    }
+
+    // Subtle top & bottom horizon bars framing the speed readout
+    val barHalf = diameter * 0.14f
+    val barOffset = diameter * 0.36f
+    val barColor = (alertAccent ?: arcEnd).copy(alpha = 0.42f)
+    drawLine(barColor, Offset(center.x - barHalf, center.y - barOffset), Offset(center.x + barHalf, center.y - barOffset), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
+    drawLine(barColor, Offset(center.x - barHalf, center.y + barOffset), Offset(center.x + barHalf, center.y + barOffset), strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
+}
+
 private fun lerpColor(start: Color, end: Color, fraction: Float): Color {
     val t = fraction.coerceIn(0f, 1f)
     return Color(
@@ -754,14 +912,18 @@ internal fun SpeedometerStyleGallery(
     onSelectStyle: (SpeedometerStyle) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val styles = SpeedometerStyle.entries
-        if (maxWidth >= 680.dp) {
+    // 2 rows x 3 cols grid for all 6 speedometer styles
+    val styles = SpeedometerStyle.entries
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        styles.chunked(3).forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                styles.forEach { style ->
+                row.forEach { style ->
                     SpeedometerStylePreviewCard(
                         style = style,
                         label = speedometerStyleLabel(style),
@@ -770,27 +932,8 @@ internal fun SpeedometerStyleGallery(
                         modifier = Modifier.weight(1f),
                     )
                 }
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                styles.chunked(3).forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        row.forEach { style ->
-                            SpeedometerStylePreviewCard(
-                                style = style,
-                                label = speedometerStyleLabel(style),
-                                selected = style == selectedStyle,
-                                onClick = { onSelectStyle(style) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        repeat(3 - row.size) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
+                repeat(3 - row.size) {
+                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -900,6 +1043,19 @@ private fun SpeedometerStylePreviewCard(
                     )
 
                     SpeedometerStyle.SPORT_TACH -> drawSportTachGauge(
+                        autoColors = autoColors,
+                        animatedFraction = previewFraction,
+                        hasLimitGlow = false,
+                        ringHaloColor = autoColors.gaugeGlow,
+                        ringHaloAlpha = 0f,
+                        arcStart = autoColors.gaugeArcStart,
+                        arcEnd = autoColors.gaugeArcEnd,
+                        glowColor = autoColors.gaugeGlow,
+                        alertAccent = null,
+                        isPerfMode = true,
+                    )
+
+                    SpeedometerStyle.HORIZON_DUAL -> drawHorizonDualGauge(
                         autoColors = autoColors,
                         animatedFraction = previewFraction,
                         hasLimitGlow = false,

@@ -91,6 +91,20 @@ val NordicLightCard = Color(0xFFFFFFFF)
 val NordicLightAccent = Color(0xFF4F46E5)
 val NordicLightSecondary = Color(0xFF6366F1)
 
+// Titanium GT (Brushed Steel Slate & Ice Silver-Blue)
+val TitaniumDarkCanvas = Color(0xFF0E1115)
+val TitaniumDarkRail = Color(0xFF090C0F)
+val TitaniumDarkCard = Color(0xFF171C23)
+val TitaniumDarkCardTop = Color(0xFF1E242D)
+val TitaniumDarkCardBottom = Color(0xFF14181F)
+val TitaniumDarkElevated = Color(0xFF252D38)
+val TitaniumDarkAccent = Color(0xFF60A5FA)
+val TitaniumDarkSecondary = Color(0xFFCBD5E1)
+val TitaniumLightCanvas = Color(0xFFF0F3F7)
+val TitaniumLightCard = Color(0xFFFFFFFF)
+val TitaniumLightAccent = Color(0xFF2563EB)
+val TitaniumLightSecondary = Color(0xFF475569)
+
 // Shared Semantic Tokens
 val CompassRed = Color(0xFFEF4444)
 val SpeedYellowDark = Color(0xFFFACC15)
@@ -484,4 +498,62 @@ val NordicLightAutomotiveColors = LightAutomotiveColors.copy(
     artFallbackAccent = NordicLightAccent,
     vizCyan = NordicLightSecondary,
     vizBlue = NordicLightAccent,
+)
+
+// Titanium GT (Dark / Light)
+val TitaniumDarkAutomotiveColors = DarkAutomotiveColors.copy(
+    railBackground = TitaniumDarkRail,
+    railCapsuleBackground = Color(0xFF181E26),
+    railDivider = Color(0xFF2A323E),
+    railActiveIndicator = Color(0xFF222C3A),
+    cardBorder = Color(0x26CBD5E1),
+    cardSurfaceTop = TitaniumDarkCardTop,
+    cardSurfaceBottom = TitaniumDarkCardBottom,
+    cardCornerRadius = 10.dp,
+    cardSmallCornerRadius = 10.dp,
+    cardBorderWidth = 1.25.dp,
+    gaugeTrack = Color(0xFF27303C),
+    gaugeTick = Color(0xFF5D6A7B),
+    gaugeTickActive = Color(0xFFDBEAFE),
+    gaugeArcStart = TitaniumDarkAccent,
+    gaugeArcEnd = TitaniumDarkSecondary,
+    gaugeGlow = TitaniumDarkAccent,
+    gaugeOuterRim = Color(0xFFE2E8F0),
+    volumeActive = TitaniumDarkAccent,
+    volumeThumbRing = Color(0x3D60A5FA),
+    artFallbackStart = Color(0xFF1E293B),
+    artFallbackEnd = Color(0xFF0F172A),
+    artFallbackAccent = TitaniumDarkAccent,
+    vizCyan = TitaniumDarkAccent,
+    vizBlue = Color(0xFF93C5FD),
+    vizViolet = Color(0xFF94A3B8),
+    vizMagenta = Color(0xFF60A5FA),
+    drawerScrim = Color(0xF50B0E12),
+)
+
+val TitaniumLightAutomotiveColors = LightAutomotiveColors.copy(
+    railBackground = Color(0xFFE3E8EF),
+    railCapsuleBackground = Color(0xFFD6DDE6),
+    railDivider = Color(0xFFBCC6D4),
+    railActiveIndicator = Color(0xFFDBEAFE),
+    cardBorder = Color(0x26475569),
+    cardSurfaceTop = TitaniumLightCard,
+    cardSurfaceBottom = Color(0xFFF4F7FA),
+    cardCornerRadius = 10.dp,
+    cardSmallCornerRadius = 10.dp,
+    cardBorderWidth = 1.25.dp,
+    gaugeTrack = Color(0xFFD4DCE6),
+    gaugeTick = Color(0xFF7D8DA1),
+    gaugeTickActive = TitaniumLightAccent,
+    gaugeArcStart = TitaniumLightAccent,
+    gaugeArcEnd = TitaniumLightSecondary,
+    gaugeGlow = TitaniumLightAccent,
+    gaugeOuterRim = TitaniumLightSecondary,
+    volumeActive = TitaniumLightAccent,
+    volumeThumbRing = Color(0x382563EB),
+    artFallbackStart = Color(0xFFDBEAFE),
+    artFallbackEnd = Color(0xFFE2E8F0),
+    artFallbackAccent = TitaniumLightAccent,
+    vizCyan = TitaniumLightAccent,
+    vizBlue = TitaniumLightSecondary,
 )

@@ -754,12 +754,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun setHomeShamsiDate(enabled: Boolean) {
-        viewModelScope.launch {
-            preferences.setHomeShamsiDate(enabled)
-        }
-    }
-
     fun setShowPhoneNotifications(enabled: Boolean) {
         NavigationNotificationRepository.setShowPhoneNotifications(enabled)
         HeadUnitNotificationListenerService.refreshNavigationNotifications(getApplication())
@@ -1037,6 +1031,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setVisualizerStyle(style: VisualizerStyle) {
         viewModelScope.launch {
             preferences.setVisualizerStyle(style)
+        }
+    }
+
+    fun setVisualizerIdleMode(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setVisualizerIdleMode(enabled)
         }
     }
 

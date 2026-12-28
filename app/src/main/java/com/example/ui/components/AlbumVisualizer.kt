@@ -210,6 +210,7 @@ fun AlbumVisualizerBackdrop(
     visualizerScale: Float = LauncherPreferences.DEFAULT_VISUALIZER_SCALE,
     colorMode: VisualizerColorMode = VisualizerColorMode.AUTO,
     manualColorArgb: Long = LauncherPreferences.DEFAULT_VISUALIZER_MANUAL_COLOR_ARGB,
+    idleModeEnabled: Boolean = true,
     isActive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -220,7 +221,7 @@ fun AlbumVisualizerBackdrop(
     val staticZero = remember { mutableFloatStateOf(0f) }
     val phaseState: State<Float>
     val pulsePhaseState: State<Float>
-    val shouldAnimate = isActive && (!isPerfMode || isPlaying)
+    val shouldAnimate = isActive && (isPlaying || (idleModeEnabled && !isPerfMode))
 
     if (shouldAnimate) {
         val infinite = rememberInfiniteTransition(label = "visualizer_clock")
@@ -260,7 +261,11 @@ fun AlbumVisualizerBackdrop(
     } else {
         autoColors.vizMagenta
     }
-    val baseStrength = if (isPlaying) NORMAL_VISUALIZER_STRENGTH else IDLE_VISUALIZER_STRENGTH
+    val baseStrength = when {
+        isPlaying -> NORMAL_VISUALIZER_STRENGTH
+        idleModeEnabled -> IDLE_VISUALIZER_STRENGTH
+        else -> 0.35f
+    }
     val strength = (baseStrength * safeIntensity).coerceIn(0.28f, 1.75f)
     val drawCache = remember { VisualizerDrawCache() }
 
@@ -380,6 +385,18 @@ fun AlbumVisualizerBackdrop(
                 colors = autoColors,
                 collarStroke = drawCache.collarStroke(3.2.dp.toPx()),
             )
+
+            VisualizerStyle.SPECTRUM_DOTS -> drawSpectrumDots(
+                center = center,
+                baseRadius = artRadius,
+                maxOutset = maxOutset,
+                bands = bandBuffer,
+                phase = phase,
+                volume = strength,
+                accentColor = resolvedAccent,
+                colors = autoColors,
+                collarStroke = drawCache.collarStroke(2.6.dp.toPx()),
+            )
         }
     }
 }
@@ -487,6 +504,23 @@ fun VisualizerStylePreview(
                     accentColor = accentColor,
                     colors = autoColors,
                     collarStroke = drawCache.collarStroke(3.2.dp.toPx()),
+                )
+                drawCircle(color = autoColors.cardSurfaceTop, radius = innerR, center = center)
+            }
+
+            VisualizerStyle.SPECTRUM_DOTS -> {
+                drawSpectrumDots(
+                    center = center,
+                    baseRadius = innerR,
+                    maxOutset = previewOutset,
+                    bands = PREVIEW_SAMPLE_BANDS,
+                    phase = 0.4f,
+                    volume = 0.95f,
+                    accentColor = accentColor,
+                    colors = autoColors,
+                    collarStroke = drawCache.collarStroke(2.4.dp.toPx()),
+                    rayCount = 20,
+                    maxDotsPerRay = 3,
                 )
                 drawCircle(color = autoColors.cardSurfaceTop, radius = innerR, center = center)
             }
@@ -949,3 +983,58 @@ private fun DrawScope.drawPulseRings(
         )
     }
 }
+
+private fun DrawScope.drawSpectrumDots(
+    center: Offset,
+    baseRadius: Float,
+    maxOutset: Float,
+    bands: FloatArray,
+    phase: Float,
+    volume: Float,
+    accentColor: Color,
+    colors: AutomotiveColors,
+    collarStroke: Stroke,
+    rayCount: Int = 28,
+    maxDotsPerRay: Int = 4,
+) {
+    val bandCount = bands.size.coerceAtLeast(1)
+    drawCircle(
+        color = accentColor.copy(alpha = (0.28f + 0.36f * volume).coerceIn(0f, 0.82f)),
+        radius = baseRadius,
+        center = center,
+        style = collarStroke,
+    )
+
+    val usableReach = (maxOutset - 2.dp.toPx()).coerceAtLeast(6.dp.toPx())
+    val stepPx = usableReach / (maxDotsPerRay + 0.6f)
+    val baseDotR = (stepPx * 0.34f).coerceIn(1.5.dp.toPx(), 3.6.dp.toPx())
+    val startR = baseRadius + 3.dp.toPx()
+
+    for (i in 0 until rayCount) {
+        val angle = (i.toFloat() / rayCount.toFloat()) * TWO_PI + phase * 0.14f
+        val cosA = cos(angle)
+        val sinA = sin(angle)
+        val band = bands[i % bandCount]
+        val energy = (band * volume).coerceIn(0.10f, 1.0f)
+        val activeDots = (energy * maxDotsPerRay + 0.55f).toInt().coerceIn(1, maxDotsPerRay)
+        val tRay = i.toFloat() / rayCount.toFloat()
+        val rayBaseColor = when {
+            tRay < 0.33f -> lerp(colors.vizCyan, colors.vizBlue, tRay / 0.33f)
+            tRay < 0.66f -> lerp(colors.vizBlue, colors.vizViolet, (tRay - 0.33f) / 0.33f)
+            else -> lerp(colors.vizViolet, colors.vizMagenta, (tRay - 0.66f) / 0.34f)
+        }
+        for (d in 0 until activeDots) {
+            val r = startR + d * stepPx
+            val isPeak = d == activeDots - 1
+            val dotColor = if (isPeak) lerp(rayBaseColor, Color.White, 0.45f) else rayBaseColor
+            val alpha = ((0.35f + 0.58f * ((d + 1).toFloat() / maxDotsPerRay)) * volume.coerceAtLeast(0.45f))
+                .coerceIn(0.18f, 0.96f)
+            drawCircle(
+                color = dotColor.copy(alpha = alpha),
+                radius = baseDotR * (0.85f + 0.15f * (d.toFloat() / maxDotsPerRay)),
+                center = Offset(center.x + cosA * r, center.y + sinA * r),
+            )
+        }
+    }
+}
+

@@ -2377,6 +2377,7 @@ internal fun buildNativeMapTileFilter(
             DashboardTheme.EMERALD_EV -> floatArrayOf(1.12f, 1.24f, 1.20f, 6f, 16f, 13f)
             DashboardTheme.AMBER_RETRO -> floatArrayOf(1.28f, 1.18f, 1.06f, 18f, 12f, 4f)
             DashboardTheme.POLESTAR -> floatArrayOf(1.18f, 1.20f, 1.30f, 10f, 12f, 19f)
+            DashboardTheme.TITANIUM -> floatArrayOf(1.18f, 1.20f, 1.24f, 10f, 12f, 15f)
         }
     } else {
         when (dashboardTheme) {
@@ -2385,6 +2386,7 @@ internal fun buildNativeMapTileFilter(
             DashboardTheme.EMERALD_EV -> floatArrayOf(1.02f, 1.05f, 1.03f, -8f, -4f, -6f)
             DashboardTheme.AMBER_RETRO -> floatArrayOf(1.06f, 1.03f, 0.99f, -2f, -6f, -12f)
             DashboardTheme.POLESTAR -> floatArrayOf(1.03f, 1.03f, 1.05f, -7f, -7f, -4f)
+            DashboardTheme.TITANIUM -> floatArrayOf(1.02f, 1.03f, 1.04f, -7f, -6f, -5f)
         }
     }
     return ColorFilter.colorMatrix(
@@ -2415,6 +2417,7 @@ internal fun buildOsmFallbackTileFilter(
             DashboardTheme.EMERALD_EV -> floatArrayOf(0f, 4f, 3f)
             DashboardTheme.AMBER_RETRO -> floatArrayOf(6f, 3f, -2f)
             DashboardTheme.POLESTAR -> floatArrayOf(2f, 2f, 6f)
+            DashboardTheme.TITANIUM -> floatArrayOf(2f, 3f, 4f)
         }
         floatArrayOf(
             1.00f, 0f, 0f, 0f, rOff,

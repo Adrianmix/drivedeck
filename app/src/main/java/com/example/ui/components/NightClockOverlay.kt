@@ -180,6 +180,11 @@ fun NightClockOverlay(
                     unitLabel = unitLabel,
                     palette = palette,
                 )
+
+                NightClockStyle.NIGHT_RED -> NightClockNightRedFace(
+                    formattedTime = formattedTime,
+                    palette = palette,
+                )
             }
 
             if (isAnalog) {

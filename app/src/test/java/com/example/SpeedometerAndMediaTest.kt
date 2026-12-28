@@ -321,22 +321,23 @@ class SpeedometerAndMediaTest {
     }
 
     @Test
-    fun decodesAllFiveVisualizerStylesSafely() {
-        assertEquals(5, VisualizerStyle.entries.size)
+    fun decodesAllSixVisualizerStylesSafely() {
+        assertEquals(6, VisualizerStyle.entries.size)
         assertEquals(VisualizerStyle.SILK_WAVES, LauncherPreferences.decodeVisualizerStyle(null))
         assertEquals(VisualizerStyle.SILK_WAVES, LauncherPreferences.decodeVisualizerStyle("UNKNOWN"))
         assertEquals(VisualizerStyle.PRISM_RGB, LauncherPreferences.decodeVisualizerStyle("PRISM_RGB"))
         assertEquals(VisualizerStyle.RADIAL_BARS, LauncherPreferences.decodeVisualizerStyle("RADIAL_BARS"))
         assertEquals(VisualizerStyle.AMBIENT_GLOW, LauncherPreferences.decodeVisualizerStyle("AMBIENT_GLOW"))
         assertEquals(VisualizerStyle.DUAL_PULSE, LauncherPreferences.decodeVisualizerStyle("DUAL_PULSE"))
+        assertEquals(VisualizerStyle.SPECTRUM_DOTS, LauncherPreferences.decodeVisualizerStyle("SPECTRUM_DOTS"))
         assertTrue(VisualizerStyle.SILK_WAVES.isCircularArtwork)
         assertTrue(VisualizerStyle.PRISM_RGB.isCircularArtwork)
         assertFalse(VisualizerStyle.AMBIENT_GLOW.isCircularArtwork)
     }
 
     @Test
-    fun decodesAllFiveDashboardThemesSafely() {
-        assertEquals(5, DashboardTheme.entries.size)
+    fun decodesAllSixDashboardThemesSafely() {
+        assertEquals(6, DashboardTheme.entries.size)
         assertEquals(DashboardTheme.CLASSIC, LauncherPreferences.decodeDashboardTheme(null))
         assertEquals(DashboardTheme.CLASSIC, LauncherPreferences.decodeDashboardTheme("UNKNOWN"))
         assertEquals(DashboardTheme.CLASSIC, LauncherPreferences.decodeDashboardTheme("CLASSIC"))
@@ -344,6 +345,7 @@ class SpeedometerAndMediaTest {
         assertEquals(DashboardTheme.EMERALD_EV, LauncherPreferences.decodeDashboardTheme("EMERALD_EV"))
         assertEquals(DashboardTheme.AMBER_RETRO, LauncherPreferences.decodeDashboardTheme("AMBER_RETRO"))
         assertEquals(DashboardTheme.POLESTAR, LauncherPreferences.decodeDashboardTheme("POLESTAR"))
+        assertEquals(DashboardTheme.TITANIUM, LauncherPreferences.decodeDashboardTheme("TITANIUM"))
     }
 
     @Test
@@ -637,8 +639,9 @@ class SpeedometerAndMediaTest {
         assertEquals(RailPosition.LEFT, LauncherPreferences.decodeRailPosition("INVALID"))
         assertEquals(RailAlignment.END, LauncherPreferences.decodeRailAlignment("END"))
         assertEquals(RailAlignment.CENTER, LauncherPreferences.decodeRailAlignment(null))
-        assertEquals(5, NightClockStyle.entries.size)
+        assertEquals(6, NightClockStyle.entries.size)
         assertEquals(NightClockStyle.ANALOG_CHRONO, LauncherPreferences.decodeNightClockStyle("ANALOG_CHRONO"))
+        assertEquals(NightClockStyle.NIGHT_RED, LauncherPreferences.decodeNightClockStyle("NIGHT_RED"))
         assertEquals(NightClockStyle.DIGITAL_CLEAN, LauncherPreferences.decodeNightClockStyle("UNKNOWN"))
         assertEquals(VisualizerColorMode.MANUAL, LauncherPreferences.decodeVisualizerColorMode("MANUAL"))
         assertEquals(VisualizerColorMode.AUTO, LauncherPreferences.decodeVisualizerColorMode("NOPE"))

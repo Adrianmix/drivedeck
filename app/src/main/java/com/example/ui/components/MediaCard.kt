@@ -162,6 +162,7 @@ fun MediaCard(
     showNext: Boolean = true,
     showRepeat: Boolean = true,
     showEqButton: Boolean = true,
+    visualizerIdleMode: Boolean = true,
     visualizerIntensity: Float = LauncherPreferences.DEFAULT_VISUALIZER_INTENSITY,
     visualizerScale: Float = LauncherPreferences.DEFAULT_VISUALIZER_SCALE,
     visualizerColorMode: VisualizerColorMode = VisualizerColorMode.AUTO,
@@ -449,6 +450,7 @@ fun MediaCard(
                                 bitmap = media.albumArt,
                                 size = artSizeAdjusted,
                                 visualizerStyle = visualizerStyle,
+                                visualizerIdleMode = visualizerIdleMode,
                                 visualizerIntensity = safeIntensity,
                                 visualizerScale = safeVisualizerScale,
                                 visualizerColorMode = visualizerColorMode,
@@ -1142,6 +1144,7 @@ private fun AlbumArtwork(
     bitmap: ImageBitmap?,
     size: Dp,
     visualizerStyle: VisualizerStyle,
+    visualizerIdleMode: Boolean,
     visualizerIntensity: Float,
     visualizerScale: Float,
     visualizerColorMode: VisualizerColorMode,
@@ -1178,6 +1181,7 @@ private fun AlbumArtwork(
             visualizerScale = visualizerScale,
             colorMode = visualizerColorMode,
             manualColorArgb = visualizerManualColorArgb,
+            idleModeEnabled = visualizerIdleMode,
             modifier = Modifier
                 .size(resolvedHaloSize)
                 .graphicsLayer { }

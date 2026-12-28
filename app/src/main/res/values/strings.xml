@@ -56,21 +56,21 @@
     <string name="app_settings_fullscreen">Fullscreen Mode</string>
     <string name="app_settings_fullscreen_body">Hide system status and navigation bars</string>
     <string name="app_settings_rail_order">Sidebar Buttons</string>
-    <string name="app_settings_rail_order_body">Reorder here or hold a button on the rail</string>
+    <string name="app_settings_rail_order_body">Reorder here or hold a button on the sidebar</string>
     <string name="app_settings_action_customize">Customize</string>
     <string name="app_settings_version">v%1$s</string>
     <string name="app_settings_cat_display">Display</string>
-    <string name="app_settings_cat_display_desc">Brightness mode, fullscreen view, and layout controls</string>
+    <string name="app_settings_cat_display_desc">Brightness mode, fullscreen view, and sidebar settings</string>
     <string name="app_settings_cat_themes">Themes</string>
-    <string name="app_settings_cat_themes_desc">Cockpit layouts, color palettes, and card geometry</string>
+    <string name="app_settings_cat_themes_desc">Cockpit layouts, color palettes, and Night Clock styles</string>
     <string name="app_settings_cat_driving">Driving</string>
-    <string name="app_settings_cat_driving_desc">Speedometer units, alerts, Drive Journal, map module &amp; offline areas</string>
+    <string name="app_settings_cat_driving_desc">Speedometer styles, units, alerts, Drive Journal &amp; map module</string>
     <string name="app_settings_cat_media">Media</string>
     <string name="app_settings_cat_media_desc">Audio visualizer style, player controls &amp; playback automation</string>
     <string name="app_settings_cat_system">System</string>
-    <string name="app_settings_cat_system_desc">Default apps, quick shelf, home launcher, boot &amp; battery settings</string>
+    <string name="app_settings_cat_system_desc">Default apps, quick shelf, Shamsi date, Performance Mode &amp; offline areas</string>
     <string name="app_settings_cat_about">About</string>
-    <string name="app_settings_cat_about_desc">App overview, support contact, and release changelog</string>
+    <string name="app_settings_cat_about_desc">App overview, open-source repository, and attribution</string>
     <string name="app_settings_section_layout">Screen &amp; Layout</string>
     <string name="app_settings_section_theme_desc">Follow system schedule or lock day/night</string>
     <string name="app_settings_theme_auto_sub">System</string>
@@ -79,11 +79,11 @@
     <string name="app_settings_cockpit_theme">Cockpit Layout &amp; Theme</string>
     <string name="app_settings_cockpit_theme_desc">Pick colors, card shape, and dashboard arrangement</string>
     <string name="app_settings_active_theme_badge">Active</string>
-    <string name="app_settings_browse_themes">Browse 5 Themes</string>
+    <string name="app_settings_browse_themes">Browse 6 Themes</string>
     <string name="app_settings_live_preview">Live Preview</string>
-    <string name="app_settings_rail_left">Left Rail</string>
-    <string name="app_settings_rail_right">Right Rail</string>
-    <string name="app_settings_rail_bottom">Bottom Dock</string>
+    <string name="app_settings_rail_left">Left Sidebar</string>
+    <string name="app_settings_rail_right">Right Sidebar</string>
+    <string name="app_settings_rail_bottom">Bottom Bar</string>
     <string name="app_settings_speed_unit_desc">Applies to dial, trip &amp; weather</string>
     <string name="app_settings_driving_zone_normal">Normal</string>
     <string name="app_settings_driving_zone_caution">Caution</string>
@@ -94,15 +94,17 @@
     <string name="app_settings_diag_active">Ready</string>
     <string name="app_settings_diag_off">Needed</string>
     <string name="dashboard_theme_classic">Classic</string>
-    <string name="dashboard_theme_classic_sub">Cyan · Left Rail</string>
+    <string name="dashboard_theme_classic_sub">Cyan · Left Sidebar</string>
     <string name="dashboard_theme_sport">Sport GT</string>
     <string name="dashboard_theme_sport_sub">Crimson · Dial Left</string>
     <string name="dashboard_theme_emerald">Riviera EV</string>
-    <string name="dashboard_theme_emerald_sub">Mint · Right Rail</string>
+    <string name="dashboard_theme_emerald_sub">Mint · Right Sidebar</string>
     <string name="dashboard_theme_amber">Amber Deck</string>
-    <string name="dashboard_theme_amber_sub">Gold · Bottom Dock</string>
+    <string name="dashboard_theme_amber_sub">Gold · Bottom Bar</string>
     <string name="dashboard_theme_nordic">Nordic</string>
     <string name="dashboard_theme_nordic_sub">Indigo · Wide Strip</string>
+    <string name="dashboard_theme_titanium">Titanium</string>
+    <string name="dashboard_theme_titanium_sub">Steel · Speed Left</string>
     <string name="cd_select_cockpit_theme">Select %1$s cockpit theme</string>
     <string name="app_settings_speed_limit_hint">Ring turns yellow within 20 km/h and red above your limit</string>
     <string name="app_settings_speed_limit_hint_mph">Ring turns yellow within 12 mph and red above your limit</string>
@@ -112,8 +114,8 @@
     <string name="app_settings_status_ready">Media Ready</string>
     <string name="app_settings_status_setup">Setup Needed</string>
     <string name="app_settings_about_label">DriveDeck Launcher</string>
-    <string name="app_settings_about_sub">Automotive multimedia dashboard</string>
-    <string name="app_settings_about_overview">DriveDeck is a lightweight car head-unit launcher built for landscape screens — combining live media controls, an audio-reactive visualizer, GPS speedometer &amp; trip computer, 5 cockpit layouts, local weather, and swipeable navigation notifications with no API keys required.</string>
+    <string name="app_settings_about_sub">Open-source automotive dashboard</string>
+    <string name="app_settings_about_overview">DriveDeck is a lightweight, open-source car head-unit launcher built for landscape screens — combining live media controls, an audio-reactive visualizer, GPS speedometer &amp; trip computer, 6 cockpit layouts, local weather, and swipeable navigation notifications with no API keys required.</string>
     <string name="app_settings_about_section">About &amp; Support</string>
     <string name="app_settings_support_section">Support</string>
     <string name="app_settings_changelog_section">Changelog</string>
@@ -512,8 +514,8 @@
     <string name="cd_delete_journal_entry">Delete journal entry</string>
 
     <!-- v3.0 Additions -->
-    <string name="app_settings_rail_top">Top Dock</string>
-    <string name="app_settings_rail_layout_title">Rail Position &amp; Alignment</string>
+    <string name="app_settings_rail_top">Top Bar</string>
+    <string name="app_settings_rail_layout_title">Sidebar Position &amp; Alignment</string>
     <string name="app_settings_rail_layout_desc">Place the sidebar independently of your cockpit theme</string>
     <string name="app_settings_rail_position_label">Position</string>
     <string name="app_settings_rail_alignment_label">Alignment</string>
@@ -869,4 +871,26 @@
 
     <string name="app_settings_changelog_v3_26_date">2026-12-28</string>
     <string name="app_settings_changelog_v3_26_item_1">Smoothly glides the GPS dot, navigation arrowhead, and follow camera between GPS fixes (900 ms linear interpolation with shortest-angle heading &amp; bearing cone rotation) instead of jumping point to point</string>
+
+    <!-- v3.27 Settings Reorganization, 6th Styles & Open Source About -->
+    <string name="visualizer_style_dots">Starlight Dots</string>
+    <string name="night_clock_style_night_red">Night Red</string>
+    <string name="speedometer_style_horizon_dual">Twin Arc</string>
+    <string name="app_settings_action_preview">Preview</string>
+    <string name="app_settings_sidebar_section">Sidebar Settings</string>
+    <string name="app_settings_visualizer_idle_mode">Idle Mode</string>
+    <string name="app_settings_visualizer_idle_mode_desc">Keep visualizer gently moving while paused</string>
+    <string name="app_settings_visualizer_idle_active">Active</string>
+    <string name="app_settings_visualizer_idle_inactive">Off</string>
+    <string name="app_settings_shamsi_date_unified_body">Show Persian calendar date on the home clock and Night Clock</string>
+    <string name="app_settings_navigation_short">Navigation</string>
+    <string name="app_settings_music_app_short">Music</string>
+    <string name="app_settings_eq_app_short">Equalizer</string>
+    <string name="app_settings_bt_player_app_short">BT Player</string>
+    <string name="app_settings_open_source_section">Open Source</string>
+    <string name="app_settings_open_source_title">GitHub Repository</string>
+    <string name="app_settings_open_source_body">DriveDeck is an open-source project. View source code, releases, and changelogs on GitHub.</string>
+    <string name="github_repo_url">https://github.com/drivedeck/drivedeck</string>
+    <string name="app_settings_github_copied">GitHub link copied</string>
+    <string name="cd_copy_github_url">Copy GitHub repository link</string>
 </resources>

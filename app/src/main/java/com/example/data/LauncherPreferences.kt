@@ -44,6 +44,7 @@ enum class DashboardTheme {
     EMERALD_EV,
     AMBER_RETRO,
     POLESTAR,
+    TITANIUM,
 }
 
 enum class SpeedUnit {
@@ -57,6 +58,7 @@ enum class SpeedometerStyle {
     SEGMENTED_LED,
     DIGITAL_MINIMAL,
     SPORT_TACH,
+    HORIZON_DUAL,
 }
 
 enum class ActiveTrip {
@@ -69,7 +71,8 @@ enum class VisualizerStyle {
     PRISM_RGB,
     RADIAL_BARS,
     AMBIENT_GLOW,
-    DUAL_PULSE;
+    DUAL_PULSE,
+    SPECTRUM_DOTS;
 
     val isCircularArtwork: Boolean
         get() = this != AMBIENT_GLOW
@@ -86,6 +89,7 @@ enum class NightClockStyle {
     ANALOG_MINIMAL,
     FLIP_RETRO,
     DASH_HUD,
+    NIGHT_RED,
 }
 
 enum class RailPosition {
@@ -144,6 +148,7 @@ data class LauncherSettings(
     val railPosition: RailPosition = RailPosition.LEFT,
     val railAlignment: RailAlignment = RailAlignment.CENTER,
     val visualizerStyle: VisualizerStyle = VisualizerStyle.SILK_WAVES,
+    val visualizerIdleMode: Boolean = true,
     val visualizerIntensity: Float = LauncherPreferences.DEFAULT_VISUALIZER_INTENSITY,
     val visualizerScale: Float = LauncherPreferences.DEFAULT_VISUALIZER_SCALE,
     val visualizerColorMode: VisualizerColorMode = VisualizerColorMode.AUTO,
@@ -151,7 +156,6 @@ data class LauncherSettings(
     val nightClockStyle: NightClockStyle = NightClockStyle.DIGITAL_CLEAN,
     val openNightClockOnStart: Boolean = false,
     val showShamsiDate: Boolean = false,
-    val homeShamsiDate: Boolean = false,
     val autoSunsetTheme: Boolean = false,
     val autoShowNavCard: Boolean = true,
     val showMapModule: Boolean = false,
@@ -204,6 +208,7 @@ class LauncherPreferences(private val context: Context) {
         val RAIL_POSITION = stringPreferencesKey("rail_position")
         val RAIL_ALIGNMENT = stringPreferencesKey("rail_alignment")
         val VISUALIZER_STYLE = stringPreferencesKey("visualizer_style")
+        val VISUALIZER_IDLE_MODE = booleanPreferencesKey("visualizer_idle_mode")
         val VISUALIZER_INTENSITY = floatPreferencesKey("visualizer_intensity")
         val VISUALIZER_SCALE = floatPreferencesKey("visualizer_scale")
         val VISUALIZER_COLOR_MODE = stringPreferencesKey("visualizer_color_mode")
@@ -266,6 +271,7 @@ class LauncherPreferences(private val context: Context) {
         val railPosition = decodeRailPosition(prefs[Keys.RAIL_POSITION])
         val railAlignment = decodeRailAlignment(prefs[Keys.RAIL_ALIGNMENT])
         val visualizerStyle = decodeVisualizerStyle(prefs[Keys.VISUALIZER_STYLE])
+        val visualizerIdleMode = prefs[Keys.VISUALIZER_IDLE_MODE] ?: true
         val visualizerIntensity = clampVisualizerIntensity(
             prefs[Keys.VISUALIZER_INTENSITY] ?: DEFAULT_VISUALIZER_INTENSITY,
         )
@@ -278,8 +284,10 @@ class LauncherPreferences(private val context: Context) {
             ?: DEFAULT_VISUALIZER_MANUAL_COLOR_ARGB
         val nightClockStyle = decodeNightClockStyle(prefs[Keys.NIGHT_CLOCK_STYLE])
         val openNightClockOnStart = prefs[Keys.OPEN_NIGHT_CLOCK_ON_START] ?: false
-        val showShamsiDate = prefs[Keys.SHOW_SHAMSI_DATE] ?: false
-        val homeShamsiDate = prefs[Keys.HOME_SHAMSI_DATE] ?: false
+        // Unified Shamsi date toggle; fall back to legacy home_shamsi_date if previously enabled.
+        val showShamsiDate = prefs[Keys.SHOW_SHAMSI_DATE]
+            ?: prefs[Keys.HOME_SHAMSI_DATE]
+            ?: false
         val autoSunset = prefs[Keys.AUTO_SUNSET_THEME] ?: false
         val autoShowNav = prefs[Keys.AUTO_SHOW_NAV_CARD] ?: true
         val showMapModule = prefs[Keys.SHOW_MAP_MODULE] ?: false
@@ -315,6 +323,7 @@ class LauncherPreferences(private val context: Context) {
             railPosition = railPosition,
             railAlignment = railAlignment,
             visualizerStyle = visualizerStyle,
+            visualizerIdleMode = visualizerIdleMode,
             visualizerIntensity = visualizerIntensity,
             visualizerScale = visualizerScale,
             visualizerColorMode = visualizerColorMode,
@@ -322,7 +331,6 @@ class LauncherPreferences(private val context: Context) {
             nightClockStyle = nightClockStyle,
             openNightClockOnStart = openNightClockOnStart,
             showShamsiDate = showShamsiDate,
-            homeShamsiDate = homeShamsiDate,
             autoSunsetTheme = autoSunset,
             autoShowNavCard = autoShowNav,
             showMapModule = showMapModule,
@@ -456,6 +464,12 @@ class LauncherPreferences(private val context: Context) {
         }
     }
 
+    suspend fun setVisualizerIdleMode(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.VISUALIZER_IDLE_MODE] = enabled
+        }
+    }
+
     suspend fun setVisualizerIntensity(intensity: Float) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.VISUALIZER_INTENSITY] = clampVisualizerIntensity(intensity)
@@ -501,11 +515,6 @@ class LauncherPreferences(private val context: Context) {
     suspend fun setShowShamsiDate(enabled: Boolean) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.SHOW_SHAMSI_DATE] = enabled
-        }
-    }
-
-    suspend fun setHomeShamsiDate(enabled: Boolean) {
-        context.launcherDataStore.edit { prefs ->
             prefs[Keys.HOME_SHAMSI_DATE] = enabled
         }
     }
@@ -667,6 +676,7 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.RAIL_POSITION] = parsed.railPosition.name
             prefs[Keys.RAIL_ALIGNMENT] = parsed.railAlignment.name
             prefs[Keys.VISUALIZER_STYLE] = parsed.visualizerStyle.name
+            prefs[Keys.VISUALIZER_IDLE_MODE] = parsed.visualizerIdleMode
             prefs[Keys.VISUALIZER_INTENSITY] = clampVisualizerIntensity(parsed.visualizerIntensity)
             prefs[Keys.VISUALIZER_SCALE] = clampVisualizerScale(parsed.visualizerScale)
             prefs[Keys.VISUALIZER_COLOR_MODE] = parsed.visualizerColorMode.name
@@ -674,7 +684,7 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.NIGHT_CLOCK_STYLE] = parsed.nightClockStyle.name
             prefs[Keys.OPEN_NIGHT_CLOCK_ON_START] = parsed.openNightClockOnStart
             prefs[Keys.SHOW_SHAMSI_DATE] = parsed.showShamsiDate
-            prefs[Keys.HOME_SHAMSI_DATE] = parsed.homeShamsiDate
+            prefs[Keys.HOME_SHAMSI_DATE] = parsed.showShamsiDate
             prefs[Keys.AUTO_SUNSET_THEME] = parsed.autoSunsetTheme
             prefs[Keys.AUTO_SHOW_NAV_CARD] = parsed.autoShowNavCard
             prefs[Keys.SHOW_MAP_MODULE] = parsed.showMapModule
@@ -717,6 +727,7 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.RAIL_POSITION] = d.railPosition.name
             prefs[Keys.RAIL_ALIGNMENT] = d.railAlignment.name
             prefs[Keys.VISUALIZER_STYLE] = d.visualizerStyle.name
+            prefs[Keys.VISUALIZER_IDLE_MODE] = d.visualizerIdleMode
             prefs[Keys.VISUALIZER_INTENSITY] = d.visualizerIntensity
             prefs[Keys.VISUALIZER_SCALE] = d.visualizerScale
             prefs[Keys.VISUALIZER_COLOR_MODE] = d.visualizerColorMode.name
@@ -724,7 +735,7 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.NIGHT_CLOCK_STYLE] = d.nightClockStyle.name
             prefs[Keys.OPEN_NIGHT_CLOCK_ON_START] = d.openNightClockOnStart
             prefs[Keys.SHOW_SHAMSI_DATE] = d.showShamsiDate
-            prefs[Keys.HOME_SHAMSI_DATE] = d.homeShamsiDate
+            prefs[Keys.HOME_SHAMSI_DATE] = d.showShamsiDate
             prefs[Keys.AUTO_SUNSET_THEME] = d.autoSunsetTheme
             prefs[Keys.AUTO_SHOW_NAV_CARD] = d.autoShowNavCard
             prefs[Keys.SHOW_MAP_MODULE] = d.showMapModule
@@ -884,6 +895,7 @@ class LauncherPreferences(private val context: Context) {
             put("railPosition", s.railPosition.name)
             put("railAlignment", s.railAlignment.name)
             put("visualizerStyle", s.visualizerStyle.name)
+            put("visualizerIdleMode", s.visualizerIdleMode)
             put("visualizerIntensity", s.visualizerIntensity.toDouble())
             put("visualizerScale", s.visualizerScale.toDouble())
             put("visualizerColorMode", s.visualizerColorMode.name)
@@ -891,7 +903,6 @@ class LauncherPreferences(private val context: Context) {
             put("nightClockStyle", s.nightClockStyle.name)
             put("openNightClockOnStart", s.openNightClockOnStart)
             put("showShamsiDate", s.showShamsiDate)
-            put("homeShamsiDate", s.homeShamsiDate)
             put("autoSunsetTheme", s.autoSunsetTheme)
             put("autoShowNavCard", s.autoShowNavCard)
             put("showMapModule", s.showMapModule)
@@ -939,6 +950,7 @@ class LauncherPreferences(private val context: Context) {
                     railPosition = decodeRailPosition(obj.optString("railPosition")),
                     railAlignment = decodeRailAlignment(obj.optString("railAlignment")),
                     visualizerStyle = decodeVisualizerStyle(obj.optString("visualizerStyle")),
+                    visualizerIdleMode = obj.optBoolean("visualizerIdleMode", d.visualizerIdleMode),
                     visualizerIntensity = clampVisualizerIntensity(
                         obj.optDouble("visualizerIntensity", d.visualizerIntensity.toDouble()).toFloat(),
                     ),
@@ -950,8 +962,7 @@ class LauncherPreferences(private val context: Context) {
                         .takeIf { it != 0L } ?: d.visualizerManualColorArgb,
                     nightClockStyle = decodeNightClockStyle(obj.optString("nightClockStyle")),
                     openNightClockOnStart = obj.optBoolean("openNightClockOnStart", d.openNightClockOnStart),
-                    showShamsiDate = obj.optBoolean("showShamsiDate", d.showShamsiDate),
-                    homeShamsiDate = obj.optBoolean("homeShamsiDate", d.homeShamsiDate),
+                    showShamsiDate = obj.optBoolean("showShamsiDate", obj.optBoolean("homeShamsiDate", d.showShamsiDate)),
                     autoSunsetTheme = obj.optBoolean("autoSunsetTheme", d.autoSunsetTheme),
                     autoShowNavCard = obj.optBoolean("autoShowNavCard", d.autoShowNavCard),
                     showMapModule = obj.optBoolean("showMapModule", d.showMapModule),

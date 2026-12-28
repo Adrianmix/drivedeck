@@ -298,6 +298,55 @@ private fun resolveColorScheme(
             outlineColor = outline,
         )
     }
+
+    DashboardTheme.TITANIUM -> if (darkTheme) {
+        val outline = Color(0xFF2D3643)
+        darkColorScheme(
+            primary = TitaniumDarkAccent,
+            onPrimary = Color(0xFF0A1628),
+            primaryContainer = Color(0xFF1A2D46),
+            onPrimaryContainer = Color(0xFFDBEAFE),
+            secondary = TitaniumDarkSecondary,
+            onSecondary = Color(0xFF0F172A),
+            background = TitaniumDarkCanvas,
+            onBackground = Color(0xFFF1F5F9),
+            surface = TitaniumDarkCard,
+            onSurface = Color(0xFFF1F5F9),
+            surfaceVariant = TitaniumDarkElevated,
+            onSurfaceVariant = Color(0xFF94A3B8),
+            outline = outline,
+        ).withDerivedContainers(
+            darkTheme = true,
+            canvas = TitaniumDarkCanvas,
+            card = TitaniumDarkCard,
+            elevated = TitaniumDarkElevated,
+            outlineColor = outline,
+        )
+    } else {
+        val elevated = Color(0xFFE2E8F0)
+        val outline = Color(0xFFC1CCD9)
+        lightColorScheme(
+            primary = TitaniumLightAccent,
+            onPrimary = PureWhite,
+            primaryContainer = Color(0xFFDBEAFE),
+            onPrimaryContainer = Color(0xFF1E3A8A),
+            secondary = TitaniumLightSecondary,
+            onSecondary = PureWhite,
+            background = TitaniumLightCanvas,
+            onBackground = Color(0xFF0F172A),
+            surface = TitaniumLightCard,
+            onSurface = Color(0xFF0F172A),
+            surfaceVariant = elevated,
+            onSurfaceVariant = Color(0xFF526071),
+            outline = outline,
+        ).withDerivedContainers(
+            darkTheme = false,
+            canvas = TitaniumLightCanvas,
+            card = TitaniumLightCard,
+            elevated = elevated,
+            outlineColor = outline,
+        )
+    }
 }
 
 internal fun resolveAutomotiveColors(
@@ -309,6 +358,7 @@ internal fun resolveAutomotiveColors(
     DashboardTheme.EMERALD_EV -> if (darkTheme) EmeraldDarkAutomotiveColors else EmeraldLightAutomotiveColors
     DashboardTheme.AMBER_RETRO -> if (darkTheme) AmberDarkAutomotiveColors else AmberLightAutomotiveColors
     DashboardTheme.POLESTAR -> if (darkTheme) NordicDarkAutomotiveColors else NordicLightAutomotiveColors
+    DashboardTheme.TITANIUM -> if (darkTheme) TitaniumDarkAutomotiveColors else TitaniumLightAutomotiveColors
 }
 
 private fun resolveShapes(dashboardTheme: DashboardTheme): Shapes = when (dashboardTheme) {
@@ -341,6 +391,12 @@ private fun resolveShapes(dashboardTheme: DashboardTheme): Shapes = when (dashbo
         medium = RoundedCornerShape(5.dp),
         large = RoundedCornerShape(6.dp),
         extraLarge = RoundedCornerShape(8.dp),
+    )
+    DashboardTheme.TITANIUM -> Shapes(
+        small = RoundedCornerShape(8.dp),
+        medium = RoundedCornerShape(10.dp),
+        large = RoundedCornerShape(12.dp),
+        extraLarge = RoundedCornerShape(14.dp),
     )
 }
 

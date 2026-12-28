@@ -157,7 +157,6 @@ fun DriveDeckDashboard(
     onSelectSpeedometerStyle: (SpeedometerStyle) -> Unit,
     onToggleOpenNightClockOnStart: (Boolean) -> Unit,
     onToggleShowShamsiDate: (Boolean) -> Unit,
-    onToggleHomeShamsiDate: (Boolean) -> Unit,
     onSelectPerformanceMode: (PerformanceMode) -> Unit,
     onToggleShowPhoneNotifications: (Boolean) -> Unit,
     onToggleAppDrawer: () -> Unit,
@@ -187,6 +186,7 @@ fun DriveDeckDashboard(
     onSelectSpeedUnit: (SpeedUnit) -> Unit,
     onSetSpeedLimit: (Int) -> Unit,
     onSelectVisualizerStyle: (VisualizerStyle) -> Unit,
+    onToggleVisualizerIdleMode: (Boolean) -> Unit,
     onChangeVisualizerIntensity: (Float) -> Unit,
     onChangeVisualizerScale: (Float) -> Unit,
     onSelectVisualizerColorMode: (VisualizerColorMode) -> Unit,
@@ -273,8 +273,8 @@ fun DriveDeckDashboard(
     onMoveRailButton: (RailButtonId, Int) -> Unit,
     onToggleRailButtonVisibility: (RailButtonId) -> Unit,
     onResetRailOrder: () -> Unit,
-    onContactSupport: () -> Unit,
-    onCopySupportEmail: () -> Unit,
+    onOpenGitHubRepo: () -> Unit,
+    onCopyGitHubRepo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var isVolumeOpen by remember { mutableStateOf(false) }
@@ -396,6 +396,7 @@ fun DriveDeckDashboard(
                     use24HourClock = state.settings.use24HourClock,
                     isHomeVisible = isHomeVisible,
                     visualizerStyle = state.settings.visualizerStyle,
+                    visualizerIdleMode = state.settings.visualizerIdleMode,
                     visualizerIntensity = state.settings.visualizerIntensity,
                     visualizerScale = state.settings.visualizerScale,
                     visualizerColorMode = state.settings.visualizerColorMode,
@@ -592,10 +593,10 @@ fun DriveDeckDashboard(
                             ),
                     ) {
                         val homeFormattedDate = remember(
-                            state.settings.homeShamsiDate,
+                            state.settings.showShamsiDate,
                             state.systemStatus.formattedDate,
                         ) {
-                            if (state.settings.homeShamsiDate) {
+                            if (state.settings.showShamsiDate) {
                                 ShamsiDate.today().formatPersian()
                             } else {
                                 state.systemStatus.formattedDate
@@ -604,7 +605,7 @@ fun DriveDeckDashboard(
                         TopStatusBar(
                             formattedTime = state.systemStatus.formattedTime,
                             formattedDate = homeFormattedDate,
-                            isShamsiDate = state.settings.homeShamsiDate,
+                            isShamsiDate = state.settings.showShamsiDate,
                             weather = state.weather,
                             speedUnit = state.settings.speedUnit,
                             gpsStatus = state.locationSpeed.gpsStatus,
@@ -736,6 +737,42 @@ fun DriveDeckDashboard(
                                     }
                                 }
 
+                                DashboardTheme.TITANIUM -> {
+                                    // Titanium: Speedometer top-left + Media top-right, full-width Quick Apps & Nav strip across bottom
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(cardGap),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(0.70f)
+                                                .fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(cardGap),
+                                        ) {
+                                            speedometerCardContent(
+                                                Modifier
+                                                    .weight(0.38f)
+                                                    .fillMaxHeight(),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(0.62f)
+                                                    .fillMaxHeight(),
+                                            ) {
+                                                mediaCardContent(Modifier.fillMaxSize())
+                                                playlistPanel(false)
+                                            }
+                                        }
+                                        quickAppsCardContent(
+                                            Modifier
+                                                .weight(0.30f)
+                                                .fillMaxWidth(),
+                                        )
+                                    }
+                                }
+
                                 DashboardTheme.AMBER_RETRO -> {
                                     // Amber Deck: Wide Media console left + Speed/Quick Apps right above bottom dock
                                     Row(
@@ -820,7 +857,7 @@ fun DriveDeckDashboard(
                                     .fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(cardGap),
                             ) {
-                                if (dashboardTheme == DashboardTheme.PERFORMANCE) {
+                                if (dashboardTheme == DashboardTheme.PERFORMANCE || dashboardTheme == DashboardTheme.TITANIUM) {
                                     speedometerCardContent(
                                         Modifier
                                             .weight(0.32f)
@@ -921,13 +958,13 @@ fun DriveDeckDashboard(
                             nightClockStyle = state.settings.nightClockStyle,
                             openNightClockOnStart = state.settings.openNightClockOnStart,
                             showShamsiDate = state.settings.showShamsiDate,
-                            homeShamsiDate = state.settings.homeShamsiDate,
                             performanceMode = state.settings.performanceMode,
                             speedUnit = state.settings.speedUnit,
                             speedometerStyle = state.settings.speedometerStyle,
                             speedLimitValue = state.settings.speedLimitValue,
                             speedLimitAlertSound = state.settings.speedLimitAlertSound,
                             visualizerStyle = state.settings.visualizerStyle,
+                            visualizerIdleMode = state.settings.visualizerIdleMode,
                             visualizerIntensity = state.settings.visualizerIntensity,
                             visualizerScale = state.settings.visualizerScale,
                             visualizerColorMode = state.settings.visualizerColorMode,
@@ -976,13 +1013,13 @@ fun DriveDeckDashboard(
                             onSelectNightClockStyle = onSelectNightClockStyle,
                             onToggleOpenNightClockOnStart = onToggleOpenNightClockOnStart,
                             onToggleShowShamsiDate = onToggleShowShamsiDate,
-                            onToggleHomeShamsiDate = onToggleHomeShamsiDate,
                             onSelectPerformanceMode = onSelectPerformanceMode,
                             onSelectSpeedUnit = onSelectSpeedUnit,
                             onSelectSpeedometerStyle = onSelectSpeedometerStyle,
                             onSetSpeedLimit = onSetSpeedLimit,
                             onToggleSpeedLimitAlertSound = onToggleSpeedLimitAlertSound,
                             onSelectVisualizerStyle = onSelectVisualizerStyle,
+                            onToggleVisualizerIdleMode = onToggleVisualizerIdleMode,
                             onChangeVisualizerIntensity = onChangeVisualizerIntensity,
                             onChangeVisualizerScale = onChangeVisualizerScale,
                             onSelectVisualizerColorMode = onSelectVisualizerColorMode,
@@ -1040,8 +1077,8 @@ fun DriveDeckDashboard(
                             onExportSettings = onExportSettings,
                             onImportSettings = onImportSettings,
                             onResetSettings = onResetSettings,
-                            onContactSupport = onContactSupport,
-                            onCopySupportEmail = onCopySupportEmail,
+                            onOpenGitHubRepo = onOpenGitHubRepo,
+                            onCopyGitHubRepo = onCopyGitHubRepo,
                             onDismiss = onCloseAppSettings,
                         )
                     }
@@ -1448,6 +1485,7 @@ private fun ReactiveMediaCard(
     use24HourClock: Boolean,
     isHomeVisible: Boolean,
     visualizerStyle: VisualizerStyle,
+    visualizerIdleMode: Boolean,
     visualizerIntensity: Float,
     visualizerScale: Float,
     visualizerColorMode: VisualizerColorMode,
@@ -1508,6 +1546,7 @@ private fun ReactiveMediaCard(
         use24HourClock = use24HourClock,
         isHomeVisible = isHomeVisible,
         visualizerStyle = visualizerStyle,
+        visualizerIdleMode = visualizerIdleMode,
         visualizerIntensity = visualizerIntensity,
         visualizerScale = visualizerScale,
         visualizerColorMode = visualizerColorMode,

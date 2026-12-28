@@ -100,6 +100,15 @@ internal fun nightClockPaletteFor(style: NightClockStyle): NightClockPalette = w
         dialSurface = Color(0xFF071012),
         dialStroke = Color(0xFF153230),
     )
+
+    NightClockStyle.NIGHT_RED -> NightClockPalette(
+        background = Color(0xFF050101),
+        primaryText = Color(0xFFC94B4B),
+        secondaryText = Color(0xFF7B3232),
+        accent = Color(0xFFD84343),
+        dialSurface = Color(0xFF130505),
+        dialStroke = Color(0xFF341414),
+    )
 }
 
 @Composable
@@ -457,3 +466,68 @@ internal fun NightClockDashHudFace(
         }
     }
 }
+
+@Composable
+internal fun NightClockNightRedFace(
+    formattedTime: String,
+    palette: NightClockPalette,
+    modifier: Modifier = Modifier,
+) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Box(
+            modifier = modifier
+                .size(width = 296.dp, height = 166.dp)
+                .testTag("night_clock_time"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val corner = 26.dp.toPx()
+                drawRoundRect(
+                    color = palette.dialSurface,
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner),
+                )
+                drawRoundRect(
+                    color = palette.dialStroke,
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner),
+                    style = Stroke(width = 1.6.dp.toPx()),
+                )
+                // Inner night-vision crosshair corner ticks
+                val pad = 16.dp.toPx()
+                val seg = 14.dp.toPx()
+                val stroke = 2.dp.toPx()
+                val c = palette.accent.copy(alpha = 0.55f)
+                drawLine(c, Offset(pad, pad), Offset(pad + seg, pad), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(c, Offset(pad, pad), Offset(pad, pad + seg), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(c, Offset(size.width - pad, pad), Offset(size.width - pad - seg, pad), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(c, Offset(size.width - pad, pad), Offset(size.width - pad, pad + seg), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(c, Offset(pad, size.height - pad), Offset(pad + seg, size.height - pad), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(c, Offset(pad, size.height - pad), Offset(pad, size.height - pad - seg), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(c, Offset(size.width - pad, size.height - pad), Offset(size.width - pad - seg, size.height - pad), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(c, Offset(size.width - pad, size.height - pad), Offset(size.width - pad, size.height - pad - seg), strokeWidth = stroke, cap = StrokeCap.Round)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = formattedTime,
+                    style = TextStyle(
+                        fontFamily = DisplayFontFamily,
+                        fontSize = 72.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = (-1.5).sp,
+                        fontFeatureSettings = TabularFigures,
+                    ),
+                    color = palette.primaryText,
+                    maxLines = 1,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Box(
+                    modifier = Modifier
+                        .width(88.dp)
+                        .height(2.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(palette.accent.copy(alpha = 0.6f)),
+                )
+            }
+        }
+    }
+}
+

@@ -235,7 +235,6 @@ class MainActivity : ComponentActivity() {
                     onSelectSpeedometerStyle = launcherViewModel::setSpeedometerStyle,
                     onToggleOpenNightClockOnStart = launcherViewModel::setOpenNightClockOnStart,
                     onToggleShowShamsiDate = launcherViewModel::setShowShamsiDate,
-                    onToggleHomeShamsiDate = launcherViewModel::setHomeShamsiDate,
                     onToggleShowPhoneNotifications = launcherViewModel::setShowPhoneNotifications,
                     onToggleAppDrawer = launcherViewModel::toggleAppDrawer,
                     onCloseAppDrawer = launcherViewModel::closeAppDrawer,
@@ -332,6 +331,7 @@ class MainActivity : ComponentActivity() {
                     onSelectSpeedUnit = launcherViewModel::setSpeedUnit,
                     onSetSpeedLimit = launcherViewModel::setSpeedLimitValue,
                     onSelectVisualizerStyle = launcherViewModel::setVisualizerStyle,
+                    onToggleVisualizerIdleMode = launcherViewModel::setVisualizerIdleMode,
                     onChangeVisualizerIntensity = launcherViewModel::setVisualizerIntensity,
                     onChangeVisualizerScale = launcherViewModel::setVisualizerScale,
                     onSelectVisualizerColorMode = launcherViewModel::setVisualizerColorMode,
@@ -554,21 +554,17 @@ class MainActivity : ComponentActivity() {
                     onMoveRailButton = launcherViewModel::moveRailButton,
                     onToggleRailButtonVisibility = launcherViewModel::toggleRailButtonVisibility,
                     onResetRailOrder = launcherViewModel::resetRailButtonOrder,
-                    onContactSupport = {
-                        val email = getString(R.string.support_email)
-                        val subject = getString(R.string.app_settings_support_subject, BuildConfig.VERSION_NAME)
-                        val mailIntent = Intent(Intent.ACTION_SENDTO).apply {
-                            data = Uri.parse("mailto:$email")
-                            putExtra(Intent.EXTRA_SUBJECT, subject)
-                        }
-                        if (!launchExternalIntent(mailIntent)) {
-                            copySupportEmail(email)
-                            showMessage(getString(R.string.error_no_email_app))
+                    onOpenGitHubRepo = {
+                        val repoUrl = getString(R.string.github_repo_url)
+                        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(repoUrl))
+                        if (!launchExternalIntent(browserIntent)) {
+                            copyTextToClipboard("GitHub Repository", repoUrl)
+                            showMessage(getString(R.string.app_settings_github_copied))
                         }
                     },
-                    onCopySupportEmail = {
-                        copySupportEmail(getString(R.string.support_email))
-                        showMessage(getString(R.string.app_settings_support_copied))
+                    onCopyGitHubRepo = {
+                        copyTextToClipboard("GitHub Repository", getString(R.string.github_repo_url))
+                        showMessage(getString(R.string.app_settings_github_copied))
                     },
                 )
             }
@@ -729,10 +725,6 @@ class MainActivity : ComponentActivity() {
                 systemDark
             }
         }
-    }
-
-    private fun copySupportEmail(email: String) {
-        copyTextToClipboard("Support Email", email)
     }
 
     private fun copyTextToClipboard(label: String, text: String) {
