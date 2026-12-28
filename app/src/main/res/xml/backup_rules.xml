@@ -4,7 +4,5 @@
     <include domain="file" path="datastore/" />
     <include domain="file" path="drive_journal.json" />
     <include domain="file" path="saved_places.json" />
-    <!-- Exclude bulky map tiles and downloadable offline area caches to stay well under 25 MB. -->
-    <exclude domain="file" path="osm_tiles/" />
-    <exclude domain="file" path="offline_areas/" />
+    <!-- All other paths (including osm_tiles/ and offline_areas/) are excluded automatically. -->
 </full-backup-content>

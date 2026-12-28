@@ -75,6 +75,7 @@ private val DRIVE_DECK_CHANGELOG = listOf(
             ChangelogBullet(ChangelogTagType.FIXED, R.string.app_settings_changelog_v3_23_item_1),
             ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_23_item_2),
             ChangelogBullet(ChangelogTagType.CHANGED, R.string.app_settings_changelog_v3_23_item_3),
+            ChangelogBullet(ChangelogTagType.FIXED, R.string.app_settings_changelog_v3_23_item_4),
         ),
     ),
     ChangelogRelease(

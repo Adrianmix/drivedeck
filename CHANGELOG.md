@@ -10,6 +10,7 @@ Smoother map zooming, animated recenter countdown, and a bigger unobstructed nav
 
 ### Fixed
 - **Smooth Map Zooming (No Black Flashes):** Replaced discrete integer zoom jumps with continuous `Animatable` fractional zoom (`280 ms` easing) and 1:1 pinch zooming. Added tile pyramid fallback (`computeAncestorTileCrop`, `computeChildTileCoords`) with edge-snapped tile rectangles, eager target-zoom prefetching, and cross-style fallback so tiles stay visible while new zoom levels load.
+- **Release APK Build Fix (`FullBackupContent` Lint Error):** Removed redundant `<exclude>` tags for `osm_tiles/` and `offline_areas/` from `backup_rules.xml` and `data_extraction_rules.xml`, since the explicit `<include>` allowlist already excludes all other paths.
 
 ### Added
 - **Animated Recenter & 5-Second Auto-Return Timer:** Tapping **Recenter** now smoothly animates both zoom and position back to live GPS while transitioning the anchor ratio (`0.50 ↔ 0.68`). During active navigation, panning, pinching, or zooming away starts a 5-second auto-recenter timer shown as a circular countdown ring on the recenter button.

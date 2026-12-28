@@ -1,17 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
+    <!-- Allowlist: all other paths (including osm_tiles/ and offline_areas/) are excluded automatically. -->
     <cloud-backup>
         <include domain="file" path="datastore/" />
         <include domain="file" path="drive_journal.json" />
         <include domain="file" path="saved_places.json" />
-        <exclude domain="file" path="osm_tiles/" />
-        <exclude domain="file" path="offline_areas/" />
     </cloud-backup>
     <device-transfer>
         <include domain="file" path="datastore/" />
         <include domain="file" path="drive_journal.json" />
         <include domain="file" path="saved_places.json" />
-        <exclude domain="file" path="osm_tiles/" />
-        <exclude domain="file" path="offline_areas/" />
     </device-transfer>
 </data-extraction-rules>
