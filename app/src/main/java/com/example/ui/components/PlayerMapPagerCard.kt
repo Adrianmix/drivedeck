@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +61,7 @@ import com.example.navigation.GeoPoint
 import com.example.navigation.OsmCachedTile
 import com.example.navigation.OsmMapUiState
 import com.example.navigation.OsmSearchResult
+import com.example.navigation.SavedPlacesState
 import com.example.system.LocationSpeedState
 import com.example.ui.theme.DriveDeckTheme
 import kotlinx.coroutines.flow.StateFlow
@@ -79,6 +81,8 @@ fun PlayerMapPagerCard(
     mediaPositionMsFlow: StateFlow<Long>,
     osmMapStateFlow: StateFlow<OsmMapUiState>,
     osmTileVersionFlow: StateFlow<Long>,
+    savedPlacesFlow: StateFlow<SavedPlacesState>,
+    use24HourClock: Boolean,
     isHomeVisible: Boolean,
     visualizerStyle: VisualizerStyle,
     visualizerIntensity: Float,
@@ -117,7 +121,15 @@ fun PlayerMapPagerCard(
     onOsmLongPressMap: (GeoPoint) -> Unit,
     onOsmToggleSteps: () -> Unit,
     onOsmClearRoute: () -> Unit,
+    onSetHomePlace: (String, GeoPoint) -> Unit,
+    onSetWorkPlace: (String, GeoPoint) -> Unit,
+    onClearHomePlace: () -> Unit,
+    onClearWorkPlace: () -> Unit,
+    onClearRecentPlaces: () -> Unit,
     onOpenExternalNav: () -> Unit,
+    openMapPageNonce: Int = 0,
+    openMapSearchNonce: Int = 0,
+    onNavigatingChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
@@ -167,6 +179,13 @@ fun PlayerMapPagerCard(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val scope = rememberCoroutineScope()
     var isMapStarted by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(openMapPageNonce) {
+        if (openMapPageNonce > 0) {
+            if (isPerfMode) pagerState.scrollToPage(1)
+            else pagerState.animateScrollToPage(1)
+        }
+    }
 
     // Collect map state here so tile refreshes only recompose the map pane, never the dashboard.
     val osmMapState by osmMapStateFlow.collectAsStateWithLifecycle()
@@ -233,9 +252,12 @@ fun PlayerMapPagerCard(
                 )
             } else {
                 val tileVersion by osmTileVersionFlow.collectAsStateWithLifecycle()
+                val savedPlaces by savedPlacesFlow.collectAsStateWithLifecycle()
                 OsmMapCard(
                     mapState = osmMapState,
                     tileVersion = tileVersion,
+                    savedPlaces = savedPlaces,
+                    use24HourClock = use24HourClock,
                     locationSpeed = locationSpeed,
                     isOnline = isOnline,
                     isMapStarted = isMapStarted,
@@ -250,7 +272,14 @@ fun PlayerMapPagerCard(
                     onLongPressMap = onOsmLongPressMap,
                     onToggleSteps = onOsmToggleSteps,
                     onClearRoute = onOsmClearRoute,
+                    onSetHomePlace = onSetHomePlace,
+                    onSetWorkPlace = onSetWorkPlace,
+                    onClearHomePlace = onClearHomePlace,
+                    onClearWorkPlace = onClearWorkPlace,
+                    onClearRecentPlaces = onClearRecentPlaces,
                     onOpenExternalNav = onOpenExternalNav,
+                    openMapSearchNonce = openMapSearchNonce,
+                    onNavigatingChanged = onNavigatingChanged,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

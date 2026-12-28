@@ -58,6 +58,16 @@ class DriveJournalRepository(
         persistAsync(updated)
     }
 
+    fun updateEntry(updated: JournalEntry) {
+        val current = _entries.value
+        val index = current.indexOfFirst { it.id == updated.id }
+        if (index < 0) return
+        val next = current.toMutableList().apply { set(index, updated) }
+            .sortedByDescending { it.timestampMs }
+        _entries.value = next
+        persistAsync(next)
+    }
+
     fun deleteEntry(id: String) {
         val updated = _entries.value.filterNot { it.id == id }
         if (updated.size == _entries.value.size) return

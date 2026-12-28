@@ -6,6 +6,8 @@ import android.app.Application
 import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
@@ -16,6 +18,7 @@ import com.example.apps.InstalledAppsRepository
 import com.example.data.ActiveTrip
 import com.example.data.DashboardTheme
 import com.example.data.DriveJournalRepository
+import com.example.data.DriveJournalUtils
 import com.example.data.JournalEntry
 import com.example.data.JournalTag
 import com.example.data.LauncherPreferences
@@ -48,7 +51,10 @@ import com.example.navigation.OsmMapMath
 import com.example.navigation.OsmMapRepository
 import com.example.navigation.OsmMapUiState
 import com.example.navigation.OsmSearchResult
+import com.example.navigation.OsmTilePrefetchState
 import com.example.navigation.PhoneNotificationState
+import com.example.navigation.SavedPlacesRepository
+import com.example.navigation.SavedPlacesState
 import com.example.system.BluetoothStatus
 import com.example.system.DevicePerformance
 import com.example.system.GpsStatus
@@ -156,6 +162,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val driveJournalRepository = DriveJournalRepository(application, viewModelScope)
     private val offlineAreaRepository = OfflineAreaRepository(application, viewModelScope)
     private val osmMapRepository = OsmMapRepository(application, viewModelScope)
+    private val savedPlacesRepository = SavedPlacesRepository(application, viewModelScope)
     private val systemStatusMonitor = SystemStatusMonitor(application)
     private val speedometerTracker = SpeedometerTracker(application)
     private val weatherTracker = WeatherTracker(application, viewModelScope, offlineAreaRepository)
@@ -176,6 +183,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var autoSaveStationaryJob: Job? = null
     private val lastAutoLoggedDistanceByTrip = mutableMapOf<ActiveTrip, Double>()
     @Volatile private var isMapModuleEnabled: Boolean = false
+    @Volatile private var speedLimitAlertSoundEnabled: Boolean = false
+    @Volatile private var currentSpeedLimitValue: Int = 0
+    @Volatile private var currentSpeedUnit: SpeedUnit = SpeedUnit.KMH
+    private var previousSpeedLimitAlert = com.example.system.SpeedLimitAlert.NONE
+    private var lastSpeedChimeAtMs: Long = 0L
 
     init {
         mediaSessionHelper.onSessionChanged = { audioVisualizerMonitor.onMediaSessionChanged() }
@@ -197,6 +209,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             mediaSessionHelper.setDefaultMusicAppPackage(initial.defaultMusicAppPackage)
             mediaSessionHelper.setAutoWakePlayer(initial.autoWakePlayer)
             isMapModuleEnabled = initial.showMapModule
+            speedLimitAlertSoundEnabled = initial.speedLimitAlertSound
+            currentSpeedLimitValue = initial.speedLimitValue
+            currentSpeedUnit = initial.speedUnit
+        }
+        viewModelScope.launch {
+            preferences.settingsFlow
+                .map { Triple(it.speedLimitAlertSound, it.speedLimitValue, it.speedUnit) }
+                .distinctUntilChanged()
+                .collect { (sound, limit, unit) ->
+                    speedLimitAlertSoundEnabled = sound
+                    currentSpeedLimitValue = limit
+                    currentSpeedUnit = unit
+                }
         }
         viewModelScope.launch {
             speedometerTracker.state
@@ -220,6 +245,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         persistCurrentTripStats()
                     }
                     handleAutoTripRecordingState(loc, now)
+                    handleSpeedLimitSoundAlert(loc, now)
                 }
         }
         viewModelScope.launch {
@@ -321,6 +347,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val offlineDownloadState: StateFlow<OfflineDownloadState> = offlineAreaRepository.downloadState
     val osmMapState: StateFlow<OsmMapUiState> = osmMapRepository.uiState
     val osmTileVersion: StateFlow<Long> = osmMapRepository.tileVersion
+    val osmTilePrefetchState: StateFlow<OsmTilePrefetchState> = osmMapRepository.tilePrefetchState
+    val savedPlaces: StateFlow<SavedPlacesState> = savedPlacesRepository.state
 
     private val resolvedAppsSnapshot = combine(
         appsSnapshot,
@@ -543,6 +571,86 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             to = destination,
             destinationName = destLabel,
         )
+        savedPlacesRepository.recordRecent(destLabel, destination)
+    }
+
+    fun setHomePlace(label: String, point: GeoPoint) = savedPlacesRepository.setHome(label, point)
+
+    fun setWorkPlace(label: String, point: GeoPoint) = savedPlacesRepository.setWork(label, point)
+
+    fun clearHomePlace() = savedPlacesRepository.clearHome()
+
+    fun clearWorkPlace() = savedPlacesRepository.clearWork()
+
+    fun clearRecentPlaces() = savedPlacesRepository.clearRecents()
+
+    fun precacheCurrentAreaTiles(): Boolean {
+        val loc = speedometerTracker.state.value
+        val lat = loc.latitude ?: return false
+        val lon = loc.longitude ?: return false
+        val radiusKm = offlineAreaRepository.downloadState.value.radiusKm
+        osmMapRepository.precacheAreaTiles(GeoPoint(lat, lon), radiusKm)
+        return true
+    }
+
+    fun cancelTilePrefetch() = osmMapRepository.cancelTilePrefetch()
+
+    fun onTrimMemory(isCritical: Boolean) {
+        osmMapRepository.trimMemory(isCritical)
+        mediaSessionHelper.trimMemory(isCritical)
+    }
+
+    fun setKeepScreenOn(enabled: Boolean) {
+        viewModelScope.launch { preferences.setKeepScreenOn(enabled) }
+    }
+
+    fun setSpeedLimitAlertSound(enabled: Boolean) {
+        speedLimitAlertSoundEnabled = enabled
+        viewModelScope.launch { preferences.setSpeedLimitAlertSound(enabled) }
+    }
+
+    fun dismissSetupChecklist() {
+        viewModelScope.launch { preferences.setSetupChecklistDismissed(true) }
+    }
+
+    fun resetSetupChecklist() {
+        viewModelScope.launch { preferences.setSetupChecklistDismissed(false) }
+    }
+
+    suspend fun exportSettingsJson(): String = preferences.exportSettingsJson()
+
+    suspend fun importSettingsJson(rawJson: String): Boolean = preferences.importSettingsJson(rawJson)
+
+    fun resetSettingsToDefaults() {
+        viewModelScope.launch {
+            preferences.resetToDefaults()
+            isMapModuleEnabled = false
+            speedLimitAlertSoundEnabled = false
+            osmMapRepository.clearRoute()
+            osmMapRepository.cancelPending()
+        }
+    }
+
+    private fun handleSpeedLimitSoundAlert(loc: LocationSpeedState, nowMs: Long) {
+        val alert = SpeedometerTracker.evaluateSpeedLimitAlert(
+            displaySpeed = if (currentSpeedUnit == SpeedUnit.KMH) loc.speedKmh else loc.speedMph,
+            speedLimitValue = currentSpeedLimitValue,
+            useImperial = currentSpeedUnit == SpeedUnit.MPH,
+        )
+        val justExceeded = alert == com.example.system.SpeedLimitAlert.EXCEEDED &&
+            previousSpeedLimitAlert != com.example.system.SpeedLimitAlert.EXCEEDED
+        previousSpeedLimitAlert = alert
+        if (justExceeded && speedLimitAlertSoundEnabled && nowMs - lastSpeedChimeAtMs >= SPEED_CHIME_COOLDOWN_MS) {
+            lastSpeedChimeAtMs = nowMs
+            viewModelScope.launch(Dispatchers.Default) {
+                runCatching {
+                    val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 55)
+                    tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 180)
+                    delay(260L)
+                    tone.release()
+                }
+            }
+        }
     }
 
     fun toggleOsmRouteSteps() = osmMapRepository.toggleStepsExpanded()
@@ -813,6 +921,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             ),
         )
     }
+
+    fun updateJournalEntry(entry: JournalEntry) {
+        driveJournalRepository.updateEntry(entry)
+    }
+
+    fun exportJournalCsv(): String = DriveJournalUtils.exportToCsv(driveJournalRepository.entries.value)
 
     fun deleteJournalEntry(id: String) {
         driveJournalRepository.deleteEntry(id)
@@ -1599,6 +1713,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         private const val TRIP_PERSIST_INTERVAL_MS = 15_000L
         private const val STARTUP_AUTO_PLAY_MAX_ATTEMPTS = 8
         private const val STARTUP_AUTO_PLAY_RETRY_MS = 1_500L
+        private const val SPEED_CHIME_COOLDOWN_MS = 20_000L
 
         /**
          * Resolves pinned Quick Apps from saved keys. Supports exact `"package/activity"` IDs

@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity() {
                     val missing = missingRuntimePermissions(
                         includeLocation = true,
                         includeBluetooth = true,
-                        includeAudioVisualizer = true,
+                        includeAudioVisualizer = false,
                     )
                     if (missing.isNotEmpty()) {
                         permissionLauncher.launch(missing.toTypedArray())
@@ -135,6 +135,33 @@ class MainActivity : ComponentActivity() {
                 coroutineScope.launch {
                     snackbarHostState.currentSnackbarData?.dismiss()
                     snackbarHostState.showSnackbar(message)
+                }
+            }
+
+            val settingsImportLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument(),
+            ) { uri ->
+                if (uri != null) {
+                    coroutineScope.launch {
+                        val content = runCatching {
+                            contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        }.getOrNull()
+                        val ok = !content.isNullOrBlank() && launcherViewModel.importSettingsJson(content)
+                        showMessage(
+                            getString(
+                                if (ok) R.string.settings_backup_import_success else R.string.settings_backup_import_failed,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            val keepScreenOn = uiState.settings.keepScreenOn
+            LaunchedEffect(keepScreenOn) {
+                if (keepScreenOn) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
             }
 
@@ -163,8 +190,21 @@ class MainActivity : ComponentActivity() {
                     offlineDownloadStateFlow = launcherViewModel.offlineDownloadState,
                     osmMapStateFlow = launcherViewModel.osmMapState,
                     osmTileVersionFlow = launcherViewModel.osmTileVersion,
+                    osmTilePrefetchStateFlow = launcherViewModel.osmTilePrefetchState,
+                    savedPlacesFlow = launcherViewModel.savedPlaces,
                     getCachedOsmTile = launcherViewModel::getCachedOsmTile,
                     onRequestOsmTile = launcherViewModel::requestOsmTile,
+                    onSetHomePlace = launcherViewModel::setHomePlace,
+                    onSetWorkPlace = launcherViewModel::setWorkPlace,
+                    onClearHomePlace = launcherViewModel::clearHomePlace,
+                    onClearWorkPlace = launcherViewModel::clearWorkPlace,
+                    onClearRecentPlaces = launcherViewModel::clearRecentPlaces,
+                    onPrecacheAreaTiles = {
+                        if (!launcherViewModel.precacheCurrentAreaTiles()) {
+                            showMessage(getString(R.string.offline_error_no_gps))
+                        }
+                    },
+                    onCancelTilePrefetch = launcherViewModel::cancelTilePrefetch,
                     onClearOsmTileCache = {
                         launcherViewModel.clearOsmTileCache()
                         showMessage(getString(R.string.diagnostics_map_cache_cleared))
@@ -312,6 +352,20 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onAddManualJournalEntry = launcherViewModel::addManualJournalEntry,
+                    onUpdateJournalEntry = launcherViewModel::updateJournalEntry,
+                    onExportJournalCsv = {
+                        val csv = launcherViewModel.exportJournalCsv()
+                        if (csv.lines().size <= 2) {
+                            showMessage(getString(R.string.journal_export_empty))
+                        } else if (!sharePlainText(
+                                subject = getString(R.string.journal_export_subject),
+                                text = csv,
+                                mimeType = "text/csv",
+                            )
+                        ) {
+                            showMessage(getString(R.string.diagnostics_report_copied))
+                        }
+                    },
                     onDeleteJournalEntry = launcherViewModel::deleteJournalEntry,
                     onOpenNightClock = launcherViewModel::openNightClock,
                     onCloseNightClock = launcherViewModel::closeNightClock,
@@ -322,6 +376,41 @@ class MainActivity : ComponentActivity() {
                     onToggleAutoPlayOnStart = launcherViewModel::setAutoPlayOnStart,
                     onToggleAutoWakePlayer = launcherViewModel::setAutoWakePlayer,
                     onToggleLaunchOnBoot = launcherViewModel::setLaunchOnBoot,
+                    onToggleKeepScreenOn = launcherViewModel::setKeepScreenOn,
+                    onToggleSpeedLimitAlertSound = launcherViewModel::setSpeedLimitAlertSound,
+                    onDismissSetupChecklist = launcherViewModel::dismissSetupChecklist,
+                    onExportSettings = {
+                        coroutineScope.launch {
+                            val json = launcherViewModel.exportSettingsJson()
+                            if (!sharePlainText(
+                                    subject = getString(R.string.settings_backup_export_subject),
+                                    text = json,
+                                    mimeType = "application/json",
+                                )
+                            ) {
+                                showMessage(getString(R.string.diagnostics_report_copied))
+                            }
+                        }
+                    },
+                    onImportSettings = {
+                        settingsImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    },
+                    onResetSettings = {
+                        launcherViewModel.resetSettingsToDefaults()
+                        showMessage(getString(R.string.settings_backup_reset_done))
+                    },
+                    onRequestAudioPermission = {
+                        val missing = missingRuntimePermissions(
+                            includeLocation = false,
+                            includeBluetooth = false,
+                            includeAudioVisualizer = true,
+                        )
+                        if (missing.isNotEmpty()) {
+                            permissionLauncher.launch(missing.toTypedArray())
+                        } else {
+                            launcherViewModel.onPermissionsUpdated()
+                        }
+                    },
                     onToggleClockFormat = launcherViewModel::toggleClockFormat,
                     onNetworkClick = {
                         val panelIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -507,6 +596,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) {
+            val critical = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+            launcherViewModel.onTrimMemory(isCritical = critical)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        launcherViewModel.onTrimMemory(isCritical = true)
+    }
+
     override fun onDestroy() {
         window.decorView.removeCallbacks(rehideSystemBarsRunnable)
         super.onDestroy()
@@ -634,5 +738,19 @@ class MainActivity : ComponentActivity() {
     private fun copyTextToClipboard(label: String, text: String) {
         val clipboard = getSystemService(ClipboardManager::class.java)
         clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
+    }
+
+    private fun sharePlainText(subject: String, text: String, mimeType: String): Boolean {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        val chooser = Intent.createChooser(intent, subject)
+        if (!launchExternalIntent(chooser)) {
+            copyTextToClipboard(subject, text)
+            return false
+        }
+        return true
     }
 }

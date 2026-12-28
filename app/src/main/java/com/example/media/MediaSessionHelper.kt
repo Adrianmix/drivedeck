@@ -293,6 +293,19 @@ class MediaSessionHelper(
         stopInternal(clearAccessFlag = false)
     }
 
+    /**
+     * Releases cached app icons and labels when low-RAM head units report memory pressure.
+     */
+    fun trimMemory(isCritical: Boolean) {
+        appIconCache.clear()
+        if (isCritical) {
+            appLabelCache.clear()
+            _state.update { current ->
+                if (current.isPlaying) current else current.copy(albumArt = null)
+            }
+        }
+    }
+
     private fun stopInternal(clearAccessFlag: Boolean) {
         if (isStarted) {
             runCatching {

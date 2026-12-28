@@ -67,10 +67,32 @@ private data class ChangelogRelease(
 
 private val DRIVE_DECK_CHANGELOG = listOf(
     ChangelogRelease(
+        version = "3.23",
+        buildNumber = 35,
+        dateRes = R.string.app_settings_changelog_v3_23_date,
+        isLatest = true,
+        bullets = listOf(
+            ChangelogBullet(ChangelogTagType.FIXED, R.string.app_settings_changelog_v3_23_item_1),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_23_item_2),
+            ChangelogBullet(ChangelogTagType.CHANGED, R.string.app_settings_changelog_v3_23_item_3),
+        ),
+    ),
+    ChangelogRelease(
+        version = "3.22",
+        buildNumber = 34,
+        dateRes = R.string.app_settings_changelog_v3_22_date,
+        isLatest = false,
+        bullets = listOf(
+            ChangelogBullet(ChangelogTagType.CHANGED, R.string.app_settings_changelog_v3_22_item_1),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_22_item_2),
+            ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_22_item_3),
+        ),
+    ),
+    ChangelogRelease(
         version = "3.21",
         buildNumber = 33,
         dateRes = R.string.app_settings_changelog_v3_21_date,
-        isLatest = true,
+        isLatest = false,
         bullets = listOf(
             ChangelogBullet(ChangelogTagType.ADDED, R.string.app_settings_changelog_v3_21_item_1),
             ChangelogBullet(ChangelogTagType.FIXED, R.string.app_settings_changelog_v3_21_item_2),

@@ -30,11 +30,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -63,11 +70,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.apps.InstalledApp
+import com.example.navigation.ManeuverType
 import com.example.navigation.NavigationNotificationState
+import com.example.navigation.OsmMapMath
+import com.example.navigation.OsmMapUiState
 import com.example.navigation.PhoneNotificationState
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.PersianFontFamily
+import com.example.ui.theme.TabularFigures
 import com.example.ui.theme.containsPersianOrArabic
 import kotlinx.coroutines.launch
 
@@ -79,11 +90,18 @@ fun MediaSourcesCard(
     navigationNotification: NavigationNotificationState,
     hasNotificationAccess: Boolean,
     autoShowNavCard: Boolean,
+    osmMapState: OsmMapUiState = OsmMapUiState(),
+    isBuiltInNavigating: Boolean = false,
+    use24HourClock: Boolean = false,
     phoneNotifications: List<PhoneNotificationState> = emptyList(),
     showPhoneNotifications: Boolean = false,
     onLaunchApp: (InstalledApp) -> Unit,
     onAddQuickAppClick: () -> Unit,
     onOpenNavigationNotification: () -> Unit,
+    onOpenBuiltInMap: () -> Unit = {},
+    onOpenBuiltInSearch: () -> Unit = {},
+    onToggleBuiltInSteps: () -> Unit = {},
+    onClearBuiltInRoute: () -> Unit = {},
     onOpenPhoneNotification: (PhoneNotificationState) -> Unit = {},
     onOpenNotificationAccess: () -> Unit,
     modifier: Modifier = Modifier,
@@ -93,16 +111,21 @@ fun MediaSourcesCard(
     val pageCount = if (showPhoneNotifications) 3 else 2
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
     val scope = rememberCoroutineScope()
-    var wasNavActive by remember { mutableStateOf(navigationNotification.isActive) }
+    val hasBuiltInRoute = osmMapState.activeRoute != null
+    val hasAnyActiveNav = hasBuiltInRoute || navigationNotification.isActive
+    var wasNavActive by remember { mutableStateOf(hasAnyActiveNav) }
+    var wasBuiltInNavigating by remember { mutableStateOf(isBuiltInNavigating) }
 
-    LaunchedEffect(navigationNotification.isActive, autoShowNavCard) {
-        val isNowActive = navigationNotification.isActive
-        if (autoShowNavCard && !wasNavActive && isNowActive) {
+    LaunchedEffect(hasAnyActiveNav, isBuiltInNavigating, autoShowNavCard) {
+        if (!wasBuiltInNavigating && isBuiltInNavigating) {
             pagerState.animateScrollToPage(1)
-        } else if (autoShowNavCard && wasNavActive && !isNowActive && pagerState.currentPage == 1) {
+        } else if (autoShowNavCard && !wasNavActive && hasAnyActiveNav) {
+            pagerState.animateScrollToPage(1)
+        } else if (autoShowNavCard && wasNavActive && !hasAnyActiveNav && pagerState.currentPage == 1) {
             pagerState.animateScrollToPage(0)
         }
-        wasNavActive = isNowActive
+        wasNavActive = hasAnyActiveNav
+        wasBuiltInNavigating = isBuiltInNavigating
     }
 
     BoxWithConstraints(
@@ -169,8 +192,15 @@ fun MediaSourcesCard(
                     1 -> {
                         NavigationNotificationPage(
                             notification = navigationNotification,
+                            osmMapState = osmMapState,
+                            isBuiltInNavigating = isBuiltInNavigating,
+                            use24HourClock = use24HourClock,
                             hasNotificationAccess = hasNotificationAccess,
                             compact = compact,
+                            onOpenBuiltInMap = onOpenBuiltInMap,
+                            onOpenBuiltInSearch = onOpenBuiltInSearch,
+                            onToggleBuiltInSteps = onToggleBuiltInSteps,
+                            onClearBuiltInRoute = onClearBuiltInRoute,
                             onOpenNotification = onOpenNavigationNotification,
                             onOpenNotificationAccess = onOpenNotificationAccess,
                             modifier = Modifier
@@ -198,7 +228,7 @@ fun MediaSourcesCard(
             SwipePageIndicator(
                 currentPage = pagerState.currentPage,
                 pageCount = pageCount,
-                hasActiveNotification = navigationNotification.isActive,
+                hasActiveNotification = hasAnyActiveNav,
                 hasPhoneNotifications = phoneNotifications.isNotEmpty(),
                 onSelectPage = { target ->
                     scope.launch { pagerState.animateScrollToPage(target) }
@@ -215,15 +245,229 @@ fun MediaSourcesCard(
 @Composable
 private fun NavigationNotificationPage(
     notification: NavigationNotificationState,
+    osmMapState: OsmMapUiState,
+    isBuiltInNavigating: Boolean,
+    use24HourClock: Boolean,
     hasNotificationAccess: Boolean,
     compact: Boolean,
+    onOpenBuiltInMap: () -> Unit,
+    onOpenBuiltInSearch: () -> Unit,
+    onToggleBuiltInSteps: () -> Unit,
+    onClearBuiltInRoute: () -> Unit,
     onOpenNotification: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val autoColors = DriveDeckTheme.colors
+    val activeRoute = osmMapState.activeRoute
 
     when {
+        activeRoute != null -> {
+            val colorScheme = MaterialTheme.colorScheme
+            val step = activeRoute.steps.getOrNull(osmMapState.nextStepIndex)
+            val instruction = step?.instruction?.ifBlank { activeRoute.destinationName } ?: activeRoute.destinationName
+            val isPersianInstruction = remember(instruction) { containsPersianOrArabic(instruction) }
+            val nextDistText = remember(osmMapState.distanceToNextTurnMeters) {
+                OsmMapMath.formatDistance(osmMapState.distanceToNextTurnMeters)
+            }
+            val etaClock = remember(osmMapState.remainingDurationSeconds, use24HourClock) {
+                OsmMapMath.formatArrivalClock(osmMapState.remainingDurationSeconds, use24HourClock = use24HourClock)
+            }
+            val etaDurationText = remember(osmMapState.remainingDurationSeconds) {
+                OsmMapMath.formatDuration(osmMapState.remainingDurationSeconds)
+            }
+            val remainDistText = remember(osmMapState.remainingDistanceMeters) {
+                OsmMapMath.formatDistance(osmMapState.remainingDistanceMeters)
+            }
+            val routeProgress = remember(activeRoute.totalDistanceMeters, osmMapState.remainingDistanceMeters) {
+                if (activeRoute.totalDistanceMeters > 1.0) {
+                    (1.0 - (osmMapState.remainingDistanceMeters / activeRoute.totalDistanceMeters))
+                        .toFloat()
+                        .coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+            }
+            val cd = stringResource(R.string.cd_open_builtin_map)
+            val interaction = remember { MutableInteractionSource() }
+
+            Row(
+                modifier = modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = ripple(bounded = true),
+                        onClick = onOpenBuiltInMap,
+                    )
+                    .padding(start = 2.dp, top = 2.dp, bottom = 2.dp, end = 0.dp)
+                    .semantics(mergeDescendants = false) { contentDescription = cd }
+                    .testTag("nav_builtin_route_card"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(if (compact) 46.dp else 52.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colorScheme.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = maneuverIcon(step?.maneuver ?: ManeuverType.STRAIGHT),
+                        contentDescription = null,
+                        tint = colorScheme.onPrimary,
+                        modifier = Modifier.size(if (compact) 26.dp else 28.dp),
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = nextDistText,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = if (compact) 15.sp else 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = TabularFigures,
+                            ),
+                            color = colorScheme.primary,
+                            maxLines = 1,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (osmMapState.isRerouting) {
+                                colorScheme.tertiaryContainer
+                            } else {
+                                colorScheme.primaryContainer
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    when {
+                                        osmMapState.isRerouting -> R.string.osm_map_rerouting
+                                        isBuiltInNavigating -> R.string.osm_map_driving_badge
+                                        else -> R.string.nav_notif_builtin_source
+                                    },
+                                ),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = if (osmMapState.isRerouting) {
+                                    colorScheme.onTertiaryContainer
+                                } else {
+                                    colorScheme.onPrimaryContainer
+                                },
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                        Text(
+                            text = "${stringResource(R.string.osm_arrival_eta, etaClock)} · $etaDurationText",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontFeatureSettings = TabularFigures,
+                            ),
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = instruction,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = if (isPersianInstruction) PersianFontFamily else DisplayFontFamily,
+                            fontSize = if (compact) 13.sp else 14.sp,
+                            lineHeight = if (isPersianInstruction) (if (compact) 18.sp else 20.sp) else (if (compact) 16.sp else 18.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            textDirection = TextDirection.Content,
+                        ),
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("nav_builtin_route_instruction"),
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        LinearProgressIndicator(
+                            progress = { routeProgress },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(3.dp)
+                                .clip(CircleShape),
+                            color = colorScheme.primary,
+                            trackColor = colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        )
+                        Text(
+                            text = remainDistText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontFeatureSettings = TabularFigures,
+                            ),
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                // Inline action controls moved off the map so the map canvas stays fully unobstructed.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = onOpenBuiltInSearch,
+                        modifier = Modifier.testTag("osm_open_search_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = stringResource(R.string.cd_osm_search_destination),
+                            tint = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    if (activeRoute.steps.isNotEmpty()) {
+                        IconButton(
+                            onClick = onToggleBuiltInSteps,
+                            modifier = Modifier.testTag("osm_toggle_steps_button"),
+                        ) {
+                            Icon(
+                                imageVector = if (osmMapState.isStepsExpanded) {
+                                    Icons.Rounded.ExpandLess
+                                } else {
+                                    Icons.Rounded.FormatListBulleted
+                                },
+                                contentDescription = stringResource(R.string.cd_osm_toggle_steps),
+                                tint = colorScheme.primary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onClearBuiltInRoute,
+                        modifier = Modifier.testTag("osm_clear_route_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.cd_osm_clear_route),
+                            tint = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         !hasNotificationAccess -> {
             Row(
                 modifier = modifier

@@ -8,10 +8,12 @@ import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.example.BuildConfig
+import com.example.system.AppNetworkConstants
 import com.example.system.DevicePerformance
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +29,13 @@ import java.util.Locale
 data class OsmCachedTile(
     val bitmap: ImageBitmap,
     val isNativeStyle: Boolean,
+)
+
+data class OsmTilePrefetchState(
+    val isDownloading: Boolean = false,
+    val downloadedCount: Int = 0,
+    val totalCount: Int = 0,
+    val lastMessage: String = "",
 )
 
 /**
@@ -57,11 +66,21 @@ class OsmMapRepository(
     private val _cacheStats = MutableStateFlow(OsmTileCacheStats(memoryLimit = memoryTileLimit))
     val cacheStats: StateFlow<OsmTileCacheStats> = _cacheStats.asStateFlow()
 
+    private val _tilePrefetchState = MutableStateFlow(OsmTilePrefetchState())
+    val tilePrefetchState: StateFlow<OsmTilePrefetchState> = _tilePrefetchState.asStateFlow()
+
+    private val tileCooldown = EndpointCooldownTracker()
+    private val routeCooldown = EndpointCooldownTracker()
+
     @Volatile
     private var lastTileSource: String = "Idle"
 
+    @Volatile
+    private var lastRerouteAtMs: Long = 0L
+
     private var searchJob: Job? = null
     private var routeJob: Job? = null
+    private var prefetchJob: Job? = null
     private var writesSincePrune = 0
 
     init {
@@ -166,6 +185,78 @@ class OsmMapRepository(
                 withContext(Dispatchers.Main) { onCleared() }
             }
         }
+    }
+
+    /**
+     * Releases decoded tile bitmaps when Android signals memory pressure on low-RAM head units.
+     */
+    fun trimMemory(isCritical: Boolean) {
+        synchronized(tileMemoryCache) {
+            if (isCritical) {
+                tileMemoryCache.evictAll()
+            } else {
+                tileMemoryCache.trimToSize((memoryTileLimit / 2).coerceAtLeast(12))
+            }
+        }
+    }
+
+    /**
+     * Respectfully pre-caches a bounded set of keyless OSM raster tiles (zoom 12..14, <= 96 tiles)
+     * around [center] for offline city viewing.
+     */
+    fun precacheAreaTiles(center: GeoPoint, radiusKm: Int) {
+        if (_tilePrefetchState.value.isDownloading) return
+        val coords = OsmMapMath.estimateAreaTileCoords(center, radiusKm, zooms = 12..14, maxTiles = 96)
+        if (coords.isEmpty()) return
+        prefetchJob?.cancel()
+        _tilePrefetchState.value = OsmTilePrefetchState(
+            isDownloading = true,
+            downloadedCount = 0,
+            totalCount = coords.size,
+            lastMessage = "",
+        )
+        prefetchJob = scope.launch(Dispatchers.IO) {
+            var completed = 0
+            var newlySaved = 0
+            try {
+                for ((z, x, y) in coords) {
+                    val osmKey = OsmMapMath.buildStyledTileCacheKey(STYLE_OSM, z, x, y)
+                    val cacheFile = File(tileCacheDir, "$osmKey.png")
+                    if (!cacheFile.exists() || cacheFile.length() == 0L) {
+                        val downloaded = downloadFromList(OSM_TILE_ENDPOINTS, z, x, y)
+                        if (downloaded != null) {
+                            runCatching {
+                                cacheFile.writeBytes(downloaded.bytes)
+                                newlySaved++
+                                maybePruneDiskCache()
+                            }
+                        }
+                        delay(110L)
+                    }
+                    completed++
+                    _tilePrefetchState.update { it.copy(downloadedCount = completed) }
+                }
+                refreshCacheStats()
+                _tilePrefetchState.value = OsmTilePrefetchState(
+                    isDownloading = false,
+                    downloadedCount = completed,
+                    totalCount = coords.size,
+                    lastMessage = if (newlySaved > 0) {
+                        "Cached $newlySaved new map tiles."
+                    } else {
+                        "Area map tiles already cached."
+                    },
+                )
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                _tilePrefetchState.value = OsmTilePrefetchState(lastMessage = "Tile caching cancelled.")
+            }
+        }
+    }
+
+    fun cancelTilePrefetch() {
+        prefetchJob?.cancel()
+        prefetchJob = null
+        _tilePrefetchState.update { it.copy(isDownloading = false) }
     }
 
     fun updateQuery(query: String) {
@@ -281,14 +372,16 @@ class OsmMapRepository(
         from: GeoPoint,
         to: GeoPoint,
         destinationName: String,
+        isReroute: Boolean = false,
     ) {
         routeJob?.cancel()
         _uiState.update {
             it.copy(
                 isRouting = true,
+                isRerouting = isReroute,
                 routeError = "",
-                searchResults = emptyList(),
-                isStepsExpanded = false,
+                searchResults = if (isReroute) it.searchResults else emptyList(),
+                isStepsExpanded = if (isReroute) it.isStepsExpanded else false,
             )
         }
         routeJob = scope.launch {
@@ -305,16 +398,29 @@ class OsmMapRepository(
                 var lastHttpStatus: Int? = null
                 var lastFailureReason: String? = null
 
-                // 1) Try OSRM car routing mirrors.
-                for (base in OSRM_ENDPOINTS) {
+                // 1) Try OSRM car routing mirrors, skipping mirrors currently in cooldown.
+                val orderedOsrm = routeCooldown.prioritize(OSRM_ENDPOINTS) { it }
+                for (base in orderedOsrm) {
                     val url = "$base$coords?overview=full&geometries=geojson&steps=true&alternatives=false"
                     val res = fetchUrl(url)
                     if (res.statusCode in 200..299 && res.body != null) {
                         val parsed = OsmMapMath.parseOsrmRoute(res.body, destinationName, to)
-                        if (parsed != null) return@withContext RouteFetchOutcome.Success(parsed)
+                        if (parsed != null) {
+                            routeCooldown.recordSuccess(base)
+                            return@withContext RouteFetchOutcome.Success(parsed)
+                        }
                         if (OsmMapMath.isNoRouteResponse(res.body)) sawNoRoute = true
                     } else {
-                        if (OsmMapMath.isNoRouteResponse(res.body)) sawNoRoute = true
+                        if (OsmMapMath.isNoRouteResponse(res.body)) {
+                            sawNoRoute = true
+                        } else {
+                            val cdMs = if (res.statusCode == 429) {
+                                EndpointCooldownTracker.RATE_LIMIT_COOLDOWN_MS
+                            } else {
+                                EndpointCooldownTracker.DEFAULT_COOLDOWN_MS
+                            }
+                            routeCooldown.recordFailure(base, cdMs)
+                        }
                         if (res.statusCode != null) lastHttpStatus = res.statusCode
                         if (res.errorReason != null) lastFailureReason = res.errorReason
                         Log.w(TAG, "OSRM route failed ($base): status=${res.statusCode} err=${res.errorReason}")
@@ -322,24 +428,38 @@ class OsmMapRepository(
                 }
 
                 // 2) Fallback to keyless FOSSGIS Valhalla engine (independent stack from OSRM).
-                val valhallaBody = String.format(
-                    Locale.US,
-                    """{"locations":[{"lat":%.6f,"lon":%.6f},{"lat":%.6f,"lon":%.6f}],"costing":"auto","directions_options":{"units":"kilometers"}}""",
-                    from.lat,
-                    from.lon,
-                    to.lat,
-                    to.lon,
-                )
-                val valRes = fetchUrl(VALHALLA_ROUTE_URL, postJsonBody = valhallaBody)
-                if (valRes.statusCode in 200..299 && valRes.body != null) {
-                    val parsed = OsmMapMath.parseValhallaRoute(valRes.body, destinationName, to)
-                    if (parsed != null) return@withContext RouteFetchOutcome.Success(parsed)
-                    if (OsmMapMath.isNoRouteResponse(valRes.body)) sawNoRoute = true
-                } else {
-                    if (OsmMapMath.isNoRouteResponse(valRes.body)) sawNoRoute = true
-                    if (valRes.statusCode != null) lastHttpStatus = valRes.statusCode
-                    if (valRes.errorReason != null) lastFailureReason = valRes.errorReason
-                    Log.w(TAG, "Valhalla route failed: status=${valRes.statusCode} err=${valRes.errorReason}")
+                if (!routeCooldown.isCoolingDown(VALHALLA_ROUTE_URL) || sawNoRoute.not()) {
+                    val valhallaBody = String.format(
+                        Locale.US,
+                        """{"locations":[{"lat":%.6f,"lon":%.6f},{"lat":%.6f,"lon":%.6f}],"costing":"auto","directions_options":{"units":"kilometers"}}""",
+                        from.lat,
+                        from.lon,
+                        to.lat,
+                        to.lon,
+                    )
+                    val valRes = fetchUrl(VALHALLA_ROUTE_URL, postJsonBody = valhallaBody)
+                    if (valRes.statusCode in 200..299 && valRes.body != null) {
+                        val parsed = OsmMapMath.parseValhallaRoute(valRes.body, destinationName, to)
+                        if (parsed != null) {
+                            routeCooldown.recordSuccess(VALHALLA_ROUTE_URL)
+                            return@withContext RouteFetchOutcome.Success(parsed)
+                        }
+                        if (OsmMapMath.isNoRouteResponse(valRes.body)) sawNoRoute = true
+                    } else {
+                        if (OsmMapMath.isNoRouteResponse(valRes.body)) {
+                            sawNoRoute = true
+                        } else {
+                            val cdMs = if (valRes.statusCode == 429) {
+                                EndpointCooldownTracker.RATE_LIMIT_COOLDOWN_MS
+                            } else {
+                                EndpointCooldownTracker.DEFAULT_COOLDOWN_MS
+                            }
+                            routeCooldown.recordFailure(VALHALLA_ROUTE_URL, cdMs)
+                        }
+                        if (valRes.statusCode != null) lastHttpStatus = valRes.statusCode
+                        if (valRes.errorReason != null) lastFailureReason = valRes.errorReason
+                        Log.w(TAG, "Valhalla route failed: status=${valRes.statusCode} err=${valRes.errorReason}")
+                    }
                 }
 
                 RouteFetchOutcome.Failure(
@@ -355,6 +475,7 @@ class OsmMapRepository(
                     _uiState.update {
                         it.copy(
                             isRouting = false,
+                            isRerouting = false,
                             routeError = "",
                             activeRoute = route,
                             nextStepIndex = stepIdx,
@@ -378,6 +499,7 @@ class OsmMapRepository(
                     _uiState.update {
                         it.copy(
                             isRouting = false,
+                            isRerouting = false,
                             routeError = msg,
                         )
                     }
@@ -386,13 +508,12 @@ class OsmMapRepository(
         }
     }
 
-    fun onLocationUpdated(latitude: Double?, longitude: Double?) {
-        val route = _uiState.value.activeRoute ?: return
+    fun onLocationUpdated(latitude: Double?, longitude: Double?, allowAutoReroute: Boolean = true) {
+        val current = _uiState.value
+        val route = current.activeRoute ?: return
         if (latitude == null || longitude == null) return
-        val (stepIdx, distToTurn, remaining) = OsmMapMath.computeRouteProgress(
-            GeoPoint(latitude, longitude),
-            route,
-        )
+        val point = GeoPoint(latitude, longitude)
+        val (stepIdx, distToTurn, remaining) = OsmMapMath.computeRouteProgress(point, route)
         _uiState.update {
             it.copy(
                 nextStepIndex = stepIdx,
@@ -401,11 +522,28 @@ class OsmMapRepository(
                 remainingDurationSeconds = remaining.second,
             )
         }
+        if (allowAutoReroute && !current.isRouting && route.polyline.size >= 2) {
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - lastRerouteAtMs >= AUTO_REROUTE_COOLDOWN_MS) {
+                val offRouteMeters = OsmMapMath.distanceToPolylineMeters(point, route.polyline)
+                val distToDest = OsmMapMath.haversineMeters(point, route.destination)
+                if (offRouteMeters > AUTO_REROUTE_THRESHOLD_M && distToDest > 60.0) {
+                    lastRerouteAtMs = nowMs
+                    requestRoute(
+                        from = point,
+                        to = route.destination,
+                        destinationName = route.destinationName,
+                        isReroute = true,
+                    )
+                }
+            }
+        }
     }
 
     fun cancelPending() {
         searchJob?.cancel()
         routeJob?.cancel()
+        prefetchJob?.cancel()
     }
 
     private fun styleKey(isDark: Boolean): String = if (isDark) STYLE_DARK else STYLE_LIGHT
@@ -478,9 +616,15 @@ class OsmMapRepository(
     private class DownloadedTile(val bytes: ByteArray, val label: String)
 
     private fun downloadFromList(endpoints: List<Pair<String, String>>, zoom: Int, x: Int, y: Int): DownloadedTile? {
-        for ((label, template) in endpoints) {
+        val ordered = tileCooldown.prioritize(endpoints) { it.second }
+        for ((label, template) in ordered) {
             val bytes = downloadSingleTile(template, zoom, x, y)
-            if (bytes != null) return DownloadedTile(bytes, label)
+            if (bytes != null) {
+                tileCooldown.recordSuccess(template)
+                return DownloadedTile(bytes, label)
+            } else {
+                tileCooldown.recordFailure(template)
+            }
         }
         return null
     }
@@ -496,7 +640,7 @@ class OsmMapRepository(
                 requestMethod = "GET"
                 connectTimeout = TILE_CONNECT_TIMEOUT_MS
                 readTimeout = TILE_READ_TIMEOUT_MS
-                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("User-Agent", AppNetworkConstants.USER_AGENT)
                 setRequestProperty("Accept", "image/png,*/*")
             }
             if (conn.responseCode in 200..299) {
@@ -539,7 +683,7 @@ class OsmMapRepository(
                 instanceFollowRedirects = true
                 connectTimeout = API_TIMEOUT_MS
                 readTimeout = API_READ_TIMEOUT_MS
-                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("User-Agent", AppNetworkConstants.USER_AGENT)
                 setRequestProperty("Accept", "application/json, */*")
                 setRequestProperty("Accept-Language", Locale.getDefault().language.ifBlank { "en" })
                 if (postJsonBody != null) {
@@ -592,7 +736,8 @@ class OsmMapRepository(
         private const val TILE_READ_TIMEOUT_MS = 8_000
         private const val API_TIMEOUT_MS = 10_000
         private const val API_READ_TIMEOUT_MS = 15_000
-        private val USER_AGENT = "DriveDeck/${BuildConfig.VERSION_NAME} (m.pouhassani@gmail.com)"
+        private const val AUTO_REROUTE_THRESHOLD_M = 85.0
+        private const val AUTO_REROUTE_COOLDOWN_MS = 18_000L
 
         private val OSM_TILE_ENDPOINTS = listOf(
             "OpenStreetMap" to "https://tile.openstreetmap.org/{z}/{x}/{y}.png",

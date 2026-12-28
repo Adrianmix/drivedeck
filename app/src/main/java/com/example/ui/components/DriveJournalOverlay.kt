@@ -36,6 +36,8 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Notes
@@ -78,6 +80,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.DriveJournalUtils
 import com.example.data.JournalEntry
 import com.example.data.JournalTag
 import com.example.data.SpeedUnit
@@ -108,6 +111,8 @@ fun DriveJournalOverlay(
     speedUnit: SpeedUnit,
     onSaveCurrentTrip: () -> Unit,
     onAddManualEntry: (JournalTag, String, String) -> Unit,
+    onUpdateEntry: (JournalEntry) -> Unit,
+    onExportCsv: () -> Unit,
     onDeleteEntry: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -121,6 +126,7 @@ fun DriveJournalOverlay(
 
     var selectedFilter by rememberSaveable { mutableStateOf(JournalFilter.ALL) }
     var isComposerOpen by rememberSaveable { mutableStateOf(false) }
+    var editingEntryId by rememberSaveable { mutableStateOf<String?>(null) }
     var composerTag by rememberSaveable { mutableStateOf(JournalTag.FUEL) }
     var composerTitle by rememberSaveable { mutableStateOf("") }
     var composerNote by rememberSaveable { mutableStateOf("") }
@@ -134,16 +140,12 @@ fun DriveJournalOverlay(
             JournalFilter.NOTE -> entries.filter { it.tag == JournalTag.NOTE }
         }
     }
-    val totalLoggedDistanceMeters = remember(entries) {
-        entries.filter { it.tag == JournalTag.DRIVE }.sumOf { it.distanceMeters }
-    }
-    val totalDrivesCount = remember(entries) {
-        entries.count { it.tag == JournalTag.DRIVE }
-    }
-
+    val summaryStats = remember(entries) { DriveJournalUtils.computeSummaryStats(entries) }
     val odoFormatted = SpeedometerTracker.formatDistanceValue(odometerMeters, useImperial)
-    val totalDistFormatted = SpeedometerTracker.formatDistanceValue(totalLoggedDistanceMeters, useImperial)
+    val recentDistFormatted = SpeedometerTracker.formatDistanceValue(summaryStats.last30DaysDistanceMeters, useImperial)
+    val peakSpeedValue = if (useImperial) SpeedometerTracker.kmhToMph(summaryStats.maxSpeedKmh) else summaryStats.maxSpeedKmh
     val unitLabel = stringResource(if (useImperial) R.string.unit_mi_short else R.string.unit_km_short)
+    val speedUnitLabel = stringResource(if (useImperial) R.string.unit_mph else R.string.unit_kmh)
 
     val backdropInteraction = remember { MutableInteractionSource() }
     val cardInteraction = remember { MutableInteractionSource() }
@@ -287,13 +289,50 @@ fun DriveJournalOverlay(
                         }
                     }
 
+                    // Export CSV action
+                    IconButton(
+                        onClick = onExportCsv,
+                        enabled = entries.isNotEmpty(),
+                        modifier = Modifier.testTag("journal_export_csv_button"),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                                .border(1.dp, autoColors.cardBorder, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FileDownload,
+                                contentDescription = stringResource(R.string.journal_export_csv),
+                                tint = if (entries.isNotEmpty()) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+
                     // Add note/fuel/service button
                     Row(
                         modifier = Modifier
                             .height(48.dp)
                             .clip(RoundedCornerShape(50))
                             .background(MaterialTheme.colorScheme.primary)
-                            .clickable { isComposerOpen = !isComposerOpen }
+                            .clickable {
+                                if (isComposerOpen) {
+                                    editingEntryId = null
+                                    composerTitle = ""
+                                    composerNote = ""
+                                    isComposerOpen = false
+                                } else {
+                                    editingEntryId = null
+                                    composerTag = JournalTag.FUEL
+                                    composerTitle = ""
+                                    composerNote = ""
+                                    isComposerOpen = true
+                                }
+                            }
                             .padding(horizontal = 13.dp)
                             .testTag("journal_add_entry_button"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -349,7 +388,7 @@ fun DriveJournalOverlay(
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             DiagnosticPill(
                                 label = stringResource(R.string.journal_summary_odometer),
@@ -358,15 +397,21 @@ fun DriveJournalOverlay(
                                 modifier = Modifier.weight(1f),
                             )
                             DiagnosticPill(
-                                label = stringResource(R.string.journal_summary_trips),
-                                value = totalDrivesCount.toString(),
-                                accent = autoColors.gaugeGlow,
+                                label = stringResource(R.string.journal_stats_30d_distance),
+                                value = "$recentDistFormatted $unitLabel",
+                                accent = autoColors.statusSuccess,
                                 modifier = Modifier.weight(1f),
                             )
                             DiagnosticPill(
-                                label = stringResource(R.string.journal_summary_logged),
-                                value = "$totalDistFormatted $unitLabel",
-                                accent = autoColors.statusSuccess,
+                                label = stringResource(R.string.journal_stats_30d_fuel),
+                                value = summaryStats.last30DaysFuelStops.toString(),
+                                accent = autoColors.statusWarning,
+                                modifier = Modifier.weight(1f),
+                            )
+                            DiagnosticPill(
+                                label = stringResource(R.string.journal_stats_peak_speed),
+                                value = "$peakSpeedValue $speedUnitLabel",
+                                accent = autoColors.gaugeGlow,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -436,12 +481,24 @@ fun DriveJournalOverlay(
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        if (editingEntryId != null) {
+                            Text(
+                                text = stringResource(R.string.journal_edit_entry),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            listOf(JournalTag.FUEL, JournalTag.SERVICE, JournalTag.NOTE).forEach { tag ->
+                            val tagOptions = if (editingEntryId != null && composerTag == JournalTag.DRIVE) {
+                                listOf(JournalTag.DRIVE)
+                            } else {
+                                listOf(JournalTag.FUEL, JournalTag.SERVICE, JournalTag.NOTE)
+                            }
+                            tagOptions.forEach { tag ->
                                 val selected = composerTag == tag
                                 Box(
                                     modifier = Modifier
@@ -501,6 +558,7 @@ fun DriveJournalOverlay(
                         ) {
                             TextButton(
                                 onClick = {
+                                    editingEntryId = null
                                     composerTitle = ""
                                     composerNote = ""
                                     isComposerOpen = false
@@ -511,7 +569,24 @@ fun DriveJournalOverlay(
                             }
                             Button(
                                 onClick = {
-                                    onAddManualEntry(composerTag, composerTitle, composerNote)
+                                    val targetId = editingEntryId
+                                    val existing = if (targetId != null) {
+                                        entries.firstOrNull { it.id == targetId }
+                                    } else {
+                                        null
+                                    }
+                                    if (existing != null) {
+                                        onUpdateEntry(
+                                            existing.copy(
+                                                tag = composerTag,
+                                                title = composerTitle.trim(),
+                                                note = composerNote.trim(),
+                                            ),
+                                        )
+                                    } else {
+                                        onAddManualEntry(composerTag, composerTitle, composerNote)
+                                    }
+                                    editingEntryId = null
                                     composerTitle = ""
                                     composerNote = ""
                                     isComposerOpen = false
@@ -521,7 +596,12 @@ fun DriveJournalOverlay(
                                     .heightIn(min = 48.dp)
                                     .testTag("journal_submit_entry_button"),
                             ) {
-                                Text(stringResource(R.string.journal_action_save))
+                                Text(
+                                    stringResource(
+                                        if (editingEntryId != null) R.string.journal_save_changes
+                                        else R.string.journal_action_save,
+                                    ),
+                                )
                             }
                         }
                     }
@@ -575,7 +655,20 @@ fun DriveJournalOverlay(
                             JournalEntryCard(
                                 entry = entry,
                                 useImperial = useImperial,
-                                onDelete = { onDeleteEntry(entry.id) },
+                                onEdit = {
+                                    editingEntryId = entry.id
+                                    composerTag = entry.tag
+                                    composerTitle = entry.title
+                                    composerNote = entry.note
+                                    isComposerOpen = true
+                                },
+                                onDelete = {
+                                    if (editingEntryId == entry.id) {
+                                        editingEntryId = null
+                                        isComposerOpen = false
+                                    }
+                                    onDeleteEntry(entry.id)
+                                },
                             )
                         }
                     }
@@ -589,6 +682,7 @@ fun DriveJournalOverlay(
 private fun JournalEntryCard(
     entry: JournalEntry,
     useImperial: Boolean,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
@@ -684,6 +778,17 @@ private fun JournalEntryCard(
                 }
             }
 
+            IconButton(
+                onClick = onEdit,
+                modifier = Modifier.testTag("journal_edit_${entry.id}"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = stringResource(R.string.cd_journal_edit_entry),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
             IconButton(
                 onClick = onDelete,
                 modifier = Modifier.testTag("journal_delete_${entry.id}"),

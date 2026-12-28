@@ -1,8 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
@@ -11,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +50,8 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.GpsFixed
 import androidx.compose.material.icons.rounded.GpsOff
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Navigation
@@ -66,6 +72,7 @@ import androidx.compose.material.icons.rounded.TurnSlightRight
 import androidx.compose.material.icons.rounded.UTurnLeft
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -86,6 +93,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -135,27 +143,35 @@ import com.example.navigation.OsmMapMath
 import com.example.navigation.OsmMapUiState
 import com.example.navigation.OsmSearchResult
 import com.example.navigation.RouteStep
+import com.example.navigation.SavedPlace
+import com.example.navigation.SavedPlacesState
 import com.example.system.LocationSpeedState
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.PersianFontFamily
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.TabularFigures
 import com.example.ui.theme.containsPersianOrArabic
-import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val DRIVING_ZOOM = 17
 private const val DRIVING_ANCHOR_Y_RATIO = 0.68f
+private const val NAV_AUTO_RECENTER_DELAY_MS = 5_000L
 
 @Composable
 fun OsmMapCard(
     mapState: OsmMapUiState,
     tileVersion: Long,
+    savedPlaces: SavedPlacesState,
+    use24HourClock: Boolean,
     locationSpeed: LocationSpeedState,
     isOnline: Boolean,
     isMapStarted: Boolean,
@@ -170,7 +186,14 @@ fun OsmMapCard(
     onLongPressMap: (GeoPoint) -> Unit,
     onToggleSteps: () -> Unit,
     onClearRoute: () -> Unit,
+    onSetHomePlace: (String, GeoPoint) -> Unit,
+    onSetWorkPlace: (String, GeoPoint) -> Unit,
+    onClearHomePlace: () -> Unit,
+    onClearWorkPlace: () -> Unit,
+    onClearRecentPlaces: () -> Unit,
     onOpenExternalNav: () -> Unit,
+    openMapSearchNonce: Int = 0,
+    onNavigatingChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val hasGpsReady = locationSpeed.hasFix || (locationSpeed.latitude != null && locationSpeed.longitude != null)
@@ -195,16 +218,20 @@ fun OsmMapCard(
     val focusManager = LocalFocusManager.current
     val density = LocalDensity.current.density
 
+    val coroutineScope = rememberCoroutineScope()
     val initialGps = remember {
         val lat = locationSpeed.latitude
         val lon = locationSpeed.longitude
         if (lat != null && lon != null) GeoPoint(lat, lon) else OsmMapMath.DEFAULT_FALLBACK_CENTER
     }
     var center by remember { mutableStateOf(initialGps) }
-    var zoom by remember { mutableIntStateOf(OsmMapMath.DEFAULT_ZOOM) }
-    var pinchAccum by remember { mutableFloatStateOf(1f) }
+    var zoomTarget by remember { mutableIntStateOf(OsmMapMath.DEFAULT_ZOOM) }
+    val zoomAnim = remember { Animatable(OsmMapMath.DEFAULT_ZOOM.toFloat()) }
+    val displayZoom = zoomAnim.value.coerceIn(OsmMapMath.MIN_ZOOM.toFloat(), OsmMapMath.MAX_ZOOM.toFloat())
+    val tileZoom = displayZoom.roundToInt().coerceIn(OsmMapMath.MIN_ZOOM, OsmMapMath.MAX_ZOOM)
     var isFollowingGps by remember { mutableStateOf(true) }
     var isDrivingMode by remember { mutableStateOf(false) }
+    var manualZoomOverride by remember { mutableStateOf(false) }
     var isHeadingUp by remember { mutableStateOf(true) }
     var hasStartedNavigation by remember { mutableStateOf(false) }
     var lastEnteredRoute by remember { mutableStateOf<ActiveOsmRoute?>(null) }
@@ -212,19 +239,126 @@ fun OsmMapCard(
     var isSearchOverlayOpen by remember { mutableStateOf(false) }
     var isInitialMapLoading by remember { mutableStateOf(true) }
     var loadedVisibleTiles by remember { mutableIntStateOf(0) }
+    var cameraAnimJob by remember { mutableStateOf<Job?>(null) }
+    var isCameraAnimating by remember { mutableStateOf(false) }
+    var zoomAnimJob by remember { mutableStateOf<Job?>(null) }
+    var mapInteractionNonce by remember { mutableIntStateOf(0) }
+    val recenterCountdownAnim = remember { Animatable(0f) }
+
+    LaunchedEffect(openMapSearchNonce) {
+        if (openMapSearchNonce > 0) {
+            isSearchOverlayOpen = true
+        }
+    }
 
     val tileScale = remember(density) { density.coerceIn(1.0f, 1.55f) }
-    val tileDrawPx = remember(tileScale) { (OsmMapMath.TILE_SIZE_PX * tileScale).toFloat() }
+    val zoomScaleFactor = 2.0.pow((displayZoom - tileZoom).toDouble()).toFloat()
+    val effectiveTileScale = tileScale * zoomScaleFactor
 
     val activeRoute = mapState.activeRoute
+    LaunchedEffect(activeRoute, hasStartedNavigation) {
+        onNavigatingChanged(activeRoute != null && hasStartedNavigation)
+    }
     val currentLat = locationSpeed.latitude
     val currentLon = locationSpeed.longitude
     val gpsPoint = remember(currentLat, currentLon) {
         if (currentLat != null && currentLon != null) GeoPoint(currentLat, currentLon) else null
     }
+    val latestGpsPoint by rememberUpdatedState(gpsPoint)
+
+    val cancelCameraAnimations: () -> Unit = {
+        cameraAnimJob?.cancel()
+        cameraAnimJob = null
+        isCameraAnimating = false
+    }
+
+    val prefetchVisibleTilesAt: (GeoPoint, Int) -> Unit = { targetCenter, targetZ ->
+        if (mapSize.width > 0 && mapSize.height > 0) {
+            val centerWorldX = OsmMapMath.lonToWorldX(targetCenter.lon, targetZ)
+            val centerWorldY = OsmMapMath.latToWorldY(targetCenter.lat, targetZ)
+            val halfWorldW = (mapSize.width / 2f) / tileScale
+            val halfWorldH = (mapSize.height / 2f) / tileScale
+            val minTileX = OsmMapMath.computeTileIndex(centerWorldX - halfWorldW)
+            val maxTileX = OsmMapMath.computeTileIndex(centerWorldX + halfWorldW)
+            val minTileY = OsmMapMath.computeTileIndex(centerWorldY - halfWorldH)
+            val maxTileY = OsmMapMath.computeTileIndex(centerWorldY + halfWorldH)
+            for (ty in minTileY..maxTileY) {
+                if (!OsmMapMath.isValidTileY(ty, targetZ)) continue
+                for (tx in minTileX..maxTileX) {
+                    val wrappedX = OsmMapMath.wrapTileX(tx, targetZ)
+                    if (getCachedTile(targetZ, wrappedX, ty, autoColors.isDark) == null) {
+                        onRequestTile(targetZ, wrappedX, ty, autoColors.isDark)
+                    }
+                }
+            }
+        }
+    }
+
+    val animateZoomTo: (Int) -> Unit = { target ->
+        val clamped = target.coerceIn(OsmMapMath.MIN_ZOOM, OsmMapMath.MAX_ZOOM)
+        zoomTarget = clamped
+        zoomAnimJob?.cancel()
+        zoomAnimJob = coroutineScope.launch {
+            if (isPerfMode) {
+                zoomAnim.snapTo(clamped.toFloat())
+            } else {
+                zoomAnim.animateTo(
+                    targetValue = clamped.toFloat(),
+                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                )
+            }
+        }
+    }
+
+    val animateCameraTo: (GeoPoint, Int, Boolean, Int) -> Unit = { targetCenter, targetZ, trackLiveGps, durationMs ->
+        val clampedZ = targetZ.coerceIn(OsmMapMath.MIN_ZOOM, OsmMapMath.MAX_ZOOM)
+        zoomTarget = clampedZ
+        cancelCameraAnimations()
+        zoomAnimJob?.cancel()
+        prefetchVisibleTilesAt(targetCenter, clampedZ)
+        if (isPerfMode || durationMs <= 0) {
+            center = if (trackLiveGps) latestGpsPoint ?: targetCenter else targetCenter
+            zoomAnimJob = coroutineScope.launch { zoomAnim.snapTo(clampedZ.toFloat()) }
+        } else {
+            val startCenter = center
+            val startLat = startCenter.lat
+            val startLon = startCenter.lon
+            val progress = Animatable(0f)
+            isCameraAnimating = true
+            zoomAnimJob = coroutineScope.launch {
+                zoomAnim.animateTo(
+                    targetValue = clampedZ.toFloat(),
+                    animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
+                )
+            }
+            cameraAnimJob = coroutineScope.launch {
+                try {
+                    progress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
+                    ) {
+                        val t = value
+                        val dest = if (trackLiveGps) latestGpsPoint ?: targetCenter else targetCenter
+                        val dLon = OsmMapMath.wrapLon(dest.lon - startLon)
+                        center = GeoPoint(
+                            lat = startLat + (dest.lat - startLat) * t,
+                            lon = OsmMapMath.wrapLon(startLon + dLon * t),
+                        )
+                    }
+                    center = if (trackLiveGps) latestGpsPoint ?: targetCenter else targetCenter
+                } finally {
+                    isCameraAnimating = false
+                }
+            }
+        }
+    }
 
     val useDrivingAnchor = isDrivingMode && isFollowingGps && activeRoute != null
-    val anchorRatio = if (useDrivingAnchor) DRIVING_ANCHOR_Y_RATIO else 0.5f
+    val anchorRatio by animateFloatAsState(
+        targetValue = if (useDrivingAnchor) DRIVING_ANCHOR_Y_RATIO else 0.5f,
+        animationSpec = tween(durationMillis = if (isPerfMode) 0 else 420, easing = FastOutSlowInEasing),
+        label = "osm_map_anchor_ratio",
+    )
 
     // Determine vehicle heading from GPS bearing, falling back to the route's initial direction.
     val routeFallbackHeading = remember(activeRoute, gpsPoint) {
@@ -256,16 +390,16 @@ fun OsmMapCard(
     val mapRotationDeg = if (isPerfMode) rotationTargetDeg else animatedRotationDeg
 
     val latestCenter by rememberUpdatedState(center)
-    val latestZoom by rememberUpdatedState(zoom)
+    val latestTileZoom by rememberUpdatedState(tileZoom)
     val latestMapSize by rememberUpdatedState(mapSize)
-    val latestTileScale by rememberUpdatedState(tileScale)
+    val latestEffectiveTileScale by rememberUpdatedState(effectiveTileScale)
     val latestAnchorRatio by rememberUpdatedState(anchorRatio)
     val latestMapRotation by rememberUpdatedState(mapRotationDeg)
     val latestOnLongPress by rememberUpdatedState(onLongPressMap)
 
-    // Follow GPS smoothly when enabled.
-    LaunchedEffect(gpsPoint, isFollowingGps, isDrivingMode) {
-        if (isFollowingGps && gpsPoint != null) {
+    // Follow GPS smoothly when enabled (skip snapping while a glide animation is in progress).
+    LaunchedEffect(gpsPoint, isFollowingGps, isDrivingMode, isCameraAnimating) {
+        if (isFollowingGps && gpsPoint != null && !isCameraAnimating) {
             center = gpsPoint
         }
     }
@@ -295,11 +429,9 @@ fun OsmMapCard(
                 paddingPx = 72f,
             )
             if (fit != null) {
-                center = fit.first
-                zoom = fit.second
+                animateCameraTo(fit.first, fit.second, false, 480)
             } else {
-                center = activeRoute.polyline.firstOrNull() ?: activeRoute.destination
-                zoom = OsmMapMath.DEFAULT_ZOOM
+                animateCameraTo(activeRoute.polyline.firstOrNull() ?: activeRoute.destination, OsmMapMath.DEFAULT_ZOOM, false, 480)
             }
         }
     }
@@ -320,8 +452,7 @@ fun OsmMapCard(
             if (fit != null) {
                 isDrivingMode = false
                 isFollowingGps = false
-                center = fit.first
-                zoom = fit.second
+                animateCameraTo(fit.first, fit.second, false, 480)
             }
         }
     }
@@ -329,18 +460,73 @@ fun OsmMapCard(
     val enterDrivingMode: () -> Unit = {
         hasStartedNavigation = true
         isDrivingMode = true
+        manualZoomOverride = false
         isHeadingUp = true
         isFollowingGps = true
         isSearchOverlayOpen = false
-        zoom = DRIVING_ZOOM
-        center = gpsPoint ?: activeRoute?.polyline?.firstOrNull() ?: OsmMapMath.DEFAULT_FALLBACK_CENTER
+        val targetCenter = gpsPoint ?: activeRoute?.polyline?.firstOrNull() ?: OsmMapMath.DEFAULT_FALLBACK_CENTER
+        val targetZ = OsmMapMath.recommendedDrivingZoom(locationSpeed.speedKmh, DRIVING_ZOOM)
+        animateCameraTo(targetCenter, targetZ, gpsPoint != null, 520)
+    }
+
+    val recenterToCurrentLocation: () -> Unit = {
+        if (activeRoute != null && hasStartedNavigation) {
+            enterDrivingMode()
+        } else if (activeRoute != null && isDrivingMode) {
+            enterDrivingMode()
+        } else {
+            val target = gpsPoint ?: OsmMapMath.DEFAULT_FALLBACK_CENTER
+            val targetZ = if (zoomTarget < OsmMapMath.DEFAULT_ZOOM) OsmMapMath.DEFAULT_ZOOM else zoomTarget
+            isFollowingGps = gpsPoint != null
+            animateCameraTo(target, targetZ, gpsPoint != null, 460)
+        }
+    }
+
+    // While actively navigating, auto-recenter back to current location 5 seconds after panning away.
+    val shouldAutoRecenter = hasStartedNavigation &&
+        activeRoute != null &&
+        isDrivingMode &&
+        !isFollowingGps &&
+        !isSearchOverlayOpen
+    LaunchedEffect(shouldAutoRecenter, mapInteractionNonce, isPerfMode) {
+        if (!shouldAutoRecenter) {
+            recenterCountdownAnim.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (isPerfMode) {
+            recenterCountdownAnim.snapTo(0f)
+            delay(NAV_AUTO_RECENTER_DELAY_MS)
+        } else {
+            recenterCountdownAnim.snapTo(1f)
+            recenterCountdownAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = NAV_AUTO_RECENTER_DELAY_MS.toInt(), easing = LinearEasing),
+            )
+        }
+        enterDrivingMode()
+    }
+
+    // Speed-based auto-zoom with hysteresis in Driving Mode (respects manual user overrides).
+    LaunchedEffect(isDrivingMode, isFollowingGps, manualZoomOverride, locationSpeed.speedKmh) {
+        if (isDrivingMode && isFollowingGps && !manualZoomOverride && !isCameraAnimating) {
+            val recommended = OsmMapMath.recommendedDrivingZoom(locationSpeed.speedKmh, zoomTarget)
+            if (recommended != zoomTarget) {
+                animateZoomTo(recommended)
+            }
+        }
+    }
+
+    // Eagerly prefetch visible tiles for zoomTarget when not mid-glide animation.
+    LaunchedEffect(zoomTarget, center, mapSize, tileScale, autoColors.isDark, isCameraAnimating) {
+        if (isCameraAnimating || mapSize.width <= 0 || mapSize.height <= 0) return@LaunchedEffect
+        prefetchVisibleTilesAt(center, zoomTarget)
     }
 
     // Count cached tiles in the visible viewport without mutating state during Canvas draw.
-    LaunchedEffect(isInitialMapLoading, tileVersion, center, zoom, mapSize, tileScale, autoColors.isDark) {
+    LaunchedEffect(isInitialMapLoading, tileVersion, center, tileZoom, mapSize, tileScale, autoColors.isDark) {
         if (!isInitialMapLoading || mapSize.width <= 0 || mapSize.height <= 0) return@LaunchedEffect
-        val centerWorldX = OsmMapMath.lonToWorldX(center.lon, zoom)
-        val centerWorldY = OsmMapMath.latToWorldY(center.lat, zoom)
+        val centerWorldX = OsmMapMath.lonToWorldX(center.lon, tileZoom)
+        val centerWorldY = OsmMapMath.latToWorldY(center.lat, tileZoom)
         val halfWorldW = (mapSize.width / 2f) / tileScale
         val halfWorldH = (mapSize.height / 2f) / tileScale
         val minTileX = OsmMapMath.computeTileIndex(centerWorldX - halfWorldW)
@@ -349,10 +535,10 @@ fun OsmMapCard(
         val maxTileY = OsmMapMath.computeTileIndex(centerWorldY + halfWorldH)
         var count = 0
         for (ty in minTileY..maxTileY) {
-            if (!OsmMapMath.isValidTileY(ty, zoom)) continue
+            if (!OsmMapMath.isValidTileY(ty, tileZoom)) continue
             for (tx in minTileX..maxTileX) {
-                val wrappedX = OsmMapMath.wrapTileX(tx, zoom)
-                if (getCachedTile(zoom, wrappedX, ty, autoColors.isDark) != null) {
+                val wrappedX = OsmMapMath.wrapTileX(tx, tileZoom)
+                if (getCachedTile(tileZoom, wrappedX, ty, autoColors.isDark) != null) {
                     count++
                 }
             }
@@ -432,13 +618,13 @@ fun OsmMapCard(
                             val sinR = sin(rad)
                             val sx = (offset.x - sz.width / 2f).toDouble()
                             val sy = (offset.y - anchorY).toDouble()
-                            val dxWorld = (sx * cosR + sy * sinR) / latestTileScale
-                            val dyWorld = (-sx * sinR + sy * cosR) / latestTileScale
+                            val dxWorld = (sx * cosR + sy * sinR) / latestEffectiveTileScale
+                            val dyWorld = (-sx * sinR + sy * cosR) / latestEffectiveTileScale
                             val target = OsmMapMath.offsetCenterByPixels(
                                 center = latestCenter,
                                 dxPx = dxWorld,
                                 dyPx = dyWorld,
-                                zoom = latestZoom,
+                                zoom = latestTileZoom,
                             )
                             isSearchOverlayOpen = false
                             latestOnLongPress(target)
@@ -449,30 +635,32 @@ fun OsmMapCard(
                 .pointerInput(Unit) {
                     detectTransformGestures { _, pan, gestureZoom, _ ->
                         if (pan != Offset.Zero) {
+                            cancelCameraAnimations()
                             isFollowingGps = false
+                            mapInteractionNonce++
                             val rad = Math.toRadians(latestMapRotation.toDouble())
                             val cosR = cos(rad)
                             val sinR = sin(rad)
                             val sx = (-pan.x).toDouble()
                             val sy = (-pan.y).toDouble()
-                            val dxWorld = (sx * cosR + sy * sinR) / latestTileScale
-                            val dyWorld = (-sx * sinR + sy * cosR) / latestTileScale
+                            val dxWorld = (sx * cosR + sy * sinR) / latestEffectiveTileScale
+                            val dyWorld = (-sx * sinR + sy * cosR) / latestEffectiveTileScale
                             center = OsmMapMath.offsetCenterByPixels(
                                 center = latestCenter,
                                 dxPx = dxWorld,
                                 dyPx = dyWorld,
-                                zoom = latestZoom,
+                                zoom = latestTileZoom,
                             )
                         }
-                        if (gestureZoom != 1f) {
-                            pinchAccum *= gestureZoom
-                            if (pinchAccum >= 1.38f && latestZoom < OsmMapMath.MAX_ZOOM) {
-                                zoom = (latestZoom + 1).coerceAtMost(OsmMapMath.MAX_ZOOM)
-                                pinchAccum = 1f
-                            } else if (pinchAccum <= 0.72f && latestZoom > OsmMapMath.MIN_ZOOM) {
-                                zoom = (latestZoom - 1).coerceAtLeast(OsmMapMath.MIN_ZOOM)
-                                pinchAccum = 1f
-                            }
+                        if (gestureZoom != 1f && gestureZoom > 0f) {
+                            cancelCameraAnimations()
+                            manualZoomOverride = true
+                            mapInteractionNonce++
+                            val dz = (ln(gestureZoom.toDouble()) / ln(2.0)).toFloat()
+                            val next = (zoomAnim.value + dz)
+                                .coerceIn(OsmMapMath.MIN_ZOOM.toFloat(), OsmMapMath.MAX_ZOOM.toFloat())
+                            zoomTarget = next.roundToInt().coerceIn(OsmMapMath.MIN_ZOOM, OsmMapMath.MAX_ZOOM)
+                            coroutineScope.launch { zoomAnim.snapTo(next) }
                         }
                     }
                 },
@@ -483,8 +671,8 @@ fun OsmMapCard(
             val viewH = size.height
             val anchorX = viewW / 2f
             val anchorY = viewH * anchorRatio
-            val centerWorldX = OsmMapMath.lonToWorldX(center.lon, zoom)
-            val centerWorldY = OsmMapMath.latToWorldY(center.lat, zoom)
+            val centerWorldX = OsmMapMath.lonToWorldX(center.lon, tileZoom)
+            val centerWorldY = OsmMapMath.latToWorldY(center.lat, tileZoom)
 
             // Use circular bounding radius when rotated so map corners never expose blank gaps.
             val maxRadiusPx = if (mapRotationDeg % 360f != 0f) {
@@ -492,51 +680,163 @@ fun OsmMapCard(
             } else {
                 0f
             }
-            val halfWorldW = (if (maxRadiusPx > 0f) maxRadiusPx else viewW / 2f) / tileScale
-            val topWorldH = (if (maxRadiusPx > 0f) maxRadiusPx else anchorY) / tileScale
-            val bottomWorldH = (if (maxRadiusPx > 0f) maxRadiusPx else (viewH - anchorY)) / tileScale
+            val halfWorldW = (if (maxRadiusPx > 0f) maxRadiusPx else viewW / 2f) / effectiveTileScale
+            val topWorldH = (if (maxRadiusPx > 0f) maxRadiusPx else anchorY) / effectiveTileScale
+            val bottomWorldH = (if (maxRadiusPx > 0f) maxRadiusPx else (viewH - anchorY)) / effectiveTileScale
             val minTileX = OsmMapMath.computeTileIndex(centerWorldX - halfWorldW)
             val maxTileX = OsmMapMath.computeTileIndex(centerWorldX + halfWorldW)
             val minTileY = OsmMapMath.computeTileIndex(centerWorldY - topWorldH)
             val maxTileY = OsmMapMath.computeTileIndex(centerWorldY + bottomWorldH)
-            val tileSizeInt = ceil(tileDrawPx).toInt()
 
             fun projectUnrotated(pt: GeoPoint): Offset {
-                val wx = OsmMapMath.lonToWorldX(pt.lon, zoom)
-                val wy = OsmMapMath.latToWorldY(pt.lat, zoom)
+                val wx = OsmMapMath.lonToWorldX(pt.lon, tileZoom)
+                val wy = OsmMapMath.latToWorldY(pt.lat, tileZoom)
                 return Offset(
-                    x = ((wx - centerWorldX) * tileScale + anchorX).toFloat(),
-                    y = ((wy - centerWorldY) * tileScale + anchorY).toFloat(),
+                    x = ((wx - centerWorldX) * effectiveTileScale + anchorX).toFloat(),
+                    y = ((wy - centerWorldY) * effectiveTileScale + anchorY).toFloat(),
                 )
+            }
+
+            fun drawFallbackAncestor(
+                slotX: Int,
+                slotY: Int,
+                dstW: Int,
+                dstH: Int,
+                wrappedX: Int,
+                ty: Int,
+                useDark: Boolean,
+                alpha: Float,
+                maxLevelsUp: Int,
+            ): Boolean {
+                for (levelsUp in 1..maxLevelsUp) {
+                    val crop = OsmMapMath.computeAncestorTileCrop(tileZoom, wrappedX, ty, levelsUp) ?: continue
+                    val ancestor = getCachedTile(crop.zoom, crop.x, crop.y, useDark) ?: continue
+                    val bmpW = ancestor.bitmap.width
+                    val bmpH = ancestor.bitmap.height
+                    val srcX = (crop.srcLeftFraction * bmpW).roundToInt().coerceIn(0, bmpW - 1)
+                    val srcY = (crop.srcTopFraction * bmpH).roundToInt().coerceIn(0, bmpH - 1)
+                    val srcEndX = ((crop.srcLeftFraction + crop.srcSizeFraction) * bmpW)
+                        .roundToInt()
+                        .coerceIn(srcX + 1, bmpW)
+                    val srcEndY = ((crop.srcTopFraction + crop.srcSizeFraction) * bmpH)
+                        .roundToInt()
+                        .coerceIn(srcY + 1, bmpH)
+                    drawImage(
+                        image = ancestor.bitmap,
+                        srcOffset = IntOffset(srcX, srcY),
+                        srcSize = IntSize(srcEndX - srcX, srcEndY - srcY),
+                        dstOffset = IntOffset(slotX, slotY),
+                        dstSize = IntSize(dstW, dstH),
+                        alpha = alpha,
+                        colorFilter = if (ancestor.isNativeStyle) nativeTileFilter else osmFallbackTileFilter,
+                        filterQuality = FilterQuality.Low,
+                    )
+                    return true
+                }
+                return false
+            }
+
+            fun drawFallbackChildren(
+                slotX: Int,
+                slotY: Int,
+                dstW: Int,
+                dstH: Int,
+                wrappedX: Int,
+                ty: Int,
+                useDark: Boolean,
+            ): Boolean {
+                var drewAny = false
+                val children = OsmMapMath.computeChildTileCoords(tileZoom, wrappedX, ty, levelsDown = 1)
+                for (child in children) {
+                    val childTile = getCachedTile(child.zoom, child.x, child.y, useDark) ?: continue
+                    val qLeft = slotX + (dstW * child.dx) / child.gridSpan
+                    val qRight = slotX + (dstW * (child.dx + 1)) / child.gridSpan
+                    val qTop = slotY + (dstH * child.dy) / child.gridSpan
+                    val qBottom = slotY + (dstH * (child.dy + 1)) / child.gridSpan
+                    drawImage(
+                        image = childTile.bitmap,
+                        dstOffset = IntOffset(qLeft, qTop),
+                        dstSize = IntSize((qRight - qLeft).coerceAtLeast(1), (qBottom - qTop).coerceAtLeast(1)),
+                        colorFilter = if (childTile.isNativeStyle) nativeTileFilter else osmFallbackTileFilter,
+                        filterQuality = FilterQuality.Low,
+                    )
+                    drewAny = true
+                }
+                if (drewAny) return true
+                val grandChildren = OsmMapMath.computeChildTileCoords(tileZoom, wrappedX, ty, levelsDown = 2)
+                for (child in grandChildren) {
+                    val childTile = getCachedTile(child.zoom, child.x, child.y, useDark) ?: continue
+                    val qLeft = slotX + (dstW * child.dx) / child.gridSpan
+                    val qRight = slotX + (dstW * (child.dx + 1)) / child.gridSpan
+                    val qTop = slotY + (dstH * child.dy) / child.gridSpan
+                    val qBottom = slotY + (dstH * (child.dy + 1)) / child.gridSpan
+                    drawImage(
+                        image = childTile.bitmap,
+                        dstOffset = IntOffset(qLeft, qTop),
+                        dstSize = IntSize((qRight - qLeft).coerceAtLeast(1), (qBottom - qTop).coerceAtLeast(1)),
+                        colorFilter = if (childTile.isNativeStyle) nativeTileFilter else osmFallbackTileFilter,
+                        filterQuality = FilterQuality.Low,
+                    )
+                    drewAny = true
+                }
+                return drewAny
             }
 
             withTransform({
                 rotate(degrees = mapRotationDeg, pivot = Offset(anchorX, anchorY))
             }) {
+                val tileFilterQuality = if (isPerfMode || zoomAnim.isRunning) FilterQuality.Low else FilterQuality.High
                 for (ty in minTileY..maxTileY) {
-                    if (!OsmMapMath.isValidTileY(ty, zoom)) continue
+                    if (!OsmMapMath.isValidTileY(ty, tileZoom)) continue
+                    val screenY = ((ty * OsmMapMath.TILE_SIZE_PX - centerWorldY) * effectiveTileScale + anchorY).roundToInt()
+                    val nextScreenY = (((ty + 1) * OsmMapMath.TILE_SIZE_PX - centerWorldY) * effectiveTileScale + anchorY).roundToInt()
+                    val dstH = (nextScreenY - screenY).coerceAtLeast(1)
                     for (tx in minTileX..maxTileX) {
-                        val wrappedX = OsmMapMath.wrapTileX(tx, zoom)
-                        val screenX = ((tx * OsmMapMath.TILE_SIZE_PX - centerWorldX) * tileScale + anchorX).roundToInt()
-                        val screenY = ((ty * OsmMapMath.TILE_SIZE_PX - centerWorldY) * tileScale + anchorY).roundToInt()
-                        val tile = getCachedTile(zoom, wrappedX, ty, autoColors.isDark)
+                        val wrappedX = OsmMapMath.wrapTileX(tx, tileZoom)
+                        val screenX = ((tx * OsmMapMath.TILE_SIZE_PX - centerWorldX) * effectiveTileScale + anchorX).roundToInt()
+                        val nextScreenX = (((tx + 1) * OsmMapMath.TILE_SIZE_PX - centerWorldX) * effectiveTileScale + anchorX).roundToInt()
+                        val dstW = (nextScreenX - screenX).coerceAtLeast(1)
+                        val tile = getCachedTile(tileZoom, wrappedX, ty, autoColors.isDark)
                         if (tile != null) {
                             drawImage(
                                 image = tile.bitmap,
                                 dstOffset = IntOffset(screenX, screenY),
-                                dstSize = IntSize(tileSizeInt, tileSizeInt),
+                                dstSize = IntSize(dstW, dstH),
                                 colorFilter = if (tile.isNativeStyle) nativeTileFilter else osmFallbackTileFilter,
-                                filterQuality = if (isPerfMode) FilterQuality.Low else FilterQuality.High,
+                                filterQuality = tileFilterQuality,
                             )
                         } else {
-                            onRequestTile(zoom, wrappedX, ty, autoColors.isDark)
-                            if (!isPerfMode) {
+                            // Keep zooming seamless with cached ancestor (zoom-in), child (zoom-out),
+                            // and cross-style tiles instead of flashing black while new tiles load.
+                            val filled =
+                                drawFallbackAncestor(screenX, screenY, dstW, dstH, wrappedX, ty, autoColors.isDark, 1f, 4) ||
+                                    drawFallbackChildren(screenX, screenY, dstW, dstH, wrappedX, ty, autoColors.isDark) ||
+                                    run {
+                                        val oppositeTile = getCachedTile(tileZoom, wrappedX, ty, !autoColors.isDark)
+                                        if (oppositeTile != null) {
+                                            drawImage(
+                                                image = oppositeTile.bitmap,
+                                                dstOffset = IntOffset(screenX, screenY),
+                                                dstSize = IntSize(dstW, dstH),
+                                                alpha = 0.55f,
+                                                colorFilter = if (oppositeTile.isNativeStyle) nativeTileFilter else osmFallbackTileFilter,
+                                                filterQuality = FilterQuality.Low,
+                                            )
+                                            true
+                                        } else {
+                                            drawFallbackAncestor(screenX, screenY, dstW, dstH, wrappedX, ty, !autoColors.isDark, 0.55f, 2)
+                                        }
+                                    }
+                            if (!filled && !isPerfMode) {
                                 drawRect(
                                     color = tileGridColor,
                                     topLeft = Offset(screenX.toFloat(), screenY.toFloat()),
-                                    size = Size(tileDrawPx, tileDrawPx),
+                                    size = Size(dstW.toFloat(), dstH.toFloat()),
                                     style = Stroke(width = 1f),
                                 )
+                            }
+                            if (tileZoom == zoomTarget) {
+                                onRequestTile(tileZoom, wrappedX, ty, autoColors.isDark)
                             }
                         }
                     }
@@ -650,6 +950,26 @@ fun OsmMapCard(
                     },
                 )
 
+                if (mapState.query.isBlank() && mapState.searchResults.isEmpty() &&
+                    (savedPlaces.home != null || savedPlaces.work != null || savedPlaces.recents.isNotEmpty())
+                ) {
+                    OsmSavedPlacesRow(
+                        savedPlaces = savedPlaces,
+                        onRouteToPlace = { place ->
+                            focusManager.clearFocus()
+                            isSearchOverlayOpen = false
+                            onSelectSearchResult(
+                                OsmSearchResult(
+                                    displayName = place.label,
+                                    subtitle = "",
+                                    point = place.point,
+                                ),
+                            )
+                        },
+                        onClearRecents = onClearRecentPlaces,
+                    )
+                }
+
                 if (mapState.searchResults.isNotEmpty()) {
                     OsmSearchResultsList(
                         results = mapState.searchResults,
@@ -662,21 +982,6 @@ fun OsmMapCard(
                     )
                 }
             } else {
-                val step = activeRoute.steps.getOrNull(mapState.nextStepIndex)
-                OsmManeuverBanner(
-                    step = step,
-                    destinationName = activeRoute.destinationName,
-                    distanceToNextTurnMeters = mapState.distanceToNextTurnMeters,
-                    remainingDistanceMeters = mapState.remainingDistanceMeters,
-                    remainingDurationSeconds = mapState.remainingDurationSeconds,
-                    isDrivingMode = isDrivingMode,
-                    isStepsExpanded = mapState.isStepsExpanded,
-                    hasSteps = activeRoute.steps.isNotEmpty(),
-                    onOpenSearch = { isSearchOverlayOpen = true },
-                    onToggleSteps = onToggleSteps,
-                    onClearRoute = onClearRoute,
-                )
-
                 AnimatedVisibility(
                     visible = mapState.isStepsExpanded && activeRoute.steps.isNotEmpty(),
                     enter = fadeIn(),
@@ -685,7 +990,7 @@ fun OsmMapCard(
                     OsmStepsList(
                         steps = activeRoute.steps,
                         currentStepIndex = mapState.nextStepIndex,
-                        maxHeightDp = if (compact) 120 else 172,
+                        maxHeightDp = if (compact) 128 else 190,
                     )
                 }
             }
@@ -706,7 +1011,7 @@ fun OsmMapCard(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
-            } else if (mapState.isRouting) {
+            } else if (mapState.isRouting || mapState.isRerouting) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = colorScheme.surface.copy(alpha = 0.94f),
@@ -723,7 +1028,10 @@ fun OsmMapCard(
                             color = colorScheme.primary,
                         )
                         Text(
-                            text = stringResource(R.string.osm_map_calculating_route),
+                            text = stringResource(
+                                if (mapState.isRerouting) R.string.osm_map_rerouting
+                                else R.string.osm_map_calculating_route,
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = colorScheme.onSurface,
                         )
@@ -745,71 +1053,79 @@ fun OsmMapCard(
                 MapControlPill(
                     icon = Icons.Rounded.Add,
                     contentDescription = stringResource(R.string.cd_osm_zoom_in),
-                    enabled = zoom < OsmMapMath.MAX_ZOOM,
+                    enabled = zoomTarget < OsmMapMath.MAX_ZOOM,
                     testTag = "osm_zoom_in_button",
-                    onClick = { zoom = (zoom + 1).coerceAtMost(OsmMapMath.MAX_ZOOM) },
+                    onClick = {
+                        cancelCameraAnimations()
+                        manualZoomOverride = true
+                        mapInteractionNonce++
+                        animateZoomTo(zoomTarget + 1)
+                    },
                 )
                 MapControlPill(
                     icon = Icons.Rounded.Remove,
                     contentDescription = stringResource(R.string.cd_osm_zoom_out),
-                    enabled = zoom > OsmMapMath.MIN_ZOOM,
+                    enabled = zoomTarget > OsmMapMath.MIN_ZOOM,
                     testTag = "osm_zoom_out_button",
-                    onClick = { zoom = (zoom - 1).coerceAtLeast(OsmMapMath.MIN_ZOOM) },
+                    onClick = {
+                        cancelCameraAnimations()
+                        manualZoomOverride = true
+                        mapInteractionNonce++
+                        animateZoomTo(zoomTarget - 1)
+                    },
                 )
                 MapControlPill(
                     icon = Icons.Rounded.MyLocation,
                     contentDescription = stringResource(R.string.cd_osm_recenter),
                     highlighted = isFollowingGps && gpsPoint != null,
+                    progressRing = if (shouldAutoRecenter) recenterCountdownAnim.value else 0f,
                     testTag = "osm_recenter_button",
-                    onClick = {
-                        if (activeRoute != null) {
-                            enterDrivingMode()
-                        } else {
-                            val target = gpsPoint ?: OsmMapMath.DEFAULT_FALLBACK_CENTER
-                            center = target
-                            if (zoom < OsmMapMath.DEFAULT_ZOOM) zoom = OsmMapMath.DEFAULT_ZOOM
-                            isFollowingGps = gpsPoint != null
-                        }
-                    },
+                    onClick = recenterToCurrentLocation,
                 )
             }
         } else {
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(end = 8.dp, top = if (activeRoute != null) 58.dp else 54.dp, bottom = 58.dp),
+                    .padding(
+                        end = 8.dp,
+                        top = if (hasStartedNavigation && !isSearchOverlayOpen && !mapState.isStepsExpanded) 12.dp else 54.dp,
+                        bottom = 58.dp,
+                    ),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 MapControlPill(
                     icon = Icons.Rounded.Add,
                     contentDescription = stringResource(R.string.cd_osm_zoom_in),
-                    enabled = zoom < OsmMapMath.MAX_ZOOM,
+                    enabled = zoomTarget < OsmMapMath.MAX_ZOOM,
                     testTag = "osm_zoom_in_button",
-                    onClick = { zoom = (zoom + 1).coerceAtMost(OsmMapMath.MAX_ZOOM) },
+                    onClick = {
+                        cancelCameraAnimations()
+                        manualZoomOverride = true
+                        mapInteractionNonce++
+                        animateZoomTo(zoomTarget + 1)
+                    },
                 )
                 MapControlPill(
                     icon = Icons.Rounded.Remove,
                     contentDescription = stringResource(R.string.cd_osm_zoom_out),
-                    enabled = zoom > OsmMapMath.MIN_ZOOM,
+                    enabled = zoomTarget > OsmMapMath.MIN_ZOOM,
                     testTag = "osm_zoom_out_button",
-                    onClick = { zoom = (zoom - 1).coerceAtLeast(OsmMapMath.MIN_ZOOM) },
+                    onClick = {
+                        cancelCameraAnimations()
+                        manualZoomOverride = true
+                        mapInteractionNonce++
+                        animateZoomTo(zoomTarget - 1)
+                    },
                 )
                 MapControlPill(
                     icon = Icons.Rounded.MyLocation,
                     contentDescription = stringResource(R.string.cd_osm_recenter),
                     highlighted = isFollowingGps && gpsPoint != null,
+                    progressRing = if (shouldAutoRecenter) recenterCountdownAnim.value else 0f,
                     testTag = "osm_recenter_button",
-                    onClick = {
-                        if (activeRoute != null) {
-                            enterDrivingMode()
-                        } else {
-                            val target = gpsPoint ?: OsmMapMath.DEFAULT_FALLBACK_CENTER
-                            center = target
-                            if (zoom < OsmMapMath.DEFAULT_ZOOM) zoom = OsmMapMath.DEFAULT_ZOOM
-                            isFollowingGps = gpsPoint != null
-                        }
-                    },
+                    onClick = recenterToCurrentLocation,
                 )
             }
         }
@@ -834,9 +1150,26 @@ fun OsmMapCard(
                         maxHeightDp = if (compact) 110 else 156,
                     )
                 }
+                val isPinnedHome = savedPlaces.home?.let {
+                    OsmMapMath.haversineMeters(it.point, activeRoute.destination) < 100.0
+                } == true
+                val isPinnedWork = savedPlaces.work?.let {
+                    OsmMapMath.haversineMeters(it.point, activeRoute.destination) < 100.0
+                } == true
                 OsmRouteBriefCard(
                     route = activeRoute,
+                    use24HourClock = use24HourClock,
                     isStepsExpanded = mapState.isStepsExpanded,
+                    isPinnedHome = isPinnedHome,
+                    isPinnedWork = isPinnedWork,
+                    onTogglePinHome = {
+                        if (isPinnedHome) onClearHomePlace()
+                        else onSetHomePlace(activeRoute.destinationName, activeRoute.destination)
+                    },
+                    onTogglePinWork = {
+                        if (isPinnedWork) onClearWorkPlace()
+                        else onSetWorkPlace(activeRoute.destinationName, activeRoute.destination)
+                    },
                     onStartNavigation = enterDrivingMode,
                     onToggleSteps = onToggleSteps,
                     onCancelRoute = onClearRoute,
@@ -1379,139 +1712,110 @@ private fun OsmSearchResultsList(
 }
 
 @Composable
-private fun OsmManeuverBanner(
-    step: RouteStep?,
-    destinationName: String,
-    distanceToNextTurnMeters: Double,
-    remainingDistanceMeters: Double,
-    remainingDurationSeconds: Double,
-    isDrivingMode: Boolean,
-    isStepsExpanded: Boolean,
-    hasSteps: Boolean,
-    onOpenSearch: () -> Unit,
-    onToggleSteps: () -> Unit,
-    onClearRoute: () -> Unit,
+private fun OsmSavedPlacesRow(
+    savedPlaces: SavedPlacesState,
+    onRouteToPlace: (SavedPlace) -> Unit,
+    onClearRecents: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val isPerfMode = DriveDeckTheme.isPerformanceMode
-    val instruction = step?.instruction?.ifBlank { destinationName } ?: destinationName
-    val isPersianInstruction = remember(instruction) { containsPersianOrArabic(instruction) }
-    val etaText = remember(remainingDurationSeconds) { OsmMapMath.formatDuration(remainingDurationSeconds) }
-    val remainDistText = remember(remainingDistanceMeters) { OsmMapMath.formatDistance(remainingDistanceMeters) }
-    val nextDistText = remember(distanceToNextTurnMeters) { OsmMapMath.formatDistance(distanceToNextTurnMeters) }
-
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = colorScheme.surface.copy(alpha = 0.96f),
-        shadowElevation = if (isPerfMode) 0.dp else 4.dp,
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .border(
-                width = if (isDrivingMode) 1.5.dp else 1.dp,
-                color = if (isDrivingMode) colorScheme.primary else colorScheme.primary.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(14.dp),
+            .horizontalScroll(rememberScrollState())
+            .testTag("osm_saved_places_row"),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        savedPlaces.home?.let { home ->
+            SavedPlaceChip(
+                icon = Icons.Rounded.Home,
+                label = stringResource(R.string.osm_saved_home),
+                highlighted = true,
+                testTag = "osm_saved_home_chip",
+                onClick = { onRouteToPlace(home) },
             )
-            .testTag("osm_maneuver_banner"),
+        }
+        savedPlaces.work?.let { work ->
+            SavedPlaceChip(
+                icon = Icons.Rounded.Work,
+                label = stringResource(R.string.osm_saved_work),
+                highlighted = true,
+                testTag = "osm_saved_work_chip",
+                onClick = { onRouteToPlace(work) },
+            )
+        }
+        savedPlaces.recents.forEachIndexed { idx, recent ->
+            SavedPlaceChip(
+                icon = Icons.Rounded.History,
+                label = recent.label,
+                highlighted = false,
+                testTag = "osm_recent_place_chip_$idx",
+                onClick = { onRouteToPlace(recent) },
+            )
+        }
+        if (savedPlaces.recents.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = colorScheme.surface.copy(alpha = 0.90f),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                    .clickable(onClick = onClearRecents)
+                    .testTag("osm_clear_recents_chip"),
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                    Text(
+                        text = stringResource(R.string.osm_clear_recents),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedPlaceChip(
+    icon: ImageVector,
+    label: String,
+    highlighted: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (highlighted) colorScheme.primaryContainer.copy(alpha = 0.94f) else colorScheme.surface.copy(alpha = 0.94f),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .widthIn(max = 180.dp)
+            .border(
+                width = 1.dp,
+                color = if (highlighted) colorScheme.primary.copy(alpha = 0.45f) else colorScheme.outlineVariant.copy(alpha = 0.6f),
+                shape = RoundedCornerShape(10.dp),
+            )
+            .clickable(onClick = onClick)
+            .testTag(testTag),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 8.dp, top = 5.dp, bottom = 5.dp, end = 0.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.padding(horizontal = 10.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(if (isDrivingMode) 42.dp else 38.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(if (isDrivingMode) colorScheme.primary else colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = maneuverIcon(step?.maneuver ?: ManeuverType.STRAIGHT),
-                    contentDescription = null,
-                    tint = if (isDrivingMode) colorScheme.onPrimary else colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(if (isDrivingMode) 25.dp else 22.dp),
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Text(
-                        text = nextDistText,
-                        style = (if (isDrivingMode) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall).copy(
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = TabularFigures,
-                        ),
-                        color = colorScheme.primary,
-                    )
-                    if (isDrivingMode) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = colorScheme.primaryContainer,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.osm_map_driving_badge),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                            )
-                        }
-                    }
-                    Text(
-                        text = stringResource(R.string.osm_map_eta_summary, etaText, remainDistText),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularFigures),
-                        color = colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                CompositionLocalProvider(
-                    LocalLayoutDirection provides if (isPersianInstruction) LayoutDirection.Rtl else LayoutDirection.Ltr,
-                ) {
-                    Text(
-                        text = instruction,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = if (isPersianInstruction) PersianFontFamily else MaterialTheme.typography.bodySmall.fontFamily,
-                        ),
-                        color = colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            IconButton(onClick = onOpenSearch, modifier = Modifier.testTag("osm_open_search_button")) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = stringResource(R.string.cd_osm_search_destination),
-                    tint = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
-            if (hasSteps) {
-                IconButton(onClick = onToggleSteps, modifier = Modifier.testTag("osm_toggle_steps_button")) {
-                    Icon(
-                        imageVector = if (isStepsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.FormatListBulleted,
-                        contentDescription = stringResource(R.string.cd_osm_toggle_steps),
-                        tint = colorScheme.primary,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-            }
-            IconButton(onClick = onClearRoute, modifier = Modifier.testTag("osm_clear_route_button")) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.cd_osm_clear_route),
-                    tint = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (highlighted) colorScheme.primary else colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = if (highlighted) colorScheme.onPrimaryContainer else colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -1593,12 +1897,14 @@ private fun MapControlPill(
     testTag: String,
     enabled: Boolean = true,
     highlighted: Boolean = false,
+    progressRing: Float = 0f,
     onClick: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val isPerfMode = DriveDeckTheme.isPerformanceMode
     val interaction = remember { MutableInteractionSource() }
     val bgColor = if (highlighted) colorScheme.primary else colorScheme.surface.copy(alpha = 0.94f)
+    val ringColor = colorScheme.primary
     val iconTint = when {
         highlighted -> colorScheme.onPrimary
         !enabled -> colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
@@ -1627,6 +1933,21 @@ private fun MapControlPill(
                 .border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.65f), CircleShape),
         ) {
             Box(contentAlignment = Alignment.Center) {
+                if (progressRing > 0f) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val strokePx = 2.5.dp.toPx()
+                        val inset = strokePx / 2f
+                        drawArc(
+                            color = ringColor,
+                            startAngle = -90f,
+                            sweepAngle = 360f * progressRing.coerceIn(0f, 1f),
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = Size(size.width - strokePx, size.height - strokePx),
+                            style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                        )
+                    }
+                }
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
@@ -1788,7 +2109,7 @@ private fun OsmMapLoadingOverlay(
     }
 }
 
-private fun maneuverIcon(type: ManeuverType): ImageVector = when (type) {
+internal fun maneuverIcon(type: ManeuverType): ImageVector = when (type) {
     ManeuverType.DEPART -> Icons.Rounded.Navigation
     ManeuverType.ARRIVE -> Icons.Rounded.Flag
     ManeuverType.TURN_LEFT -> Icons.Rounded.TurnLeft
@@ -1805,7 +2126,12 @@ private fun maneuverIcon(type: ManeuverType): ImageVector = when (type) {
 @Composable
 private fun OsmRouteBriefCard(
     route: ActiveOsmRoute,
+    use24HourClock: Boolean,
     isStepsExpanded: Boolean,
+    isPinnedHome: Boolean,
+    isPinnedWork: Boolean,
+    onTogglePinHome: () -> Unit,
+    onTogglePinWork: () -> Unit,
     onStartNavigation: () -> Unit,
     onToggleSteps: () -> Unit,
     onCancelRoute: () -> Unit,
@@ -1815,6 +2141,9 @@ private fun OsmRouteBriefCard(
     val isPersianDest = remember(route.destinationName) { containsPersianOrArabic(route.destinationName) }
     val distText = remember(route.totalDistanceMeters) { OsmMapMath.formatDistance(route.totalDistanceMeters) }
     val etaText = remember(route.totalDurationSeconds) { OsmMapMath.formatDuration(route.totalDurationSeconds) }
+    val arrivalClock = remember(route.totalDurationSeconds, use24HourClock) {
+        OsmMapMath.formatArrivalClock(route.totalDurationSeconds, use24HourClock = use24HourClock)
+    }
     val startNavCd = stringResource(R.string.cd_osm_start_navigation)
 
     Surface(
@@ -1831,7 +2160,7 @@ private fun OsmRouteBriefCard(
                 .fillMaxWidth()
                 .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(
@@ -1853,7 +2182,7 @@ private fun OsmRouteBriefCard(
                         )
                     }
                     Text(
-                        text = stringResource(R.string.osm_route_brief_meta, etaText, distText, route.steps.size),
+                        text = "${stringResource(R.string.osm_arrival_eta, arrivalClock)} · ${stringResource(R.string.osm_route_brief_meta, etaText, distText, route.steps.size)}",
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TabularFigures),
                         color = colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -1874,6 +2203,30 @@ private fun OsmRouteBriefCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+
+            IconButton(
+                onClick = onTogglePinHome,
+                modifier = Modifier.testTag("osm_brief_pin_home_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Home,
+                    contentDescription = stringResource(R.string.osm_pin_as_home),
+                    tint = if (isPinnedHome) colorScheme.primary else colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+
+            IconButton(
+                onClick = onTogglePinWork,
+                modifier = Modifier.testTag("osm_brief_pin_work_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Work,
+                    contentDescription = stringResource(R.string.osm_pin_as_work),
+                    tint = if (isPinnedWork) colorScheme.primary else colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp),
+                )
             }
 
             if (route.steps.isNotEmpty()) {

@@ -4,6 +4,37 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.23] (versionCode 35) — 2026-12-28
+
+Smoother map zooming, animated recenter countdown, and a bigger unobstructed navigation map.
+
+### Fixed
+- **Smooth Map Zooming (No Black Flashes):** Replaced discrete integer zoom jumps with continuous `Animatable` fractional zoom (`280 ms` easing) and 1:1 pinch zooming. Added tile pyramid fallback (`computeAncestorTileCrop`, `computeChildTileCoords`) with edge-snapped tile rectangles, eager target-zoom prefetching, and cross-style fallback so tiles stay visible while new zoom levels load.
+
+### Added
+- **Animated Recenter & 5-Second Auto-Return Timer:** Tapping **Recenter** now smoothly animates both zoom and position back to live GPS while transitioning the anchor ratio (`0.50 ↔ 0.68`). During active navigation, panning, pinching, or zooming away starts a 5-second auto-recenter timer shown as a circular countdown ring on the recenter button.
+
+### Changed
+- **Maneuver Banner Moved Into Live Navigation Card:** Removed the turn-by-turn maneuver banner completely from the map canvas during active navigation so the map gets full height (the **Route Brief** preview card remains on the map before pressing **Start**). The **Live Navigation** page in the Quick Apps card now auto-switches into view when driving starts and displays the active built-in maneuver, `Driving` / `Rerouting…` badge, remaining distance/ETA, and inline **Search**, **Steps**, and **Cancel (`×`)** buttons. Tapping the card body jumps straight to the Map tab.
+
+## [3.22] (versionCode 34) — 2026-12-28
+
+Reliability, navigation, journal, backup, and head-unit setup upgrade (excluding TTS, hardware controls, and voice search).
+
+### Added
+- **Favorites & Recent Destinations:** Added persistent `Home`, `Work`, and up to 6 recent places (`SavedPlacesRepository`, `saved_places.json`) with quick-launch chips on the map and **Save Home** / **Save Work** pins inside the **Route Brief** card.
+- **Off-Route Auto-Rerouting, Wall-Clock ETA & Auto-Zoom:** Automatically recalculates the route when driving more than `85 m` off the active polyline (18s cooldown with a `"Rerouting…"` badge), shows wall-clock arrival ETA and a route progress bar in the maneuver banner, and adjusts Driving Mode zoom smoothly by speed with hysteresis while respecting manual zoom changes.
+- **Bounded Offline Map Tile Caching:** Added **Cache Map Tiles** (zoom `12..14`, capped at 96 tiles with gentle pacing, progress bar, and **Cancel**) inside downloaded **Offline Areas** cards.
+- **Drive Journal Editing, CSV Export & 30-Day Stats:** Added inline entry editing, a 4-pill summary strip (`Odometer`, `30d Distance`, `30d Fuel`, `Peak Speed`), and one-tap **Export CSV** via Android's share sheet with zero storage permissions.
+- **Settings Backup, Import & Reset:** Added JSON **Export**, **Import** (via `OpenDocument`), and **Reset to Defaults** (with confirmation dialog; preserves odometer and journal) in **App Settings → System**.
+- **Keep Screen On & Optional Speed-Limit Chime:** Added **Keep Screen On** (`FLAG_KEEP_SCREEN_ON`) in **App Settings → System** and an optional audible **Speed Limit Chime** (`ToneGenerator`, 20s cooldown, no TTS) in **App Settings → Driving**.
+- **Head-Unit Setup Checklist:** Added a dismissible checklist card at the top of **App Settings → Diagnostics** tracking Notification Access, Default Home App, Location, and Unrestricted Battery.
+
+### Changed
+- **Lazy Audio Visualizer Permission:** Stopped requesting `RECORD_AUDIO` during first-launch setup; users can grant it on demand via **Enable Mic** in **App Settings → Media**.
+- **Unified User-Agent & Memory/Backup Hygiene:** Centralized network `User-Agent` strings (`AppNetworkConstants`), added `onTrimMemory()` / `onLowMemory()` cache trimming, cached offline weather JSON in memory, updated Android Auto Backup rules to preserve settings/journal/places while excluding map caches, and improved light/dark map tile cross-style fallback on theme switches.
+- **Endpoint Cooldown / Circuit Breaker:** Added `EndpointCooldownTracker` so unreachable tile or routing mirrors are skipped temporarily instead of stalling requests.
+
 ## [3.21] (versionCode 33) — 2026-12-27
 
 More reliable turn-by-turn routing with Valhalla fallback and accurate error reporting.

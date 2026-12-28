@@ -46,20 +46,24 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LinearScale
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.ScreenLockPortrait
 import androidx.compose.material.icons.rounded.SettingsApplications
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -70,6 +74,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -276,6 +281,7 @@ internal fun DrivingSettingsSection(
     speedUnit: SpeedUnit,
     speedometerStyle: SpeedometerStyle,
     speedLimitValue: Int,
+    speedLimitAlertSound: Boolean,
     autoShowNavCard: Boolean,
     showMapModule: Boolean,
     showPhoneNotifications: Boolean,
@@ -284,16 +290,20 @@ internal fun DrivingSettingsSection(
     offlineWeatherCache: com.example.system.OfflineWeatherCache,
     autoCachedStreetCount: Int,
     offlineDownloadState: com.example.system.OfflineDownloadState,
+    tilePrefetchState: com.example.navigation.OsmTilePrefetchState,
     use24HourClock: Boolean,
     onSelectSpeedUnit: (SpeedUnit) -> Unit,
     onSelectSpeedometerStyle: (SpeedometerStyle) -> Unit,
     onSetSpeedLimit: (Int) -> Unit,
+    onToggleSpeedLimitAlertSound: (Boolean) -> Unit,
     onToggleAutoShowNavCard: (Boolean) -> Unit,
     onToggleShowMapModule: (Boolean) -> Unit,
     onToggleShowPhoneNotifications: (Boolean) -> Unit,
     onOpenJournal: () -> Unit,
     onSelectOfflineRadius: (Int) -> Unit,
     onDownloadOfflineArea: () -> Unit,
+    onPrecacheAreaTiles: () -> Unit,
+    onCancelTilePrefetch: () -> Unit,
     onRefreshOfflineCity: (String) -> Unit,
     onDeleteOfflineCity: (String) -> Unit,
     onClearAutoCachedStreets: () -> Unit,
@@ -620,6 +630,24 @@ internal fun DrivingSettingsSection(
         // Trip & Navigation Automations
         SettingsGroupCard(title = stringResource(R.string.app_settings_section_trip_nav)) {
             SettingsRowItem(
+                icon = if (speedLimitAlertSound) Icons.Rounded.VolumeUp else Icons.Rounded.NotificationsOff,
+                title = stringResource(R.string.app_settings_speed_limit_sound),
+                subtitle = stringResource(R.string.app_settings_speed_limit_sound_body),
+            ) {
+                Switch(
+                    checked = speedLimitAlertSound,
+                    onCheckedChange = onToggleSpeedLimitAlertSound,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.testTag("settings_speed_limit_sound_switch"),
+                )
+            }
+
+            SettingsHairlineDivider()
+
+            SettingsRowItem(
                 icon = Icons.Rounded.Navigation,
                 title = stringResource(R.string.app_settings_auto_show_nav),
                 subtitle = stringResource(R.string.app_settings_auto_show_nav_body),
@@ -694,9 +722,12 @@ internal fun DrivingSettingsSection(
             weatherCache = offlineWeatherCache,
             autoCachedStreetCount = autoCachedStreetCount,
             downloadState = offlineDownloadState,
+            tilePrefetchState = tilePrefetchState,
             use24HourClock = use24HourClock,
             onSelectRadius = onSelectOfflineRadius,
             onDownloadCurrentArea = onDownloadOfflineArea,
+            onPrecacheAreaTiles = onPrecacheAreaTiles,
+            onCancelTilePrefetch = onCancelTilePrefetch,
             onRefreshCity = onRefreshOfflineCity,
             onDeleteCity = onDeleteOfflineCity,
             onClearAutoCachedStreets = onClearAutoCachedStreets,
@@ -741,6 +772,7 @@ internal fun MediaSettingsSection(
     onToggleShowMediaRepeat: (Boolean) -> Unit,
     onToggleShowMediaEqButton: (Boolean) -> Unit,
     onOpenNotificationAccess: () -> Unit,
+    onRequestAudioPermission: () -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
     val silkLabel = stringResource(R.string.visualizer_style_silk)
@@ -857,7 +889,28 @@ internal fun MediaSettingsSection(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    if (visualizerCaptureStatus == VisualizerCaptureStatus.PERMISSION_NEEDED) {
+                        TextButton(
+                            onClick = onRequestAudioPermission,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_visualizer_grant_mic_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mic,
+                                contentDescription = stringResource(R.string.cd_request_audio_permission),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.app_settings_visualizer_grant_mic),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                        }
+                    }
                 }
 
                 // Visualizer intensity slider
@@ -1231,7 +1284,9 @@ internal fun SystemSettingsSection(
     selectedBluetoothPlayerApp: InstalledApp?,
     quickAppsCount: Int,
     launchOnBoot: Boolean,
+    keepScreenOn: Boolean,
     onToggleLaunchOnBoot: (Boolean) -> Unit,
+    onToggleKeepScreenOn: (Boolean) -> Unit,
     onChangeNavigationApp: () -> Unit,
     onChangeDefaultMusicApp: () -> Unit,
     onChangeEqApp: () -> Unit,
@@ -1240,6 +1295,9 @@ internal fun SystemSettingsSection(
     onOpenDefaultLauncherSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onOpenSystemSettings: () -> Unit,
+    onExportSettings: () -> Unit,
+    onImportSettings: () -> Unit,
+    onResetSettings: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SettingsGroupCard(title = stringResource(R.string.app_settings_section_default_apps)) {
@@ -1354,6 +1412,24 @@ internal fun SystemSettingsSection(
             SettingsHairlineDivider()
 
             SettingsRowItem(
+                icon = Icons.Rounded.ScreenLockPortrait,
+                title = stringResource(R.string.app_settings_keep_screen_on),
+                subtitle = stringResource(R.string.app_settings_keep_screen_on_body),
+            ) {
+                Switch(
+                    checked = keepScreenOn,
+                    onCheckedChange = onToggleKeepScreenOn,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.testTag("settings_keep_screen_on_switch"),
+                )
+            }
+
+            SettingsHairlineDivider()
+
+            SettingsRowItem(
                 icon = Icons.Rounded.SettingsApplications,
                 title = stringResource(R.string.settings_menu_system),
                 subtitle = stringResource(R.string.settings_menu_system_sub),
@@ -1363,6 +1439,12 @@ internal fun SystemSettingsSection(
                 ActionPillLabel(label = stringResource(R.string.app_settings_action_open))
             }
         }
+
+        SettingsBackupCard(
+            onExportSettings = onExportSettings,
+            onImportSettings = onImportSettings,
+            onResetSettings = onResetSettings,
+        )
     }
 }
 

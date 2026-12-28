@@ -17,7 +17,7 @@ DriveDeck is a lightweight, single-activity native Android multimedia Home launc
   - **Responsive Transport Controls & Equalizer (EQ/DSP) Shortcut:** Shuffle, Previous, `-10s`, Play/Pause, `+10s`, Next, Repeat, Seek Bar, and a quick **EQ** button (opens your chosen default EQ/DSP app, or a searchable picker with a **System EQ** fallback on first tap) — each individually toggleable in **App Settings → Media** — with tactile spring press animations, cleanly aligned bottom-docked seekbar timestamps, automatic track-change progress sync, and `basicMarquee` auto-scrolling for long track metadata.
 - **Optional Swipeable Player | OpenStreetMap Console (Off by Default):**
   - Enable **Built-in Map Module** in **App Settings → Driving** (hidden by default so low-RAM head units never load map/pager components at startup).
-  - Opens to a lightweight **Start Map** screen (live **Internet** & **GPS** status chips + reminder note + **Stop** control) with a smooth **Loading Map** overlay while initial tiles decode on weaker head units. Once started, renders cached keyless **OpenStreetMap** raster tiles (zero API keys, `tile.openstreetmap.org` → `a/b.tile.openstreetmap.fr/osmfr` mirrors, smooth anti-aliased dark-mode remapping, high-quality scaling/rotation filtering, and per-theme tinting; attribution shown in **App Settings → About**), a compass **North** button (shows true North and toggles North-up vs heading-up rotation), keyless nearest-first destination search (**Nominatim bounded → Nominatim → Photon**, sorted by GPS distance with inline `m`/`km` labels), resilient long-press & search routing (**OSRM FOSSGIS → project-osrm → Valhalla FOSSGIS**), a **Route Brief** preview card (full route, distance, ETA, step count, **Start** button), and heading-up **Driving Mode** with a large white-outlined navigation arrowhead chevron.
+  - Opens to a lightweight **Start Map** screen (live **Internet** & **GPS** status chips + reminder note + **Stop** control) with a smooth **Loading Map** overlay while initial tiles decode on weaker head units. Once started, renders cached keyless **OpenStreetMap** raster tiles (zero API keys, `tile.openstreetmap.org` → `a/b.tile.openstreetmap.fr/osmfr` mirrors with failure cooldowns, smooth anti-aliased dark-mode remapping, high-quality scaling/rotation filtering, per-theme tinting, and smooth continuous fractional/pinch zoom with ancestor/child tile pyramid fallback so zooming never flashes black; attribution shown in **App Settings → About**), a compass **North** button (shows true North and toggles North-up vs heading-up rotation), an animated **Recenter** button with a **5-second auto-recenter countdown ring** during active navigation, saved **Home / Work** favorites and recent destinations, keyless nearest-first destination search (**Nominatim bounded → Nominatim → Photon**, sorted by GPS distance with inline `m`/`km` labels), resilient long-press & search routing (**OSRM FOSSGIS → project-osrm → Valhalla FOSSGIS**) with off-route auto-rerouting, a **Route Brief** preview card (full route, distance, wall-clock ETA, step count, pin buttons, **Start** button), speed-based auto-zoom, and heading-up **Driving Mode** with a large white-outlined navigation arrowhead chevron. During active navigation, the turn-by-turn banner moves completely into the **Live Navigation** card for a bigger unobstructed map view.
 - **Interactive Queue | Browse Playlist Panel & Poweramp API:**
   - Opens alongside the player with **Queue** and **Browse** tabs plus **Play All**, **Shuffle**, and **Refresh** buttons.
   - Supports official **Poweramp API** integration (`com.maxmpz.audioplayer`) for reading Poweramp's live queue, playlists, and library tracks directly (with one-tap permission request), alongside an interactive **Android Auto `MediaBrowser`** folder explorer for **Spotify**, **YouTube Music**, **jetAudio**, and other compatible players.
@@ -29,12 +29,12 @@ DriveDeck is a lightweight, single-activity native Android multimedia Home launc
   - Configurable **Speed Limit Alert** in App Settings: the speedometer ring softly glows **yellow** within 20 km/h (12 mph) of the limit and gently pulses **red** when over the limit.
 - **Drive Journal (Local, Auto-Recording):**
   - Full-width floating logbook storing completed **Drives**, **Fuel** stops, **Service** records, and **Notes** locally on device (`drive_journal.json`).
-  - Automatically records trips ≥ 100 m after ~5 minutes stationary, when stopping DriveDeck, or on trip reset (deduplicated against manual saves), alongside summary pills (Odometer, Trips, Logged), uniform filter chips, inline entry composer, and manual **Save Trip**.
+  - Automatically records trips ≥ 100 m after ~5 minutes stationary, when stopping DriveDeck, or on trip reset (deduplicated against manual saves), alongside 30-day summary pills (**Odometer**, **30d Distance**, **30d Fuel**, **Peak Speed**), uniform filter chips, inline entry creation and editing, one-tap **Export CSV** share, and manual **Save Trip**.
 - **Night Clock (5 Theme-Independent Styles & Shamsi Date):**
   - Glare-free obsidian Night Clock overlay unaffected by cockpit theme colors, with 5 selectable styles (**Digital Clean**, **Analog Chrono**, **Analog Minimal**, **Flip Retro**, **Dash HUD**), optional **Open on Car Start** launch mode, live speed, weather condition icon + temperature, street/city line, dimmed **`Song Title - Artist Name`** now-playing line (with RTL support and marquee), and optional **Shamsi (Solar Hijri)** Persian date.
 - **Swipeable Quick Apps, Live Navigation & Phone Notifications Card:**
-  - Swipe left/right between your pinned **Quick Apps** shelf, live **Navigation Notification** cards (Google Maps, Waze, Neshan, and compatible turn-by-turn notifications via `NotificationListenerService`, including `RemoteViews` text fallback and accented app badges), and an optional **System & Phone Notifications** page.
-  - Optionally auto-slides to the live navigation card when a route starts and returns to Quick Apps when it ends.
+  - Swipe left/right between your pinned **Quick Apps** shelf, live **Navigation** cards (displays DriveDeck's active built-in turn-by-turn maneuver with inline **Search**, **Steps**, and **Cancel** buttons, or external Google Maps, Waze, Neshan, and compatible turn-by-turn notifications via `NotificationListenerService`, including `RemoteViews` text fallback and accented app badges), and an optional **System & Phone Notifications** page.
+  - Auto-slides to the live navigation card whenever built-in driving navigation starts (and optionally for external navigation notifications), and tapping the built-in card jumps straight to the Map tab.
   - Quick Apps feature fixed-size icon tiles to prevent cropping on narrow screens, a rounded `+` picker button keyed per exact app activity (supporting multi-icon apps independently), and a live indicator dot on the currently playing media app.
 - **Customizable App Drawer & Independent Rail / Dock Placement:**
   - Filter installed apps instantly and tap the eye icon in the **Apps** drawer header to **show or hide individual app icons** (saved across restarts).
@@ -47,10 +47,10 @@ DriveDeck is a lightweight, single-activity native Android multimedia Home launc
   - Full-width floating dashboard organized into 7 top tabs for comfortable visibility on wide, short car screens:
     - **Display:** Brightness mode (`Auto` / `Light` / `Dark` with icons) with **Auto Day/Night by Sun** (sunrise/sunset times), fullscreen toggle, **Home Clock Shamsi Date** toggle, sidebar button order/visibility, and **Performance Mode** (`Auto` / `On` / `Off` — automatically enables on ≤ 2 GB RAM head units to lighten animations, shadows, map tiles, and artwork memory).
     - **Themes:** Live hero cockpit preview, 5-theme gallery with miniature layout previews, independent **Rail Position & Alignment** controls, and **Night Clock** launcher with 5 obsidian style previews, **Open on Car Start**, and **Shamsi Date** toggles.
-    - **Driving:** Live **Speedometer Style** preview gallery (5 gauge styles), matched-height speed unit and speed limit alert cards (with caution hint and quick presets inside Speed Limit Alert), 3-zone visual alert bar, **Auto-Show Live Navigation**, **System & Phone Notifications**, **Drive Journal** shortcut, **Built-in Map Module** toggle, and **Offline Areas** manager (12–24h weather cache status, 5/10/15 km downloadable city street packs via OpenStreetMap Overpass mirrors, downloaded cities list with refresh/delete, and auto-cached driven streets).
-    - **Media:** 5-across visualizer style gallery with live capture status badge, **Visualizer Intensity** and **Visualizer Size** sliders, **Glow & Ring Colors** (`Auto` / `Manual` swatches), 2-column **Player Controls** visibility switches (Seek Bar, Shuffle, Previous, `-10s`, `+10s`, Next, Repeat, EQ), media/navigation sync banner, **Auto-Play on Car Start**, **Auto-Play on Bluetooth**, and **Auto-Wake Closed Player** toggles.
-    - **System:** Grouped into **Default Apps** (Navigation app, **Default Music Player**, **Equalizer (EQ) App**, **Bluetooth Player App**) and **Home & Device** (Quick Apps manager, **Launch on Boot**, **Battery Optimization**, Default Home App shortcut, and **System Settings**).
-    - **Diagnostics:** Full head-unit & media diagnostics covering **Device & Performance** (RAM, low-RAM flag, Perf Mode, map tile RAM cap), **Head-Unit Health & Permissions** (Default Home, Battery Optimization, boot/location/Bluetooth/audio), **GPS, Network & Weather**, **Map & Offline Cache** (with **Clear Cache**), active media session & legacy fallbacks, **Poweramp API** access, `MediaBrowserService` entries, visualizer capture status, **Run Check**, and **Copy Report**.
+    - **Driving:** Live **Speedometer Style** preview gallery (5 gauge styles), matched-height speed unit and speed limit alert cards (with caution hint, optional audible **Speed Limit Chime**, and quick presets inside Speed Limit Alert), 3-zone visual alert bar, **Auto-Show Live Navigation**, **System & Phone Notifications**, **Drive Journal** shortcut, **Built-in Map Module** toggle, and **Offline Areas** manager (12–24h weather cache status, 5/10/15 km downloadable city street packs via OpenStreetMap Overpass mirrors, bounded **Cache Map Tiles** pre-download with progress/cancel, downloaded cities list with refresh/delete, and auto-cached driven streets).
+    - **Media:** 5-across visualizer style gallery with live capture status badge and on-demand **Enable Mic** button, **Visualizer Intensity** and **Visualizer Size** sliders, **Glow & Ring Colors** (`Auto` / `Manual` swatches), 2-column **Player Controls** visibility switches (Seek Bar, Shuffle, Previous, `-10s`, `+10s`, Next, Repeat, EQ), media/navigation sync banner, **Auto-Play on Car Start**, **Auto-Play on Bluetooth**, and **Auto-Wake Closed Player** toggles.
+    - **System:** Grouped into **Default Apps** (Navigation app, **Default Music Player**, **Equalizer (EQ) App**, **Bluetooth Player App**), **Home & Device** (Quick Apps manager, **Keep Screen On**, **Launch on Boot**, **Battery Optimization**, Default Home App shortcut, and **System Settings**), and **Settings Backup** (JSON **Export**, **Import**, and **Reset to Defaults**).
+    - **Diagnostics:** Dismissible **Head-Unit Setup Checklist** plus full head-unit & media diagnostics covering **Device & Performance** (RAM, low-RAM flag, Perf Mode, map tile RAM cap), **Head-Unit Health & Permissions** (Default Home, Battery Optimization, boot/location/Bluetooth/audio), **GPS, Network & Weather**, **Map & Offline Cache** (with **Clear Cache**), active media session & legacy fallbacks, **Poweramp API** access, `MediaBrowserService` entries, visualizer capture status, **Run Check**, and **Copy Report**.
     - **About:** Brief app overview, full version/build badge, system diagnostics pills, one-tap **Email** launcher (with clipboard fallback), copyable support email (`m.pouhassani@gmail.com` — edit `support_email` in `app/src/main/res/values/strings.xml` to change it anytime), **Map & Data Attribution**, and an **in-app Changelog**.
 
 ## Tech Stack & Specs
@@ -58,13 +58,13 @@ DriveDeck is a lightweight, single-activity native Android multimedia Home launc
 | Property | Value |
 | --- | --- |
 | Application ID | `com.aistudio.drivedeck.vrmkpx` |
-| Version | `3.21` (`versionCode 33`) |
+| Version | `3.23` (`versionCode 35`) |
 | Minimum SDK | Android 8.0 (API 26) |
 | Target SDK | Android 14 (API 34) |
 | Compile SDK | API 36.1 |
 | Language / UI | Kotlin, Jetpack Compose, Material 3 |
 | Build Tools | AGP 9.1.1, Gradle 9.3.1, JDK 21 |
-| Output APK Naming | `DriveDeck-v3.21-debug.apk` / `DriveDeck-v3.21-release.apk` *(GitHub Actions; release uses R8 shrinking)* |
+| Output APK Naming | `DriveDeck-v3.23-debug.apk` / `DriveDeck-v3.23-release.apk` *(GitHub Actions; release uses R8 shrinking)* |
 | External API Keys | None required |
 
 ## Building on GitHub Actions
@@ -73,7 +73,7 @@ This repository includes `.github/workflows/android-build.yml`, which installs A
 
 - Every push to `main` (or `master`) builds a **debug** APK automatically.
 - You can also run a build anytime under **Actions → Build Android APK → Run workflow**, choose `debug` or `release`, and click **Run workflow**.
-- When the run finishes, scroll to **Artifacts** at the bottom of the workflow summary, download **`DriveDeck-debug`** (or **`DriveDeck-release`**), and extract `DriveDeck-v3.21-debug.apk` (or `DriveDeck-v3.21-release.apk`).
+- When the run finishes, scroll to **Artifacts** at the bottom of the workflow summary, download **`DriveDeck-debug`** (or **`DriveDeck-release`**), and extract `DriveDeck-v3.23-debug.apk` (or `DriveDeck-v3.23-release.apk`).
 
 Both `.github/workflows/android-build.yml` and `.github/workflows/release-apk.yml` resolve the debug signing key in priority order: **`DEBUG_KEYSTORE_BASE64` repository secret → committed `debug.keystore.base64` → cached CI keystore (`drivedeck-debug-keystore-v1`)**. That prevents build failures if `debug.keystore.base64` isn't synced to GitHub while keeping updates installable in place. For permanent signing that survives cache expiration, add the contents of `debug.keystore.base64` as a repository secret named **`DEBUG_KEYSTORE_BASE64`**. *(If you previously installed an APK signed with a different key, uninstall that one copy first to move onto the shared key.)*
 
@@ -90,7 +90,7 @@ To build a `release` APK via **Run workflow**, add these three repository secret
 ## Installing on Your Device or Car Head Unit
 
 1. Extract the `.apk` file from the downloaded artifact ZIP.
-2. Transfer `DriveDeck-v3.21-debug.apk` (or `DriveDeck-v3.21-release.apk`) to your Android phone or car head unit (Android 8.0+) and tap to install (enable **Install unknown apps** if prompted). *(Tip: use the R8-optimized **release** build for the fastest performance on low-RAM head units.)*
+2. Transfer `DriveDeck-v3.23-debug.apk` (or `DriveDeck-v3.23-release.apk`) to your Android phone or car head unit (Android 8.0+) and tap to install (enable **Install unknown apps** if prompted). *(Tip: use the R8-optimized **release** build for the fastest performance on low-RAM head units.)*
 3. On first launch, allow:
    - **Notification access** — to display album art, queue, media controls, and live navigation notification cards.
    - **Location** — for the live GPS speedometer, street lookup, local weather, and Wi-Fi SSID (required by Android).
@@ -110,7 +110,7 @@ To build a `release` APK via **Run workflow**, add these three repository secret
    ./gradlew :app:testDebugUnitTest
    ./gradlew :app:assembleDebug
    ```
-   The APK is written to `app/build/outputs/apk/debug/app-debug.apk` (release builds output `app/build/outputs/apk/release/app-release.apk`). GitHub Actions artifacts automatically package versioned copies (`DriveDeck-v3.21-debug.apk` / `DriveDeck-v3.21-release.apk`).
+   The APK is written to `app/build/outputs/apk/debug/app-debug.apk` (release builds output `app/build/outputs/apk/release/app-release.apk`). GitHub Actions artifacts automatically package versioned copies (`DriveDeck-v3.23-debug.apk` / `DriveDeck-v3.23-release.apk`).
 
 ## Permissions
 

@@ -59,6 +59,10 @@ internal fun DiagnosticsSettingsSection(
     systemDiagnostics: SystemDiagnosticsState,
     diagnostics: MediaDiagnosticsState,
     visualizerCaptureStatus: VisualizerCaptureStatus,
+    setupChecklistDismissed: Boolean,
+    onOpenNotificationAccess: () -> Unit,
+    onRequestLocationPermission: () -> Unit,
+    onDismissSetupChecklist: () -> Unit,
     onRunDiagnostics: () -> Unit,
     onRequestPowerampAccess: () -> Unit,
     onClearMapCache: () -> Unit,
@@ -84,6 +88,17 @@ internal fun DiagnosticsSettingsSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (!setupChecklistDismissed) {
+            HeadUnitSetupChecklistCard(
+                systemDiagnostics = systemDiagnostics,
+                onOpenNotificationAccess = onOpenNotificationAccess,
+                onOpenDefaultLauncherSettings = onOpenDefaultLauncherSettings,
+                onRequestLocationPermission = onRequestLocationPermission,
+                onOpenBatterySettings = onOpenBatterySettings,
+                onDismiss = onDismissSetupChecklist,
+            )
+        }
+
         // Quick actions bar
         Row(
             modifier = Modifier.fillMaxWidth(),

@@ -453,6 +453,8 @@
     <string name="nav_notif_permission_title">Notification access needed</string>
     <string name="nav_notif_permission_body">Allow access to show live turn notifications</string>
     <string name="nav_notif_open_nav">Open</string>
+    <string name="nav_notif_builtin_source">DriveDeck Map</string>
+    <string name="cd_open_builtin_map">Open built-in map navigation</string>
     <string name="cd_switch_to_quick_apps">Show quick apps</string>
     <string name="cd_switch_to_nav_notif">Show navigation notification</string>
     <string name="cd_open_nav_notif">Open %1$s navigation</string>
@@ -794,4 +796,66 @@
     <string name="app_settings_changelog_v3_21_date">2026-12-27</string>
     <string name="app_settings_changelog_v3_21_item_1">Added keyless FOSSGIS Valhalla routing fallback alongside OSRM FOSSGIS (now tried first) and project-osrm so turn-by-turn directions keep working when one routing server is blocked, busy, or throttled</string>
     <string name="app_settings_changelog_v3_21_item_2">Raised routing timeouts for slower cellular/VPN connections, prevented routing from fallback coordinates before GPS locks, and replaced generic VPN errors with exact reasons (NoRoute, HTTP 429, or waiting for GPS)</string>
+
+    <!-- v3.22 Reliability, Navigation & Backup Suite -->
+    <string name="app_settings_keep_screen_on">Keep Screen On</string>
+    <string name="app_settings_keep_screen_on_body">Prevent the screen from dimming or locking while DriveDeck is open</string>
+    <string name="app_settings_speed_limit_sound">Speed Limit Chime</string>
+    <string name="app_settings_speed_limit_sound_body">Play a brief notification tone when crossing above your speed limit (20s cooldown)</string>
+    <string name="app_settings_visualizer_grant_mic">Enable Mic</string>
+    <string name="cd_request_audio_permission">Grant microphone permission for live audio visualizer</string>
+
+    <string name="settings_backup_section">Backup &amp; Reset</string>
+    <string name="settings_backup_export">Export Settings</string>
+    <string name="settings_backup_export_body">Share a JSON backup of your theme, layout, toggles, and controls</string>
+    <string name="settings_backup_export_subject">DriveDeck Settings Backup</string>
+    <string name="settings_backup_import">Import Settings</string>
+    <string name="settings_backup_import_body">Restore a saved DriveDeck JSON settings file</string>
+    <string name="settings_backup_import_success">Settings restored</string>
+    <string name="settings_backup_import_failed">Could not read settings backup file</string>
+    <string name="settings_backup_reset">Reset to Defaults</string>
+    <string name="settings_backup_reset_body">Reset themes, layout, and toggles while keeping odometer &amp; journal</string>
+    <string name="settings_backup_reset_confirm_title">Reset DriveDeck Settings?</string>
+    <string name="settings_backup_reset_confirm_body">Visual themes, sidebar order, and toggles will return to defaults. Your odometer, trip meters, and Drive Journal will be kept.</string>
+    <string name="settings_backup_reset_confirm_action">Reset</string>
+    <string name="settings_backup_reset_cancel">Cancel</string>
+    <string name="settings_backup_reset_done">Settings reset to defaults</string>
+
+    <string name="setup_checklist_title">Head-Unit Setup Checklist</string>
+    <string name="setup_checklist_desc">Finish these quick permissions so media controls, GPS, and auto-launch work reliably.</string>
+    <string name="setup_checklist_dismiss">Hide</string>
+    <string name="setup_checklist_done">Done</string>
+    <string name="setup_checklist_fix">Set up</string>
+
+    <string name="journal_export_csv">Export CSV</string>
+    <string name="journal_export_subject">DriveDeck Journal Export (CSV)</string>
+    <string name="journal_export_empty">No journal entries to export yet</string>
+    <string name="journal_edit_entry">Edit Entry</string>
+    <string name="journal_save_changes">Save Changes</string>
+    <string name="journal_stats_30d_distance">30d Distance</string>
+    <string name="journal_stats_30d_fuel">30d Fuel</string>
+    <string name="journal_stats_peak_speed">Peak Speed</string>
+    <string name="cd_journal_edit_entry">Edit journal entry</string>
+
+    <string name="osm_saved_home">Home</string>
+    <string name="osm_saved_work">Work</string>
+    <string name="osm_saved_recent">Recent</string>
+    <string name="osm_pin_as_home">Save Home</string>
+    <string name="osm_pin_as_work">Save Work</string>
+    <string name="osm_clear_recents">Clear</string>
+    <string name="osm_map_rerouting">Rerouting…</string>
+    <string name="osm_arrival_eta">ETA %1$s</string>
+    <string name="offline_cache_tiles_button">Cache Map Tiles</string>
+    <string name="offline_cache_tiles_progress">Caching tiles %1$d / %2$d…</string>
+    <string name="offline_cache_tiles_cancel">Cancel</string>
+
+    <string name="app_settings_changelog_v3_22_date">2026-12-28</string>
+    <string name="app_settings_changelog_v3_22_item_1">Added onTrimMemory/onLowMemory cache trimming, proper Auto Backup rules (excluding bulky tile/offline caches), unified User-Agent without personal email, mirror failure cooldowns, in-memory pack weather caching, and lazy microphone permission for the visualizer</string>
+    <string name="app_settings_changelog_v3_22_item_2">Added off-route auto-rerouting, wall-clock arrival ETA with a route progress bar, Home/Work favorites and recent destinations, speed-based auto-zoom, offline map tile caching (bounded zoom 12–14), and smoother light/dark map tile cross-style fallback</string>
+    <string name="app_settings_changelog_v3_22_item_3">Added Drive Journal entry editing, CSV export, and 30-day summary stats; Settings Export/Import/Reset to Defaults; a Head-Unit Setup Checklist in Diagnostics; optional Keep Screen On; and an optional Speed Limit Chime</string>
+
+    <string name="app_settings_changelog_v3_23_date">2026-12-28</string>
+    <string name="app_settings_changelog_v3_23_item_1">Smooth continuous fractional map zooming and 1:1 pinch gestures with ancestor/child tile pyramid fallback and edge-snapped rendering to eliminate black flashes while zooming</string>
+    <string name="app_settings_changelog_v3_23_item_2">Animated recenter camera transition with a 5-second auto-recenter countdown ring on the recenter button when panning or zooming away during active navigation</string>
+    <string name="app_settings_changelog_v3_23_item_3">Moved the active turn-by-turn maneuver banner fully off the map into the Live Navigation card (with auto-switch on start and inline Search, Steps, and Cancel buttons) for a bigger unobstructed map view</string>
 </resources>

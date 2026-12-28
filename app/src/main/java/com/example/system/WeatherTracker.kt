@@ -466,7 +466,7 @@ class WeatherTracker(
                 readTimeout = TIMEOUT_MS
                 useCaches = false
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("User-Agent", AppNetworkConstants.USER_AGENT)
                 setRequestProperty("Accept-Language", "$lang,en;q=0.8")
             }
             if (connection.responseCode !in 200..299) {
@@ -501,7 +501,6 @@ class WeatherTracker(
         const val STREET_LOOKUP_COOLDOWN_MS = 25 * 1000L
         private const val TIMEOUT_MS = 5_000
         private const val EARTH_RADIUS_KM = 6371.0
-        private const val USER_AGENT = "DriveDeck/2.0 (m.pouhassani@gmail.com)"
 
         fun celsiusToFahrenheit(celsius: Double): Double = (celsius * 9.0 / 5.0) + 32.0
 

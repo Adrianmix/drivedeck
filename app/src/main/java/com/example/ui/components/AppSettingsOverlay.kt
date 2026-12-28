@@ -82,6 +82,7 @@ import com.example.data.VisualizerColorMode
 import com.example.data.VisualizerStyle
 import com.example.media.AudioSpectrumState
 import com.example.media.MediaDiagnosticsState
+import com.example.navigation.OsmTilePrefetchState
 import com.example.system.OfflineCityPack
 import com.example.system.OfflineDownloadState
 import com.example.system.OfflineWeatherCache
@@ -149,6 +150,7 @@ fun AppSettingsOverlay(
     speedUnit: SpeedUnit,
     speedometerStyle: SpeedometerStyle,
     speedLimitValue: Int,
+    speedLimitAlertSound: Boolean,
     visualizerStyle: VisualizerStyle,
     visualizerIntensity: Float,
     visualizerScale: Float,
@@ -161,8 +163,11 @@ fun AppSettingsOverlay(
     offlineWeatherCacheFlow: StateFlow<OfflineWeatherCache>,
     autoCachedStreetCountFlow: StateFlow<Int>,
     offlineDownloadStateFlow: StateFlow<OfflineDownloadState>,
+    osmTilePrefetchStateFlow: StateFlow<OsmTilePrefetchState>,
     use24HourClock: Boolean,
     fullscreenEnabled: Boolean,
+    keepScreenOn: Boolean,
+    setupChecklistDismissed: Boolean,
     autoSunsetTheme: Boolean,
     sunriseTimeText: String?,
     sunsetTimeText: String?,
@@ -200,12 +205,14 @@ fun AppSettingsOverlay(
     onSelectSpeedUnit: (SpeedUnit) -> Unit,
     onSelectSpeedometerStyle: (SpeedometerStyle) -> Unit,
     onSetSpeedLimit: (Int) -> Unit,
+    onToggleSpeedLimitAlertSound: (Boolean) -> Unit,
     onSelectVisualizerStyle: (VisualizerStyle) -> Unit,
     onChangeVisualizerIntensity: (Float) -> Unit,
     onChangeVisualizerScale: (Float) -> Unit,
     onSelectVisualizerColorMode: (VisualizerColorMode) -> Unit,
     onSelectVisualizerManualColor: (Long) -> Unit,
     onToggleFullscreen: (Boolean) -> Unit,
+    onToggleKeepScreenOn: (Boolean) -> Unit,
     onToggleAutoSunsetTheme: (Boolean) -> Unit,
     onToggleAutoShowNavCard: (Boolean) -> Unit,
     onToggleShowMapModule: (Boolean) -> Unit,
@@ -231,6 +238,9 @@ fun AppSettingsOverlay(
     onChangeBluetoothPlayerApp: () -> Unit,
     onManageQuickApps: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
+    onRequestLocationPermission: () -> Unit,
+    onRequestAudioPermission: () -> Unit,
+    onDismissSetupChecklist: () -> Unit,
     onOpenDefaultLauncherSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onOpenSystemSettings: () -> Unit,
@@ -240,9 +250,14 @@ fun AppSettingsOverlay(
     onCopyDiagnosticsReport: (String) -> Unit,
     onSelectOfflineRadius: (Int) -> Unit,
     onDownloadOfflineArea: () -> Unit,
+    onPrecacheAreaTiles: () -> Unit,
+    onCancelTilePrefetch: () -> Unit,
     onRefreshOfflineCity: (String) -> Unit,
     onDeleteOfflineCity: (String) -> Unit,
     onClearAutoCachedStreets: () -> Unit,
+    onExportSettings: () -> Unit,
+    onImportSettings: () -> Unit,
+    onResetSettings: () -> Unit,
     onContactSupport: () -> Unit,
     onCopySupportEmail: () -> Unit,
     onDismiss: () -> Unit,
@@ -435,10 +450,12 @@ fun AppSettingsOverlay(
                                 val offlineWeatherCache by offlineWeatherCacheFlow.collectAsStateWithLifecycle()
                                 val autoCachedStreetCount by autoCachedStreetCountFlow.collectAsStateWithLifecycle()
                                 val offlineDownloadState by offlineDownloadStateFlow.collectAsStateWithLifecycle()
+                                val tilePrefetchState by osmTilePrefetchStateFlow.collectAsStateWithLifecycle()
                                 DrivingSettingsSection(
                                     speedUnit = speedUnit,
                                     speedometerStyle = speedometerStyle,
                                     speedLimitValue = speedLimitValue,
+                                    speedLimitAlertSound = speedLimitAlertSound,
                                     autoShowNavCard = autoShowNavCard,
                                     showMapModule = showMapModule,
                                     showPhoneNotifications = showPhoneNotifications,
@@ -447,16 +464,20 @@ fun AppSettingsOverlay(
                                     offlineWeatherCache = offlineWeatherCache,
                                     autoCachedStreetCount = autoCachedStreetCount,
                                     offlineDownloadState = offlineDownloadState,
+                                    tilePrefetchState = tilePrefetchState,
                                     use24HourClock = use24HourClock,
                                     onSelectSpeedUnit = onSelectSpeedUnit,
                                     onSelectSpeedometerStyle = onSelectSpeedometerStyle,
                                     onSetSpeedLimit = onSetSpeedLimit,
+                                    onToggleSpeedLimitAlertSound = onToggleSpeedLimitAlertSound,
                                     onToggleAutoShowNavCard = onToggleAutoShowNavCard,
                                     onToggleShowMapModule = onToggleShowMapModule,
                                     onToggleShowPhoneNotifications = onToggleShowPhoneNotifications,
                                     onOpenJournal = onOpenJournal,
                                     onSelectOfflineRadius = onSelectOfflineRadius,
                                     onDownloadOfflineArea = onDownloadOfflineArea,
+                                    onPrecacheAreaTiles = onPrecacheAreaTiles,
+                                    onCancelTilePrefetch = onCancelTilePrefetch,
                                     onRefreshOfflineCity = onRefreshOfflineCity,
                                     onDeleteOfflineCity = onDeleteOfflineCity,
                                     onClearAutoCachedStreets = onClearAutoCachedStreets,
@@ -506,6 +527,7 @@ fun AppSettingsOverlay(
                                     onToggleShowMediaRepeat = onToggleShowMediaRepeat,
                                     onToggleShowMediaEqButton = onToggleShowMediaEqButton,
                                     onOpenNotificationAccess = onOpenNotificationAccess,
+                                    onRequestAudioPermission = onRequestAudioPermission,
                                 )
                             }
 
@@ -516,7 +538,9 @@ fun AppSettingsOverlay(
                                 selectedBluetoothPlayerApp = selectedBluetoothPlayerApp,
                                 quickAppsCount = quickAppsCount,
                                 launchOnBoot = launchOnBoot,
+                                keepScreenOn = keepScreenOn,
                                 onToggleLaunchOnBoot = onToggleLaunchOnBoot,
+                                onToggleKeepScreenOn = onToggleKeepScreenOn,
                                 onChangeNavigationApp = onChangeNavigationApp,
                                 onChangeDefaultMusicApp = onChangeDefaultMusicApp,
                                 onChangeEqApp = onChangeEqApp,
@@ -525,6 +549,9 @@ fun AppSettingsOverlay(
                                 onOpenDefaultLauncherSettings = onOpenDefaultLauncherSettings,
                                 onOpenBatterySettings = onOpenBatterySettings,
                                 onOpenSystemSettings = onOpenSystemSettings,
+                                onExportSettings = onExportSettings,
+                                onImportSettings = onImportSettings,
+                                onResetSettings = onResetSettings,
                             )
 
                             SettingsCategory.DIAGNOSTICS -> {
@@ -540,6 +567,10 @@ fun AppSettingsOverlay(
                                     systemDiagnostics = sysDiag,
                                     diagnostics = diagnostics,
                                     visualizerCaptureStatus = captureStatus,
+                                    setupChecklistDismissed = setupChecklistDismissed,
+                                    onOpenNotificationAccess = onOpenNotificationAccess,
+                                    onRequestLocationPermission = onRequestLocationPermission,
+                                    onDismissSetupChecklist = onDismissSetupChecklist,
                                     onRunDiagnostics = onRunMediaDiagnostics,
                                     onRequestPowerampAccess = onRequestPowerampAccess,
                                     onClearMapCache = onClearMapCache,

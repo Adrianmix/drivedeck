@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.LocationCity
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.WbSunny
@@ -36,7 +37,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
@@ -53,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.navigation.OsmTilePrefetchState
 import com.example.system.OfflineAreaUtils
 import com.example.system.OfflineCityPack
 import com.example.system.OfflineDownloadState
@@ -74,9 +78,12 @@ internal fun OfflineAreasCard(
     weatherCache: OfflineWeatherCache,
     autoCachedStreetCount: Int,
     downloadState: OfflineDownloadState,
+    tilePrefetchState: OsmTilePrefetchState,
     use24HourClock: Boolean,
     onSelectRadius: (Int) -> Unit,
     onDownloadCurrentArea: () -> Unit,
+    onPrecacheAreaTiles: () -> Unit,
+    onCancelTilePrefetch: () -> Unit,
     onRefreshCity: (String) -> Unit,
     onDeleteCity: (String) -> Unit,
     onClearAutoCachedStreets: () -> Unit,
@@ -255,6 +262,84 @@ internal fun OfflineAreasCard(
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                         .testTag("offline_download_error"),
                 )
+            }
+
+            // Bounded offline map tile prefetch controls (zoom 12–14, max 96 tiles)
+            if (tilePrefetchState.isDownloading) {
+                val progress = if (tilePrefetchState.totalCount > 0) {
+                    (tilePrefetchState.downloadedCount.toFloat() / tilePrefetchState.totalCount.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("offline_tile_prefetch_progress_row"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(
+                                R.string.offline_cache_tiles_progress,
+                                tilePrefetchState.downloadedCount,
+                                tilePrefetchState.totalCount,
+                            ),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TabularFigures),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    TextButton(
+                        onClick = onCancelTilePrefetch,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("offline_cancel_tile_prefetch_button"),
+                    ) {
+                        Text(stringResource(R.string.offline_cache_tiles_cancel))
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onPrecacheAreaTiles,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("offline_cache_tiles_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Map,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.offline_cache_tiles_button),
+                            maxLines = 1,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                    }
+                    if (tilePrefetchState.lastMessage.isNotBlank()) {
+                        Text(
+                            text = tilePrefetchState.lastMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
         }
 

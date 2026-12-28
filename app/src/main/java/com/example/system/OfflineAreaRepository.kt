@@ -14,6 +14,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Persists downloaded city street packs, auto-cached driven streets, and 12–24 hour weather
@@ -51,6 +52,8 @@ class OfflineAreaRepository(
 
     @Volatile
     private var activePackStreets: List<CachedStreetSegment> = emptyList()
+
+    private val packWeatherMemoryCache = ConcurrentHashMap<String, OfflineWeatherCache>()
 
     init {
         scope.launch(Dispatchers.IO) {
@@ -109,8 +112,12 @@ class OfflineAreaRepository(
         }
         // Fallback to the closest downloaded city pack's saved forecast if user drove to another saved city.
         val matchingPack = findContainingCityPack(latitude, longitude) ?: return null
-        val packWeatherFile = File(baseDir, OfflineAreaUtils.buildCityWeatherFilename(matchingPack.id))
-        val packCache = readFileSafe(packWeatherFile)?.let(OfflineAreaUtils::decodeWeatherCacheJson) ?: return null
+        val packCache = packWeatherMemoryCache[matchingPack.id] ?: run {
+            val packWeatherFile = File(baseDir, OfflineAreaUtils.buildCityWeatherFilename(matchingPack.id))
+            val loaded = readFileSafe(packWeatherFile)?.let(OfflineAreaUtils::decodeWeatherCacheJson) ?: return null
+            packWeatherMemoryCache[matchingPack.id] = loaded
+            loaded
+        }
         if (!OfflineAreaUtils.isWeatherCacheFresh(packCache, latitude, longitude, nowMs)) return null
         val match = OfflineAreaUtils.selectHourlyForecast(packCache.points, nowMs) ?: return null
         return packCache to match
@@ -310,6 +317,7 @@ class OfflineAreaRepository(
         val updated = _cityPacks.value.filterNot { it.id == packId }
         if (updated.size == _cityPacks.value.size) return
         _cityPacks.value = updated
+        packWeatherMemoryCache.remove(packId)
         if (activePackIdLoaded == packId) {
             activePackIdLoaded = ""
             activePackStreets = emptyList()
@@ -375,7 +383,7 @@ class OfflineAreaRepository(
                     useCaches = false
                     setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
                     setRequestProperty("Accept", "application/json")
-                    setRequestProperty("User-Agent", USER_AGENT)
+                    setRequestProperty("User-Agent", AppNetworkConstants.USER_AGENT)
                 }
                 connection.outputStream.use { it.write(payload) }
                 if (connection.responseCode in 200..299) {
@@ -415,6 +423,5 @@ class OfflineAreaRepository(
         private const val AUTO_STREETS_FILE = "streets_auto.json"
         private const val OVERPASS_TIMEOUT_MS = 8_000
         private const val OVERPASS_READ_TIMEOUT_MS = 25_000
-        private const val USER_AGENT = "DriveDeck/3.9 (m.pouhassani@gmail.com)"
     }
 }

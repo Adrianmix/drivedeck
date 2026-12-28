@@ -12,7 +12,9 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
 
 private val Context.launcherDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "drivedeck_preferences"
@@ -158,6 +160,9 @@ data class LauncherSettings(
     val autoPlayOnStart: Boolean = false,
     val autoWakePlayer: Boolean = true,
     val launchOnBoot: Boolean = true,
+    val keepScreenOn: Boolean = false,
+    val speedLimitAlertSound: Boolean = false,
+    val setupChecklistDismissed: Boolean = false,
     val use24HourClock: Boolean = false,
     val hiddenDrawerAppIds: Set<String> = emptySet(),
     val showMediaSeekBar: Boolean = true,
@@ -215,6 +220,9 @@ class LauncherPreferences(private val context: Context) {
         val AUTO_PLAY_ON_START = booleanPreferencesKey("auto_play_on_start")
         val AUTO_WAKE_PLAYER = booleanPreferencesKey("auto_wake_player")
         val LAUNCH_ON_BOOT = booleanPreferencesKey("launch_on_boot")
+        val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val SPEED_LIMIT_ALERT_SOUND = booleanPreferencesKey("speed_limit_alert_sound")
+        val SETUP_CHECKLIST_DISMISSED = booleanPreferencesKey("setup_checklist_dismissed")
         val USE_24_HOUR_CLOCK = booleanPreferencesKey("use_24_hour_clock")
         val HIDDEN_DRAWER_APPS = stringPreferencesKey("hidden_drawer_apps")
         val SHOW_MEDIA_SEEKBAR = booleanPreferencesKey("show_media_seekbar")
@@ -280,6 +288,9 @@ class LauncherPreferences(private val context: Context) {
         val autoPlayOnStart = prefs[Keys.AUTO_PLAY_ON_START] ?: false
         val autoWakePlayer = prefs[Keys.AUTO_WAKE_PLAYER] ?: true
         val launchOnBoot = prefs[Keys.LAUNCH_ON_BOOT] ?: true
+        val keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: false
+        val speedLimitAlertSound = prefs[Keys.SPEED_LIMIT_ALERT_SOUND] ?: false
+        val setupChecklistDismissed = prefs[Keys.SETUP_CHECKLIST_DISMISSED] ?: false
         val use24h = prefs[Keys.USE_24_HOUR_CLOCK] ?: false
         val hiddenDrawerApps = decodePackageList(prefs[Keys.HIDDEN_DRAWER_APPS].orEmpty()).toSet()
         val activeTrip = prefs[Keys.ACTIVE_TRIP]?.let { raw ->
@@ -320,6 +331,9 @@ class LauncherPreferences(private val context: Context) {
             autoPlayOnStart = autoPlayOnStart,
             autoWakePlayer = autoWakePlayer,
             launchOnBoot = launchOnBoot,
+            keepScreenOn = keepScreenOn,
+            speedLimitAlertSound = speedLimitAlertSound,
+            setupChecklistDismissed = setupChecklistDismissed,
             use24HourClock = use24h,
             hiddenDrawerAppIds = hiddenDrawerApps,
             showMediaSeekBar = prefs[Keys.SHOW_MEDIA_SEEKBAR] ?: true,
@@ -621,6 +635,120 @@ class LauncherPreferences(private val context: Context) {
         }
     }
 
+    suspend fun setKeepScreenOn(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs -> prefs[Keys.KEEP_SCREEN_ON] = enabled }
+    }
+
+    suspend fun setSpeedLimitAlertSound(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs -> prefs[Keys.SPEED_LIMIT_ALERT_SOUND] = enabled }
+    }
+
+    suspend fun setSetupChecklistDismissed(dismissed: Boolean) {
+        context.launcherDataStore.edit { prefs -> prefs[Keys.SETUP_CHECKLIST_DISMISSED] = dismissed }
+    }
+
+    suspend fun exportSettingsJson(): String {
+        val current = settingsFlow.first()
+        return encodeSettingsJson(current)
+    }
+
+    suspend fun importSettingsJson(rawJson: String): Boolean {
+        val parsed = decodeSettingsJson(rawJson) ?: return false
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.THEME_MODE] = parsed.themeMode.name
+            prefs[Keys.DASHBOARD_THEME] = parsed.dashboardTheme.name
+            prefs[Keys.SPEED_UNIT] = parsed.speedUnit.name
+            prefs[Keys.SPEEDOMETER_STYLE] = parsed.speedometerStyle.name
+            prefs[Keys.SPEED_LIMIT] = parsed.speedLimitValue.coerceIn(0, 300)
+            prefs[Keys.FULLSCREEN_ENABLED] = parsed.fullscreenEnabled
+            prefs[Keys.PERFORMANCE_MODE] = parsed.performanceMode.name
+            prefs[Keys.RAIL_BUTTON_ORDER] = encodeRailOrder(parsed.railButtonOrder)
+            prefs[Keys.HIDDEN_RAIL_BUTTONS] = encodeHiddenRailButtons(parsed.hiddenRailButtons)
+            prefs[Keys.RAIL_POSITION] = parsed.railPosition.name
+            prefs[Keys.RAIL_ALIGNMENT] = parsed.railAlignment.name
+            prefs[Keys.VISUALIZER_STYLE] = parsed.visualizerStyle.name
+            prefs[Keys.VISUALIZER_INTENSITY] = clampVisualizerIntensity(parsed.visualizerIntensity)
+            prefs[Keys.VISUALIZER_SCALE] = clampVisualizerScale(parsed.visualizerScale)
+            prefs[Keys.VISUALIZER_COLOR_MODE] = parsed.visualizerColorMode.name
+            prefs[Keys.VISUALIZER_MANUAL_COLOR] = parsed.visualizerManualColorArgb
+            prefs[Keys.NIGHT_CLOCK_STYLE] = parsed.nightClockStyle.name
+            prefs[Keys.OPEN_NIGHT_CLOCK_ON_START] = parsed.openNightClockOnStart
+            prefs[Keys.SHOW_SHAMSI_DATE] = parsed.showShamsiDate
+            prefs[Keys.HOME_SHAMSI_DATE] = parsed.homeShamsiDate
+            prefs[Keys.AUTO_SUNSET_THEME] = parsed.autoSunsetTheme
+            prefs[Keys.AUTO_SHOW_NAV_CARD] = parsed.autoShowNavCard
+            prefs[Keys.SHOW_MAP_MODULE] = parsed.showMapModule
+            prefs[Keys.SHOW_PHONE_NOTIFICATIONS] = parsed.showPhoneNotifications
+            prefs[Keys.BT_AUTO_PLAY] = parsed.btAutoPlay
+            prefs[Keys.AUTO_PLAY_ON_START] = parsed.autoPlayOnStart
+            prefs[Keys.AUTO_WAKE_PLAYER] = parsed.autoWakePlayer
+            prefs[Keys.LAUNCH_ON_BOOT] = parsed.launchOnBoot
+            prefs[Keys.KEEP_SCREEN_ON] = parsed.keepScreenOn
+            prefs[Keys.SPEED_LIMIT_ALERT_SOUND] = parsed.speedLimitAlertSound
+            prefs[Keys.USE_24_HOUR_CLOCK] = parsed.use24HourClock
+            prefs[Keys.SHOW_MEDIA_SEEKBAR] = parsed.showMediaSeekBar
+            prefs[Keys.SHOW_MEDIA_SHUFFLE] = parsed.showMediaShuffle
+            prefs[Keys.SHOW_MEDIA_PREVIOUS] = parsed.showMediaPrevious
+            prefs[Keys.SHOW_MEDIA_REWIND10] = parsed.showMediaRewind10
+            prefs[Keys.SHOW_MEDIA_FORWARD10] = parsed.showMediaForward10
+            prefs[Keys.SHOW_MEDIA_NEXT] = parsed.showMediaNext
+            prefs[Keys.SHOW_MEDIA_REPEAT] = parsed.showMediaRepeat
+            prefs[Keys.SHOW_MEDIA_EQ] = parsed.showMediaEqButton
+            prefs[Keys.HIDDEN_DRAWER_APPS] = encodePackageList(parsed.hiddenDrawerAppIds.toList())
+        }
+        return true
+    }
+
+    /**
+     * Resets visual and behavioral settings to defaults while preserving lifetime odometer & trips.
+     */
+    suspend fun resetToDefaults() {
+        val d = LauncherSettings()
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.THEME_MODE] = d.themeMode.name
+            prefs[Keys.DASHBOARD_THEME] = d.dashboardTheme.name
+            prefs[Keys.SPEED_UNIT] = d.speedUnit.name
+            prefs[Keys.SPEEDOMETER_STYLE] = d.speedometerStyle.name
+            prefs[Keys.SPEED_LIMIT] = d.speedLimitValue
+            prefs[Keys.FULLSCREEN_ENABLED] = d.fullscreenEnabled
+            prefs[Keys.PERFORMANCE_MODE] = d.performanceMode.name
+            prefs[Keys.RAIL_BUTTON_ORDER] = encodeRailOrder(d.railButtonOrder)
+            prefs[Keys.HIDDEN_RAIL_BUTTONS] = ""
+            prefs[Keys.RAIL_POSITION] = d.railPosition.name
+            prefs[Keys.RAIL_ALIGNMENT] = d.railAlignment.name
+            prefs[Keys.VISUALIZER_STYLE] = d.visualizerStyle.name
+            prefs[Keys.VISUALIZER_INTENSITY] = d.visualizerIntensity
+            prefs[Keys.VISUALIZER_SCALE] = d.visualizerScale
+            prefs[Keys.VISUALIZER_COLOR_MODE] = d.visualizerColorMode.name
+            prefs[Keys.VISUALIZER_MANUAL_COLOR] = d.visualizerManualColorArgb
+            prefs[Keys.NIGHT_CLOCK_STYLE] = d.nightClockStyle.name
+            prefs[Keys.OPEN_NIGHT_CLOCK_ON_START] = d.openNightClockOnStart
+            prefs[Keys.SHOW_SHAMSI_DATE] = d.showShamsiDate
+            prefs[Keys.HOME_SHAMSI_DATE] = d.homeShamsiDate
+            prefs[Keys.AUTO_SUNSET_THEME] = d.autoSunsetTheme
+            prefs[Keys.AUTO_SHOW_NAV_CARD] = d.autoShowNavCard
+            prefs[Keys.SHOW_MAP_MODULE] = d.showMapModule
+            prefs[Keys.SHOW_PHONE_NOTIFICATIONS] = d.showPhoneNotifications
+            prefs[Keys.BT_AUTO_PLAY] = d.btAutoPlay
+            prefs[Keys.AUTO_PLAY_ON_START] = d.autoPlayOnStart
+            prefs[Keys.AUTO_WAKE_PLAYER] = d.autoWakePlayer
+            prefs[Keys.LAUNCH_ON_BOOT] = d.launchOnBoot
+            prefs[Keys.KEEP_SCREEN_ON] = d.keepScreenOn
+            prefs[Keys.SPEED_LIMIT_ALERT_SOUND] = d.speedLimitAlertSound
+            prefs[Keys.SETUP_CHECKLIST_DISMISSED] = false
+            prefs[Keys.USE_24_HOUR_CLOCK] = d.use24HourClock
+            prefs[Keys.SHOW_MEDIA_SEEKBAR] = true
+            prefs[Keys.SHOW_MEDIA_SHUFFLE] = true
+            prefs[Keys.SHOW_MEDIA_PREVIOUS] = true
+            prefs[Keys.SHOW_MEDIA_REWIND10] = true
+            prefs[Keys.SHOW_MEDIA_FORWARD10] = true
+            prefs[Keys.SHOW_MEDIA_NEXT] = true
+            prefs[Keys.SHOW_MEDIA_REPEAT] = true
+            prefs[Keys.SHOW_MEDIA_EQ] = true
+            prefs[Keys.HIDDEN_DRAWER_APPS] = ""
+        }
+    }
+
     companion object {
         const val MIN_VISUALIZER_INTENSITY = 0.4f
         const val MAX_VISUALIZER_INTENSITY = 1.8f
@@ -740,6 +868,112 @@ class LauncherPreferences(private val context: Context) {
                     RailButtonId.entries.firstOrNull { it.name == cleaned && it != RailButtonId.SETTINGS }
                 }
                 .toSet()
+        }
+
+        fun encodeSettingsJson(s: LauncherSettings): String = JSONObject().apply {
+            put("schema", 1)
+            put("themeMode", s.themeMode.name)
+            put("dashboardTheme", s.dashboardTheme.name)
+            put("speedUnit", s.speedUnit.name)
+            put("speedometerStyle", s.speedometerStyle.name)
+            put("speedLimitValue", s.speedLimitValue)
+            put("fullscreenEnabled", s.fullscreenEnabled)
+            put("performanceMode", s.performanceMode.name)
+            put("railButtonOrder", encodeRailOrder(s.railButtonOrder))
+            put("hiddenRailButtons", encodeHiddenRailButtons(s.hiddenRailButtons))
+            put("railPosition", s.railPosition.name)
+            put("railAlignment", s.railAlignment.name)
+            put("visualizerStyle", s.visualizerStyle.name)
+            put("visualizerIntensity", s.visualizerIntensity.toDouble())
+            put("visualizerScale", s.visualizerScale.toDouble())
+            put("visualizerColorMode", s.visualizerColorMode.name)
+            put("visualizerManualColorArgb", s.visualizerManualColorArgb)
+            put("nightClockStyle", s.nightClockStyle.name)
+            put("openNightClockOnStart", s.openNightClockOnStart)
+            put("showShamsiDate", s.showShamsiDate)
+            put("homeShamsiDate", s.homeShamsiDate)
+            put("autoSunsetTheme", s.autoSunsetTheme)
+            put("autoShowNavCard", s.autoShowNavCard)
+            put("showMapModule", s.showMapModule)
+            put("showPhoneNotifications", s.showPhoneNotifications)
+            put("btAutoPlay", s.btAutoPlay)
+            put("autoPlayOnStart", s.autoPlayOnStart)
+            put("autoWakePlayer", s.autoWakePlayer)
+            put("launchOnBoot", s.launchOnBoot)
+            put("keepScreenOn", s.keepScreenOn)
+            put("speedLimitAlertSound", s.speedLimitAlertSound)
+            put("use24HourClock", s.use24HourClock)
+            put("hiddenDrawerAppIds", encodePackageList(s.hiddenDrawerAppIds.toList()))
+            put("showMediaSeekBar", s.showMediaSeekBar)
+            put("showMediaShuffle", s.showMediaShuffle)
+            put("showMediaPrevious", s.showMediaPrevious)
+            put("showMediaRewind10", s.showMediaRewind10)
+            put("showMediaForward10", s.showMediaForward10)
+            put("showMediaNext", s.showMediaNext)
+            put("showMediaRepeat", s.showMediaRepeat)
+            put("showMediaEqButton", s.showMediaEqButton)
+        }.toString(2)
+
+        fun decodeSettingsJson(rawJson: String): LauncherSettings? {
+            if (rawJson.isBlank()) return null
+            return runCatching {
+                val obj = JSONObject(rawJson)
+                if (!obj.has("dashboardTheme") && !obj.has("themeMode")) return@runCatching null
+                val d = LauncherSettings()
+                val theme = obj.optString("themeMode").let { raw ->
+                    ThemeMode.entries.firstOrNull { it.name == raw }
+                } ?: d.themeMode
+                val unit = obj.optString("speedUnit").let { raw ->
+                    SpeedUnit.entries.firstOrNull { it.name == raw }
+                } ?: d.speedUnit
+                LauncherSettings(
+                    themeMode = theme,
+                    dashboardTheme = decodeDashboardTheme(obj.optString("dashboardTheme")),
+                    speedUnit = unit,
+                    speedometerStyle = decodeSpeedometerStyle(obj.optString("speedometerStyle")),
+                    speedLimitValue = obj.optInt("speedLimitValue", d.speedLimitValue).coerceIn(0, 300),
+                    fullscreenEnabled = obj.optBoolean("fullscreenEnabled", d.fullscreenEnabled),
+                    performanceMode = decodePerformanceMode(obj.optString("performanceMode")),
+                    railButtonOrder = decodeRailOrder(obj.optString("railButtonOrder")),
+                    hiddenRailButtons = decodeHiddenRailButtons(obj.optString("hiddenRailButtons")),
+                    railPosition = decodeRailPosition(obj.optString("railPosition")),
+                    railAlignment = decodeRailAlignment(obj.optString("railAlignment")),
+                    visualizerStyle = decodeVisualizerStyle(obj.optString("visualizerStyle")),
+                    visualizerIntensity = clampVisualizerIntensity(
+                        obj.optDouble("visualizerIntensity", d.visualizerIntensity.toDouble()).toFloat(),
+                    ),
+                    visualizerScale = clampVisualizerScale(
+                        obj.optDouble("visualizerScale", d.visualizerScale.toDouble()).toFloat(),
+                    ),
+                    visualizerColorMode = decodeVisualizerColorMode(obj.optString("visualizerColorMode")),
+                    visualizerManualColorArgb = obj.optLong("visualizerManualColorArgb", d.visualizerManualColorArgb)
+                        .takeIf { it != 0L } ?: d.visualizerManualColorArgb,
+                    nightClockStyle = decodeNightClockStyle(obj.optString("nightClockStyle")),
+                    openNightClockOnStart = obj.optBoolean("openNightClockOnStart", d.openNightClockOnStart),
+                    showShamsiDate = obj.optBoolean("showShamsiDate", d.showShamsiDate),
+                    homeShamsiDate = obj.optBoolean("homeShamsiDate", d.homeShamsiDate),
+                    autoSunsetTheme = obj.optBoolean("autoSunsetTheme", d.autoSunsetTheme),
+                    autoShowNavCard = obj.optBoolean("autoShowNavCard", d.autoShowNavCard),
+                    showMapModule = obj.optBoolean("showMapModule", d.showMapModule),
+                    showPhoneNotifications = obj.optBoolean("showPhoneNotifications", d.showPhoneNotifications),
+                    btAutoPlay = obj.optBoolean("btAutoPlay", d.btAutoPlay),
+                    autoPlayOnStart = obj.optBoolean("autoPlayOnStart", d.autoPlayOnStart),
+                    autoWakePlayer = obj.optBoolean("autoWakePlayer", d.autoWakePlayer),
+                    launchOnBoot = obj.optBoolean("launchOnBoot", d.launchOnBoot),
+                    keepScreenOn = obj.optBoolean("keepScreenOn", d.keepScreenOn),
+                    speedLimitAlertSound = obj.optBoolean("speedLimitAlertSound", d.speedLimitAlertSound),
+                    use24HourClock = obj.optBoolean("use24HourClock", d.use24HourClock),
+                    hiddenDrawerAppIds = decodePackageList(obj.optString("hiddenDrawerAppIds")).toSet(),
+                    showMediaSeekBar = obj.optBoolean("showMediaSeekBar", true),
+                    showMediaShuffle = obj.optBoolean("showMediaShuffle", true),
+                    showMediaPrevious = obj.optBoolean("showMediaPrevious", true),
+                    showMediaRewind10 = obj.optBoolean("showMediaRewind10", true),
+                    showMediaForward10 = obj.optBoolean("showMediaForward10", true),
+                    showMediaNext = obj.optBoolean("showMediaNext", true),
+                    showMediaRepeat = obj.optBoolean("showMediaRepeat", true),
+                    showMediaEqButton = obj.optBoolean("showMediaEqButton", true),
+                )
+            }.getOrNull()
         }
     }
 }

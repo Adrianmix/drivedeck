@@ -74,6 +74,7 @@ data class OsmMapUiState(
     val searchResults: List<OsmSearchResult> = emptyList(),
     val searchError: String = "",
     val isRouting: Boolean = false,
+    val isRerouting: Boolean = false,
     val routeError: String = "",
     val activeRoute: ActiveOsmRoute? = null,
     val nextStepIndex: Int = 0,
@@ -771,5 +772,188 @@ object OsmMapMath {
         if (delta > 180f) delta -= 360f
         if (delta < -180f) delta += 360f
         return currentDeg + delta
+    }
+
+    /**
+     * Shortest distance in meters from [point] to any segment of [polyline].
+     * Uses a local equirectangular approximation, accurate within centimeters for routing thresholds.
+     */
+    fun distanceToPolylineMeters(point: GeoPoint, polyline: List<GeoPoint>): Double {
+        if (polyline.isEmpty()) return Double.POSITIVE_INFINITY
+        if (polyline.size == 1) return haversineMeters(point, polyline[0])
+        val cosLat = cos(Math.toRadians(point.lat)).coerceAtLeast(0.01)
+        val degToM = EARTH_RADIUS_M * PI / 180.0
+        var best = Double.POSITIVE_INFINITY
+        for (i in 0 until polyline.size - 1) {
+            val a = polyline[i]
+            val b = polyline[i + 1]
+            val ax = (a.lon - point.lon) * cosLat * degToM
+            val ay = (a.lat - point.lat) * degToM
+            val bx = (b.lon - point.lon) * cosLat * degToM
+            val by = (b.lat - point.lat) * degToM
+            val dx = bx - ax
+            val dy = by - ay
+            val lenSq = dx * dx + dy * dy
+            val t = if (lenSq <= 1e-9) 0.0 else (-(ax * dx + ay * dy) / lenSq).coerceIn(0.0, 1.0)
+            val px = ax + t * dx
+            val py = ay + t * dy
+            val dist = sqrt(px * px + py * py)
+            if (dist < best) best = dist
+        }
+        return best
+    }
+
+    /**
+     * Formats wall-clock arrival time (e.g., "14:35" or "2:35 PM") from remaining seconds.
+     */
+    fun formatArrivalClock(
+        remainingSeconds: Double,
+        nowMs: Long = System.currentTimeMillis(),
+        use24HourClock: Boolean = false,
+    ): String {
+        val safeMs = remainingSeconds.takeIf { it.isFinite() && it >= 0.0 }?.toLong()?.times(1_000L) ?: 0L
+        val arrival = java.util.Date(nowMs + safeMs)
+        val pattern = if (use24HourClock) "HH:mm" else "h:mm a"
+        return java.text.SimpleDateFormat(pattern, Locale.getDefault()).format(arrival)
+    }
+
+    /**
+     * Computes recommended Driving Mode zoom with hysteresis so speed fluctuations near a threshold
+     * do not cause jarring back-and-forth zoom jumps.
+     */
+    fun recommendedDrivingZoom(speedKmh: Int, currentZoom: Int): Int = when {
+        speedKmh >= 90 -> 15
+        speedKmh >= 80 && currentZoom <= 15 -> 15
+        speedKmh >= 52 -> 16
+        speedKmh >= 42 && currentZoom <= 16 -> 16
+        speedKmh <= 38 -> 17
+        else -> currentZoom.coerceIn(15, 17)
+    }
+
+    /**
+     * Lists bounded OSM tile coordinates (zoom, x, y) covering [radiusKm] around [center]
+     * for lightweight offline map tile pre-caching (respects a strict tile cap).
+     */
+    fun estimateAreaTileCoords(
+        center: GeoPoint,
+        radiusKm: Int,
+        zooms: IntRange = 12..14,
+        maxTiles: Int = 96,
+    ): List<Triple<Int, Int, Int>> {
+        val clampedRadiusKm = radiusKm.coerceIn(1, 20)
+        val latDelta = clampedRadiusKm / 111.32
+        val cosLat = cos(Math.toRadians(clampLat(center.lat))).coerceAtLeast(0.1)
+        val lonDelta = clampedRadiusKm / (111.32 * cosLat)
+        val minLat = clampLat(center.lat - latDelta)
+        val maxLat = clampLat(center.lat + latDelta)
+        val minLon = center.lon - lonDelta
+        val maxLon = center.lon + lonDelta
+
+        val result = ArrayList<Triple<Int, Int, Int>>()
+        for (z in zooms) {
+            val minTx = computeTileIndex(lonToWorldX(minLon, z))
+            val maxTx = computeTileIndex(lonToWorldX(maxLon, z))
+            val minTy = computeTileIndex(latToWorldY(maxLat, z))
+            val maxTy = computeTileIndex(latToWorldY(minLat, z))
+            for (ty in minTy..maxTy) {
+                if (!isValidTileY(ty, z)) continue
+                for (tx in minTx..maxTx) {
+                    if (result.size >= maxTiles) return result
+                    result.add(Triple(z, wrapTileX(tx, z), ty))
+                }
+            }
+        }
+        return result
+    }
+
+    /**
+     * Sub-rectangle of a lower-zoom ancestor tile that maps directly onto a higher-zoom tile slot.
+     */
+    data class TileAncestorCrop(
+        val zoom: Int,
+        val x: Int,
+        val y: Int,
+        val srcLeftFraction: Float,
+        val srcTopFraction: Float,
+        val srcSizeFraction: Float,
+    )
+
+    /**
+     * Higher-zoom child tile occupying a fractional quadrant of a lower-zoom parent tile slot.
+     */
+    data class TileChildCoord(
+        val zoom: Int,
+        val x: Int,
+        val y: Int,
+        val dx: Int,
+        val dy: Int,
+        val gridSpan: Int,
+    )
+
+    /**
+     * Computes the ancestor tile and normalized source crop covering `(targetZoom, targetX, targetY)`
+     * at [levelsUp] zoom levels higher (smaller zoom number), or null if out of range.
+     */
+    fun computeAncestorTileCrop(
+        targetZoom: Int,
+        targetX: Int,
+        targetY: Int,
+        levelsUp: Int,
+    ): TileAncestorCrop? {
+        if (levelsUp <= 0) return null
+        val parentZ = targetZoom - levelsUp
+        if (parentZ < MIN_ZOOM || !isValidTileY(targetY, targetZoom)) return null
+        val wrappedTargetX = wrapTileX(targetX, targetZoom)
+        val scale = 1 shl levelsUp
+        val parentX = wrapTileX(wrappedTargetX shr levelsUp, parentZ)
+        val parentY = targetY shr levelsUp
+        if (!isValidTileY(parentY, parentZ)) return null
+        val mask = scale - 1
+        val frac = 1f / scale.toFloat()
+        return TileAncestorCrop(
+            zoom = parentZ,
+            x = parentX,
+            y = parentY,
+            srcLeftFraction = (wrappedTargetX and mask) * frac,
+            srcTopFraction = (targetY and mask) * frac,
+            srcSizeFraction = frac,
+        )
+    }
+
+    /**
+     * Lists the child tiles covering `(targetZoom, targetX, targetY)` at [levelsDown] zoom levels
+     * deeper (larger zoom number) so zooming out stays populated with cached high-detail tiles.
+     */
+    fun computeChildTileCoords(
+        targetZoom: Int,
+        targetX: Int,
+        targetY: Int,
+        levelsDown: Int = 1,
+    ): List<TileChildCoord> {
+        if (levelsDown !in 1..2) return emptyList()
+        val childZ = targetZoom + levelsDown
+        if (childZ > MAX_ZOOM || !isValidTileY(targetY, targetZoom)) return emptyList()
+        val wrappedTargetX = wrapTileX(targetX, targetZoom)
+        val span = 1 shl levelsDown
+        val baseX = wrappedTargetX * span
+        val baseY = targetY * span
+        val out = ArrayList<TileChildCoord>(span * span)
+        for (dy in 0 until span) {
+            val cy = baseY + dy
+            if (!isValidTileY(cy, childZ)) continue
+            for (dx in 0 until span) {
+                out.add(
+                    TileChildCoord(
+                        zoom = childZ,
+                        x = wrapTileX(baseX + dx, childZ),
+                        y = cy,
+                        dx = dx,
+                        dy = dy,
+                        gridSpan = span,
+                    ),
+                )
+            }
+        }
+        return out
     }
 }
