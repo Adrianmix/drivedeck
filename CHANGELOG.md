@@ -4,6 +4,14 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.26] (versionCode 38) — 2026-12-28
+
+Smooth GPS dot, navigation arrowhead, and follow camera motion between fixes.
+
+### Added
+- **Smooth GPS Puck & Follow Camera Gliding:** Added `OsmMapMath.interpolateGeoPoint` (antimeridian-safe) and a `900 ms` linear glide (`Animatable`) in `OsmMapCard` so the GPS dot, navigation arrowhead, and following map camera glide smoothly between GPS updates instead of jumping point to point (snaps cleanly on large teleports `> 500 m`, tiny `< 0.5 m` parked jitter, or in Performance Mode).
+- **Smooth Arrowhead & Bearing Cone Rotation:** Animated both the Driving Mode arrowhead heading and the normal-mode GPS heading cone via shortest-angle `380 ms` interpolation (`OsmMapMath.shortestAngleTarget`) so turns stay smooth even in North-up mode.
+
 ## [3.25] (versionCode 37) — 2026-12-28
 
 Clean, readable dark-mode street labels with zero black-outline ringing.

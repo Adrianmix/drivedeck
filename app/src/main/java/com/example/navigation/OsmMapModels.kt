@@ -758,6 +758,19 @@ object OsmMapMath {
     }
 
     /**
+     * Linearly interpolates between [from] and [to] along the shortest longitude arc
+     * (safe across the ±180° antimeridian) for smooth GPS puck and camera motion.
+     */
+    fun interpolateGeoPoint(from: GeoPoint, to: GeoPoint, fraction: Float): GeoPoint {
+        val t = fraction.coerceIn(0f, 1f).toDouble()
+        val dLon = wrapLon(to.lon - from.lon)
+        return GeoPoint(
+            lat = from.lat + (to.lat - from.lat) * t,
+            lon = wrapLon(from.lon + dLon * t),
+        )
+    }
+
+    /**
      * Shortest distance in meters from [point] to any segment of [polyline].
      * Uses a local equirectangular approximation, accurate within centimeters for routing thresholds.
      */

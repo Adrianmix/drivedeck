@@ -866,4 +866,7 @@
 
     <string name="app_settings_changelog_v3_25_date">2026-12-28</string>
     <string name="app_settings_changelog_v3_25_item_1">Made dark-mode tile luminance strictly monotonic (white roads become sleek dark asphalt with crisp gray borders), completely removing the black outline ringing carved around street names like Marina Drive and Farsi road labels</string>
+
+    <string name="app_settings_changelog_v3_26_date">2026-12-28</string>
+    <string name="app_settings_changelog_v3_26_item_1">Smoothly glides the GPS dot, navigation arrowhead, and follow camera between GPS fixes (900 ms linear interpolation with shortest-angle heading &amp; bearing cone rotation) instead of jumping point to point</string>
 </resources>

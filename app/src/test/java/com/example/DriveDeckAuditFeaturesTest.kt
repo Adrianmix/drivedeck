@@ -359,4 +359,23 @@ class DriveDeckAuditFeaturesTest {
         // Out-of-range child zoom returns empty list
         assertTrue(OsmMapMath.computeChildTileCoords(targetZoom = OsmMapMath.MAX_ZOOM, targetX = 0, targetY = 0, levelsDown = 1).isEmpty())
     }
+
+    @Test
+    fun interpolateGeoPointHandlesMidpointClampingAndAntimeridian() {
+        val from = GeoPoint(lat = 35.68, lon = 51.38)
+        val to = GeoPoint(lat = 35.72, lon = 51.42)
+        val mid = OsmMapMath.interpolateGeoPoint(from, to, 0.5f)
+        assertEquals(35.70, mid.lat, 0.00001)
+        assertEquals(51.40, mid.lon, 0.00001)
+
+        // Clamps out-of-range fraction
+        assertEquals(from.lat, OsmMapMath.interpolateGeoPoint(from, to, -0.5f).lat, 0.00001)
+        assertEquals(to.lon, OsmMapMath.interpolateGeoPoint(from, to, 1.5f).lon, 0.00001)
+
+        // Crosses ±180° along the shortest arc
+        val east = GeoPoint(lat = 0.0, lon = 179.0)
+        val west = GeoPoint(lat = 0.0, lon = -179.0)
+        val wrapMid = OsmMapMath.interpolateGeoPoint(east, west, 0.5f)
+        assertEquals(180.0, kotlin.math.abs(wrapMid.lon), 0.00001)
+    }
 }

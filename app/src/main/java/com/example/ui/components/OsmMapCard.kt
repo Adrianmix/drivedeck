@@ -165,6 +165,8 @@ import kotlinx.coroutines.launch
 private const val DRIVING_ZOOM = 17
 private const val DRIVING_ANCHOR_Y_RATIO = 0.68f
 private const val NAV_AUTO_RECENTER_DELAY_MS = 5_000L
+private const val GPS_POSITION_GLIDE_MS = 900
+private const val GPS_SNAP_DISTANCE_M = 500.0
 
 @Composable
 fun OsmMapCard(
@@ -266,6 +268,27 @@ fun OsmMapCard(
     val gpsPoint = remember(currentLat, currentLon) {
         if (currentLat != null && currentLon != null) GeoPoint(currentLat, currentLon) else null
     }
+    var smoothedGpsPoint by remember { mutableStateOf(gpsPoint) }
+    LaunchedEffect(gpsPoint, isPerfMode) {
+        if (gpsPoint == null) {
+            smoothedGpsPoint = null
+            return@LaunchedEffect
+        }
+        val start = smoothedGpsPoint
+        val distM = if (start != null) OsmMapMath.haversineMeters(start, gpsPoint) else Double.MAX_VALUE
+        if (start == null || isPerfMode || distM > GPS_SNAP_DISTANCE_M || distM < 0.5) {
+            smoothedGpsPoint = gpsPoint
+            return@LaunchedEffect
+        }
+        val glide = Animatable(0f)
+        glide.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = GPS_POSITION_GLIDE_MS, easing = LinearEasing),
+        ) {
+            smoothedGpsPoint = OsmMapMath.interpolateGeoPoint(start, gpsPoint, value)
+        }
+        smoothedGpsPoint = gpsPoint
+    }
     val latestGpsPoint by rememberUpdatedState(gpsPoint)
 
     val cancelCameraAnimations: () -> Unit = {
@@ -323,8 +346,6 @@ fun OsmMapCard(
             zoomAnimJob = coroutineScope.launch { zoomAnim.snapTo(clampedZ.toFloat()) }
         } else {
             val startCenter = center
-            val startLat = startCenter.lat
-            val startLon = startCenter.lon
             val progress = Animatable(0f)
             isCameraAnimating = true
             zoomAnimJob = coroutineScope.launch {
@@ -339,13 +360,8 @@ fun OsmMapCard(
                         targetValue = 1f,
                         animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
                     ) {
-                        val t = value
                         val dest = if (trackLiveGps) latestGpsPoint ?: targetCenter else targetCenter
-                        val dLon = OsmMapMath.wrapLon(dest.lon - startLon)
-                        center = GeoPoint(
-                            lat = startLat + (dest.lat - startLat) * t,
-                            lon = OsmMapMath.wrapLon(startLon + dLon * t),
-                        )
+                        center = OsmMapMath.interpolateGeoPoint(startCenter, dest, value)
                     }
                     center = if (trackLiveGps) latestGpsPoint ?: targetCenter else targetCenter
                 } finally {
@@ -379,6 +395,30 @@ fun OsmMapCard(
         }
     }
     val effectiveHeadingDeg = if (locationSpeed.hasBearing) locationSpeed.bearing else routeFallbackHeading
+    var headingTargetDeg by remember { mutableFloatStateOf(effectiveHeadingDeg) }
+    LaunchedEffect(effectiveHeadingDeg) {
+        headingTargetDeg = OsmMapMath.shortestAngleTarget(headingTargetDeg, effectiveHeadingDeg)
+    }
+    val animatedHeadingDeg by animateFloatAsState(
+        targetValue = headingTargetDeg,
+        animationSpec = tween(durationMillis = if (isPerfMode) 0 else 380, easing = FastOutSlowInEasing),
+        label = "osm_gps_heading_rotation",
+    )
+    val smoothedHeadingDeg = if (isPerfMode) headingTargetDeg else animatedHeadingDeg
+
+    var coneBearingTargetDeg by remember { mutableFloatStateOf(locationSpeed.bearing) }
+    LaunchedEffect(locationSpeed.bearing, locationSpeed.hasBearing) {
+        if (locationSpeed.hasBearing) {
+            coneBearingTargetDeg = OsmMapMath.shortestAngleTarget(coneBearingTargetDeg, locationSpeed.bearing)
+        }
+    }
+    val animatedConeBearingDeg by animateFloatAsState(
+        targetValue = coneBearingTargetDeg,
+        animationSpec = tween(durationMillis = if (isPerfMode) 0 else 380, easing = FastOutSlowInEasing),
+        label = "osm_gps_cone_bearing",
+    )
+    val smoothedConeBearingDeg = if (isPerfMode) coneBearingTargetDeg else animatedConeBearingDeg
+
     val desiredMapRotation = if (isDrivingMode && isHeadingUp && activeRoute != null) -effectiveHeadingDeg else 0f
     var rotationTargetDeg by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(desiredMapRotation) {
@@ -399,10 +439,11 @@ fun OsmMapCard(
     val latestMapRotation by rememberUpdatedState(mapRotationDeg)
     val latestOnLongPress by rememberUpdatedState(onLongPressMap)
 
-    // Follow GPS smoothly when enabled (skip snapping while a glide animation is in progress).
-    LaunchedEffect(gpsPoint, isFollowingGps, isDrivingMode, isCameraAnimating) {
-        if (isFollowingGps && gpsPoint != null && !isCameraAnimating) {
-            center = gpsPoint
+    // Follow the interpolated GPS point so both the dot/arrow and map camera glide smoothly.
+    LaunchedEffect(smoothedGpsPoint, isFollowingGps, isDrivingMode, isCameraAnimating) {
+        val pt = smoothedGpsPoint
+        if (isFollowingGps && pt != null && !isCameraAnimating) {
+            center = pt
         }
     }
 
@@ -872,7 +913,7 @@ fun OsmMapCard(
             }
 
             // Draw the vehicle puck in screen space so the arrowhead always matches the rotated map.
-            val puckWorldPoint = gpsPoint ?: if (isDrivingMode && activeRoute != null) {
+            val puckWorldPoint = smoothedGpsPoint ?: if (isDrivingMode && activeRoute != null) {
                 activeRoute.polyline.firstOrNull()
             } else {
                 null
@@ -887,7 +928,7 @@ fun OsmMapCard(
                     y = (anchorY + dx * sin(rad) + dy * cos(rad)).toFloat(),
                 )
                 if (isDrivingMode && activeRoute != null) {
-                    val arrowHeading = effectiveHeadingDeg + mapRotationDeg
+                    val arrowHeading = smoothedHeadingDeg + mapRotationDeg
                     drawNavigationArrowhead(
                         center = screenPuck,
                         angleDeg = arrowHeading,
@@ -897,7 +938,7 @@ fun OsmMapCard(
                     )
                 } else {
                     if (locationSpeed.hasBearing) {
-                        val coneAngle = Math.toRadians((locationSpeed.bearing + mapRotationDeg - 90f).toDouble())
+                        val coneAngle = Math.toRadians((smoothedConeBearingDeg + mapRotationDeg - 90f).toDouble())
                         val tipLen = 22f * density
                         val spread = 0.45
                         val cone = Path().apply {
