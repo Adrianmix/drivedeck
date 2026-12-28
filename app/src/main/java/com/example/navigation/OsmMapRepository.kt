@@ -3,6 +3,7 @@ package com.example.navigation
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.Log
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -200,6 +201,16 @@ class OsmMapRepository(
         }
     }
 
+    fun reportRouteError(message: String) {
+        routeJob?.cancel()
+        _uiState.update {
+            it.copy(
+                isRouting = false,
+                routeError = message,
+            )
+        }
+    }
+
     fun searchPlaces(rawQuery: String, nearLat: Double?, nearLon: Double?) {
         val query = rawQuery.trim()
         if (query.isEmpty()) return
@@ -281,7 +292,7 @@ class OsmMapRepository(
             )
         }
         routeJob = scope.launch {
-            val route = withContext(Dispatchers.IO) {
+            val outcome = withContext(Dispatchers.IO) {
                 val coords = String.format(
                     Locale.US,
                     "%.6f,%.6f;%.6f,%.6f",
@@ -290,32 +301,86 @@ class OsmMapRepository(
                     to.lon,
                     to.lat,
                 )
+                var sawNoRoute = false
+                var lastHttpStatus: Int? = null
+                var lastFailureReason: String? = null
+
+                // 1) Try OSRM car routing mirrors.
                 for (base in OSRM_ENDPOINTS) {
-                    val url = "$base$coords?overview=full&geometries=geojson&steps=true"
-                    val parsed = httpGet(url)?.let { OsmMapMath.parseOsrmRoute(it, destinationName, to) }
-                    if (parsed != null) return@withContext parsed
+                    val url = "$base$coords?overview=full&geometries=geojson&steps=true&alternatives=false"
+                    val res = fetchUrl(url)
+                    if (res.statusCode in 200..299 && res.body != null) {
+                        val parsed = OsmMapMath.parseOsrmRoute(res.body, destinationName, to)
+                        if (parsed != null) return@withContext RouteFetchOutcome.Success(parsed)
+                        if (OsmMapMath.isNoRouteResponse(res.body)) sawNoRoute = true
+                    } else {
+                        if (OsmMapMath.isNoRouteResponse(res.body)) sawNoRoute = true
+                        if (res.statusCode != null) lastHttpStatus = res.statusCode
+                        if (res.errorReason != null) lastFailureReason = res.errorReason
+                        Log.w(TAG, "OSRM route failed ($base): status=${res.statusCode} err=${res.errorReason}")
+                    }
                 }
-                null
+
+                // 2) Fallback to keyless FOSSGIS Valhalla engine (independent stack from OSRM).
+                val valhallaBody = String.format(
+                    Locale.US,
+                    """{"locations":[{"lat":%.6f,"lon":%.6f},{"lat":%.6f,"lon":%.6f}],"costing":"auto","directions_options":{"units":"kilometers"}}""",
+                    from.lat,
+                    from.lon,
+                    to.lat,
+                    to.lon,
+                )
+                val valRes = fetchUrl(VALHALLA_ROUTE_URL, postJsonBody = valhallaBody)
+                if (valRes.statusCode in 200..299 && valRes.body != null) {
+                    val parsed = OsmMapMath.parseValhallaRoute(valRes.body, destinationName, to)
+                    if (parsed != null) return@withContext RouteFetchOutcome.Success(parsed)
+                    if (OsmMapMath.isNoRouteResponse(valRes.body)) sawNoRoute = true
+                } else {
+                    if (OsmMapMath.isNoRouteResponse(valRes.body)) sawNoRoute = true
+                    if (valRes.statusCode != null) lastHttpStatus = valRes.statusCode
+                    if (valRes.errorReason != null) lastFailureReason = valRes.errorReason
+                    Log.w(TAG, "Valhalla route failed: status=${valRes.statusCode} err=${valRes.errorReason}")
+                }
+
+                RouteFetchOutcome.Failure(
+                    sawNoRoute = sawNoRoute,
+                    lastHttpStatus = lastHttpStatus,
+                    lastReason = lastFailureReason,
+                )
             }
-            if (route != null) {
-                val (stepIdx, distToTurn, remaining) = OsmMapMath.computeRouteProgress(from, route)
-                _uiState.update {
-                    it.copy(
-                        isRouting = false,
-                        routeError = "",
-                        activeRoute = route,
-                        nextStepIndex = stepIdx,
-                        distanceToNextTurnMeters = distToTurn,
-                        remainingDistanceMeters = remaining.first,
-                        remainingDurationSeconds = remaining.second,
-                    )
+            when (outcome) {
+                is RouteFetchOutcome.Success -> {
+                    val route = outcome.route
+                    val (stepIdx, distToTurn, remaining) = OsmMapMath.computeRouteProgress(from, route)
+                    _uiState.update {
+                        it.copy(
+                            isRouting = false,
+                            routeError = "",
+                            activeRoute = route,
+                            nextStepIndex = stepIdx,
+                            distanceToNextTurnMeters = distToTurn,
+                            remainingDistanceMeters = remaining.first,
+                            remainingDurationSeconds = remaining.second,
+                        )
+                    }
                 }
-            } else {
-                _uiState.update {
-                    it.copy(
-                        isRouting = false,
-                        routeError = "Could not load directions. Check connection or VPN.",
-                    )
+                is RouteFetchOutcome.Failure -> {
+                    val msg = when {
+                        outcome.sawNoRoute ->
+                            "No driving route found between these points."
+                        outcome.lastHttpStatus == 429 ->
+                            "Routing server busy (HTTP 429). Please retry shortly."
+                        outcome.lastHttpStatus != null && outcome.lastHttpStatus !in 200..299 ->
+                            "Could not load directions (HTTP ${outcome.lastHttpStatus}). Check connection or retry."
+                        else ->
+                            "Could not load directions. Check connection or VPN."
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isRouting = false,
+                            routeError = msg,
+                        )
+                    }
                 }
             }
         }
@@ -447,24 +512,53 @@ class OsmMapRepository(
         }
     }
 
+    private data class HttpFetchResult(
+        val statusCode: Int? = null,
+        val body: String? = null,
+        val errorReason: String? = null,
+    )
+
+    private sealed class RouteFetchOutcome {
+        data class Success(val route: ActiveOsmRoute) : RouteFetchOutcome()
+        data class Failure(
+            val sawNoRoute: Boolean,
+            val lastHttpStatus: Int?,
+            val lastReason: String?,
+        ) : RouteFetchOutcome()
+    }
+
     private fun httpGet(url: String): String? {
+        val result = fetchUrl(url)
+        return if (result.statusCode in 200..299) result.body else null
+    }
+
+    private fun fetchUrl(url: String, postJsonBody: String? = null): HttpFetchResult {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
+                instanceFollowRedirects = true
                 connectTimeout = API_TIMEOUT_MS
                 readTimeout = API_READ_TIMEOUT_MS
                 setRequestProperty("User-Agent", USER_AGENT)
-                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Accept", "application/json, */*")
                 setRequestProperty("Accept-Language", Locale.getDefault().language.ifBlank { "en" })
+                if (postJsonBody != null) {
+                    requestMethod = "POST"
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    val bytes = postJsonBody.toByteArray(Charsets.UTF_8)
+                    setFixedLengthStreamingMode(bytes.size)
+                    outputStream.use { it.write(bytes) }
+                } else {
+                    requestMethod = "GET"
+                }
             }
-            if (conn.responseCode in 200..299) {
-                conn.inputStream.bufferedReader().use { it.readText() }
-            } else {
-                null
-            }
-        } catch (_: Exception) {
-            null
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            HttpFetchResult(statusCode = code, body = body)
+        } catch (e: Exception) {
+            HttpFetchResult(errorReason = e.javaClass.simpleName + (e.message?.let { ": $it" } ?: ""))
         } finally {
             conn?.disconnect()
         }
@@ -493,10 +587,11 @@ class OsmMapRepository(
         private const val DISK_TILE_KEEP_AFTER_PRUNE = 320
         private const val LOW_RAM_DISK_TILE_LIMIT = 240
         private const val LOW_RAM_DISK_TILE_KEEP = 180
+        private const val TAG = "OsmMapRepository"
         private const val TILE_CONNECT_TIMEOUT_MS = 5_000
         private const val TILE_READ_TIMEOUT_MS = 8_000
-        private const val API_TIMEOUT_MS = 7_000
-        private const val API_READ_TIMEOUT_MS = 12_000
+        private const val API_TIMEOUT_MS = 10_000
+        private const val API_READ_TIMEOUT_MS = 15_000
         private val USER_AGENT = "DriveDeck/${BuildConfig.VERSION_NAME} (m.pouhassani@gmail.com)"
 
         private val OSM_TILE_ENDPOINTS = listOf(
@@ -505,8 +600,9 @@ class OsmMapRepository(
             "OSM France (b)" to "https://b.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png",
         )
         private val OSRM_ENDPOINTS = listOf(
-            "https://router.project-osrm.org/route/v1/driving/",
             "https://routing.openstreetmap.de/routed-car/route/v1/driving/",
+            "https://router.project-osrm.org/route/v1/driving/",
         )
+        private const val VALHALLA_ROUTE_URL = "https://valhalla1.openstreetmap.de/route"
     }
 }

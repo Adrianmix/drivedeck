@@ -4,6 +4,17 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.21] (versionCode 33) — 2026-12-27
+
+More reliable turn-by-turn routing with Valhalla fallback and accurate error reporting.
+
+### Added
+- **Keyless Valhalla Routing Fallback:** Added `POST https://valhalla1.openstreetmap.de/route` with native `polyline6` decoding (`OsmMapMath.decodePolyline6`, `parseValhallaRoute`, `mapValhallaManeuver`) as an independent third routing engine after `routing.openstreetmap.de/routed-car` (now tried first) and `router.project-osrm.org`.
+
+### Fixed
+- **Accurate Routing Diagnostics & GPS Guard:** Guarded `routeOnMapTo` so it shows `"Waiting for GPS location to calculate directions."` instead of silently routing from Tehran fallback coordinates before a GPS fix. Reads HTTP error bodies to distinguish `"NoRoute"` / `"NoSegment"` (Valhalla `442`/`171`), HTTP `429` throttling, and other HTTP status codes instead of always blaming VPN connectivity.
+- **Slower-Network Resilience:** Increased API connect/read timeouts to `10s / 15s`, loosened `Accept` header to `application/json, */*`, and appended `alternatives=false` on OSRM queries for smaller, faster payloads.
+
 ## [3.20] (versionCode 32) — 2026-12-27
 
 Nearest-first map search sorting and inline distance labels.

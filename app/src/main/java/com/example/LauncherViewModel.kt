@@ -532,7 +532,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val origin = if (loc.latitude != null && loc.longitude != null) {
             GeoPoint(loc.latitude, loc.longitude)
         } else {
-            OsmMapMath.DEFAULT_FALLBACK_CENTER
+            osmMapRepository.reportRouteError("Waiting for GPS location to calculate directions.")
+            return
         }
         val destLabel = label.ifBlank {
             String.format(java.util.Locale.US, "%.4f, %.4f", destination.lat, destination.lon)

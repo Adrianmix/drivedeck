@@ -790,4 +790,8 @@
     <string name="app_settings_changelog_v3_20_date">2026-12-27</string>
     <string name="app_settings_changelog_v3_20_item_1">Sorted map search results nearest first from your current GPS location using a bounded local search first (with global Nominatim and Photon fallback) and a wider 15-result pool</string>
     <string name="app_settings_changelog_v3_20_item_2">Displayed straight-line distance labels (m / km) next to each map search result so you can pick the closest stop at a glance</string>
+
+    <string name="app_settings_changelog_v3_21_date">2026-12-27</string>
+    <string name="app_settings_changelog_v3_21_item_1">Added keyless FOSSGIS Valhalla routing fallback alongside OSRM FOSSGIS (now tried first) and project-osrm so turn-by-turn directions keep working when one routing server is blocked, busy, or throttled</string>
+    <string name="app_settings_changelog_v3_21_item_2">Raised routing timeouts for slower cellular/VPN connections, prevented routing from fallback coordinates before GPS locks, and replaced generic VPN errors with exact reasons (NoRoute, HTTP 429, or waiting for GPS)</string>
 </resources>

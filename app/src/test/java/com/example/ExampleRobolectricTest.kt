@@ -427,4 +427,70 @@ class ExampleRobolectricTest {
     assertEquals(-1f, OsmMapMath.shortestAngleTarget(1f, 359f), 0.01f)
     assertEquals(-180f, OsmMapMath.shortestAngleTarget(-90f, 180f), 0.01f)
   }
+
+  @Test
+  fun parsesValhallaRouteWithPolyline6AndDetectsNoRouteErrors() {
+    fun encodeVal(v: Long): String {
+      var num = if (v < 0L) (v shl 1).inv() else v shl 1
+      val sb = StringBuilder()
+      while (num >= 0x20L) {
+        sb.append(((0x20L or (num and 0x1FL)) + 63L).toInt().toChar())
+        num = num shr 5
+      }
+      sb.append((num + 63L).toInt().toChar())
+      return sb.toString()
+    }
+    fun encodePolyline6(pts: List<Pair<Double, Double>>): String {
+      var prevLat = 0L
+      var prevLon = 0L
+      val sb = StringBuilder()
+      for ((lat, lon) in pts) {
+        val ilat = kotlin.math.round(lat * 1_000_000.0).toLong()
+        val ilon = kotlin.math.round(lon * 1_000_000.0).toLong()
+        sb.append(encodeVal(ilat - prevLat))
+        sb.append(encodeVal(ilon - prevLon))
+        prevLat = ilat
+        prevLon = ilon
+      }
+      return sb.toString()
+    }
+
+    val shape = encodePolyline6(listOf(39.150120 to -123.207800, 39.155000 to -123.200000))
+    val escapedShape = org.json.JSONObject.quote(shape)
+    val json = """
+      {
+        "trip": {
+          "units": "kilometers",
+          "summary": { "length": 1.25, "time": 120.0 },
+          "legs": [
+            {
+              "summary": { "length": 1.25, "time": 120.0 },
+              "shape": $escapedShape,
+              "maneuvers": [
+                { "type": 1, "instruction": "Drive north on State St.", "street_names": ["State St"], "length": 0.6, "time": 60.0, "begin_shape_index": 0 },
+                { "type": 10, "instruction": "Turn right onto Perkins St.", "street_names": ["Perkins St"], "length": 0.65, "time": 60.0, "begin_shape_index": 1 }
+              ]
+            }
+          ]
+        }
+      }
+    """.trimIndent()
+
+    val dest = GeoPoint(39.155000, -123.200000)
+    val route = OsmMapMath.parseValhallaRoute(json, "Perkins St", dest)
+    assertNotNull(route)
+    assertEquals(2, route!!.polyline.size)
+    assertEquals(39.150120, route.polyline[0].lat, 1e-6)
+    assertEquals(-123.207800, route.polyline[0].lon, 1e-6)
+    assertEquals(1250.0, route.totalDistanceMeters, 0.1)
+    assertEquals(120.0, route.totalDurationSeconds, 0.1)
+    assertEquals(2, route.steps.size)
+    assertEquals(ManeuverType.DEPART, route.steps[0].maneuver)
+    assertEquals(ManeuverType.TURN_RIGHT, route.steps[1].maneuver)
+    assertEquals("Turn right onto Perkins St", route.steps[1].instruction)
+
+    assertTrue(OsmMapMath.isNoRouteResponse("""{"code":"NoRoute"}"""))
+    assertTrue(OsmMapMath.isNoRouteResponse("""{"error_code":442,"error":"No path could be found"}"""))
+    assertTrue(!OsmMapMath.isNoRouteResponse("""{"code":"Ok"}"""))
+  }
 }

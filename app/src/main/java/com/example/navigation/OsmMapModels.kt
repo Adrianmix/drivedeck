@@ -385,6 +385,159 @@ object OsmMapMath {
         )
     }.getOrNull()
 
+    fun decodePolyline6(encoded: String): List<GeoPoint> {
+        val points = ArrayList<GeoPoint>()
+        var index = 0
+        val len = encoded.length
+        var lat = 0L
+        var lon = 0L
+        while (index < len) {
+            var shift = 0
+            var result = 0L
+            var b: Int
+            do {
+                if (index >= len) return points
+                b = encoded[index++].code - 63
+                result = result or ((b and 0x1F).toLong() shl shift)
+                shift += 5
+            } while (b >= 0x20)
+            val dLat = if ((result and 1L) != 0L) (result shr 1).inv() else result shr 1
+            lat += dLat
+
+            shift = 0
+            result = 0L
+            do {
+                if (index >= len) return points
+                b = encoded[index++].code - 63
+                result = result or ((b and 0x1F).toLong() shl shift)
+                shift += 5
+            } while (b >= 0x20)
+            val dLon = if ((result and 1L) != 0L) (result shr 1).inv() else result shr 1
+            lon += dLon
+
+            points.add(GeoPoint(lat = lat / 1_000_000.0, lon = lon / 1_000_000.0))
+        }
+        return points
+    }
+
+    fun parseValhallaRoute(
+        json: String,
+        destinationName: String,
+        destination: GeoPoint,
+    ): ActiveOsmRoute? = runCatching {
+        val root = JSONObject(json)
+        val trip = root.optJSONObject("trip") ?: return@runCatching null
+        val summary = trip.optJSONObject("summary")
+        val legs = trip.optJSONArray("legs") ?: return@runCatching null
+        if (legs.length() == 0) return@runCatching null
+
+        val unitScaleToMeters = if (trip.optString("units").equals("miles", ignoreCase = true)) {
+            1609.344
+        } else {
+            1000.0
+        }
+
+        val polyline = ArrayList<GeoPoint>()
+        val steps = ArrayList<RouteStep>()
+        var summedDistanceM = 0.0
+        var summedDurationS = 0.0
+
+        for (l in 0 until legs.length()) {
+            val legObj = legs.optJSONObject(l) ?: continue
+            val legShape = legObj.optString("shape")
+            val legPoints = if (legShape.isNotEmpty()) decodePolyline6(legShape) else emptyList()
+            val baseOffset = polyline.size
+            if (l == 0) {
+                polyline.addAll(legPoints)
+            } else if (legPoints.size > 1) {
+                polyline.addAll(legPoints.drop(1))
+            }
+
+            val legSummary = legObj.optJSONObject("summary")
+            summedDistanceM += (legSummary?.optDouble("length", 0.0) ?: 0.0).coerceAtLeast(0.0) * unitScaleToMeters
+            summedDurationS += (legSummary?.optDouble("time", 0.0) ?: 0.0).coerceAtLeast(0.0)
+
+            val maneuvers = legObj.optJSONArray("maneuvers") ?: continue
+            for (m in 0 until maneuvers.length()) {
+                val mv = maneuvers.optJSONObject(m) ?: continue
+                val typeCode = mv.optInt("type", 0)
+                val distM = mv.optDouble("length", 0.0).coerceAtLeast(0.0) * unitScaleToMeters
+                val durS = mv.optDouble("time", 0.0).coerceAtLeast(0.0)
+                val streetArr = mv.optJSONArray("street_names")
+                val roadName = if (streetArr != null && streetArr.length() > 0) {
+                    streetArr.optString(0).trim()
+                } else {
+                    ""
+                }
+                val instruction = mv.optString("instruction").trim()
+                    .trimEnd('.')
+                    .ifBlank { if (roadName.isNotBlank()) "Continue on $roadName" else "Continue" }
+                val shapeIdx = mv.optInt("begin_shape_index", 0)
+                val stepLoc = legPoints.getOrNull(shapeIdx)
+                    ?: polyline.getOrNull((baseOffset + shapeIdx).coerceIn(0, (polyline.size - 1).coerceAtLeast(0)))
+                    ?: destination
+                steps.add(
+                    RouteStep(
+                        instruction = instruction,
+                        roadName = roadName,
+                        distanceMeters = distM,
+                        durationSeconds = durS,
+                        maneuver = mapValhallaManeuver(typeCode),
+                        location = stepLoc,
+                    ),
+                )
+            }
+        }
+
+        if (polyline.isEmpty()) return@runCatching null
+        val totalDistance = (summary?.optDouble("length", Double.NaN) ?: Double.NaN)
+            .let { if (it.isFinite() && it >= 0.0) it * unitScaleToMeters else summedDistanceM }
+        val totalDuration = (summary?.optDouble("time", Double.NaN) ?: Double.NaN)
+            .let { if (it.isFinite() && it >= 0.0) it else summedDurationS }
+
+        ActiveOsmRoute(
+            destinationName = destinationName.trim().ifBlank { "Destination" },
+            destination = destination,
+            totalDistanceMeters = totalDistance,
+            totalDurationSeconds = totalDuration,
+            polyline = polyline,
+            steps = steps,
+        )
+    }.getOrNull()
+
+    fun mapValhallaManeuver(typeCode: Int): ManeuverType = when (typeCode) {
+        1, 2, 3 -> ManeuverType.DEPART
+        4, 5, 6 -> ManeuverType.ARRIVE
+        9, 18, 20, 23 -> ManeuverType.SLIGHT_RIGHT
+        10 -> ManeuverType.TURN_RIGHT
+        11 -> ManeuverType.SHARP_RIGHT
+        12, 13 -> ManeuverType.UTURN
+        14 -> ManeuverType.SHARP_LEFT
+        15 -> ManeuverType.TURN_LEFT
+        16, 19, 21, 24 -> ManeuverType.SLIGHT_LEFT
+        26, 27 -> ManeuverType.ROUNDABOUT
+        else -> ManeuverType.STRAIGHT
+    }
+
+    /**
+     * Extracts a semantic "no route" signal from OSRM or Valhalla error JSON so the UI can tell
+     * the driver there is no drivable path instead of blaming internet or VPN connectivity.
+     */
+    fun isNoRouteResponse(json: String?): Boolean {
+        if (json.isNullOrBlank()) return false
+        return runCatching {
+            val obj = JSONObject(json)
+            val osrmCode = obj.optString("code")
+            if (osrmCode.equals("NoRoute", ignoreCase = true) ||
+                osrmCode.equals("NoSegment", ignoreCase = true)
+            ) {
+                return@runCatching true
+            }
+            val valhallaErr = obj.optInt("error_code", -1)
+            valhallaErr == 442 || valhallaErr == 171
+        }.getOrDefault(false)
+    }
+
     fun mapOsrmManeuver(type: String, modifier: String): ManeuverType {
         val t = type.lowercase(Locale.US)
         val m = modifier.lowercase(Locale.US)
