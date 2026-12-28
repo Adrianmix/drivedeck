@@ -287,6 +287,7 @@ object PowerampApiHelper {
                 putExtra(EXTRA_COMMAND, CMD_OPEN_TO_PLAY)
                 putExtra("shf", shuffle)
                 data = targetUri
+                addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
             }
             context.sendBroadcast(intent)
             true
@@ -321,7 +322,11 @@ object PowerampApiHelper {
         }.getOrDefault(false)
     }
 
-    fun sendTransportCommand(context: Context, keyCode: Int): Boolean {
+    fun sendTransportCommand(
+        context: Context,
+        keyCode: Int,
+        wakeServiceIfStopped: Boolean = false,
+    ): Boolean {
         if (!isInstalled(context)) return false
         val cmd = when (keyCode) {
             android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> CMD_RESUME
@@ -331,14 +336,35 @@ object PowerampApiHelper {
             android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> CMD_PREVIOUS
             else -> return false
         }
-        return runCatching {
+        val broadcastOk = runCatching {
             val intent = Intent(ACTION_API_COMMAND).apply {
                 component = ComponentName(PACKAGE_NAME, API_RECEIVER_NAME)
                 putExtra(EXTRA_COMMAND, cmd)
+                addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
             }
             context.sendBroadcast(intent)
             true
         }.getOrDefault(false)
+
+        val shouldWakeService = wakeServiceIfStopped &&
+            (cmd == CMD_RESUME || cmd == CMD_TOGGLE_PLAY_PAUSE)
+        val serviceOk = if (shouldWakeService) {
+            runCatching {
+                val serviceIntent = Intent(ACTION_API_COMMAND).apply {
+                    component = ComponentName(PACKAGE_NAME, PLAYER_SERVICE_NAME)
+                    putExtra(EXTRA_COMMAND, cmd)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(serviceIntent)
+                } else {
+                    context.startService(serviceIntent)
+                }
+                true
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+        return broadcastOk || serviceOk
     }
 
     private fun queryTracksFromUri(

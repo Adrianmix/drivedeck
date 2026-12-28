@@ -393,6 +393,12 @@ internal fun DiagnosticsSettingsSection(
                     label = stringResource(R.string.diagnostics_label_tile_source),
                     value = systemDiagnostics.mapTileSource.ifBlank { noneText },
                 )
+                if (systemDiagnostics.mapLastRouteDiagnostic.isNotBlank()) {
+                    DiagnosticInfoRow(
+                        label = stringResource(R.string.diagnostics_label_last_route),
+                        value = systemDiagnostics.mapLastRouteDiagnostic,
+                    )
+                }
                 DiagnosticInfoRow(
                     label = stringResource(R.string.diagnostics_label_offline_packs),
                     value = "${systemDiagnostics.offlineCityCount} · ${systemDiagnostics.offlineWeatherHours}h weather · ${systemDiagnostics.autoCachedStreetCount} streets",

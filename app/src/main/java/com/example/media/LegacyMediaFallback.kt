@@ -270,6 +270,8 @@ object LegacyMediaFallback {
         val now = SystemClock.uptimeMillis()
         var sentAny = false
 
+        val wakeFlags = Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND
+
         if (resolvedReceivers.isNotEmpty()) {
             for (info in resolvedReceivers) {
                 val receiverInfo = info.activityInfo ?: continue
@@ -278,10 +280,12 @@ object LegacyMediaFallback {
                     val down = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
                         this.component = component
                         putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+                        addFlags(wakeFlags)
                     }
                     val up = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
                         this.component = component
                         putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+                        addFlags(wakeFlags)
                     }
                     context.sendBroadcast(down)
                     context.sendBroadcast(up)
@@ -293,10 +297,12 @@ object LegacyMediaFallback {
                 val down = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
                     setPackage(pkg)
                     putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+                    addFlags(wakeFlags)
                 }
                 val up = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
                     setPackage(pkg)
                     putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+                    addFlags(wakeFlags)
                 }
                 context.sendBroadcast(down)
                 context.sendBroadcast(up)
@@ -314,12 +320,14 @@ object LegacyMediaFallback {
         val cleanCmd = command.trim()
         if (cleanCmd.isEmpty()) return false
         var sent = false
+        val wakeFlags = Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND
         val pkg = targetPackage?.trim().orEmpty()
         if (pkg.isNotEmpty()) {
             sent = runCatching {
                 val targeted = Intent(ACTION_MUSIC_SERVICE_COMMAND).apply {
                     setPackage(pkg)
                     putExtra(EXTRA_COMMAND, cleanCmd)
+                    addFlags(wakeFlags)
                 }
                 context.sendBroadcast(targeted)
                 true
@@ -329,6 +337,7 @@ object LegacyMediaFallback {
         sent = runCatching {
             val general = Intent(ACTION_MUSIC_SERVICE_COMMAND).apply {
                 putExtra(EXTRA_COMMAND, cleanCmd)
+                addFlags(wakeFlags)
             }
             context.sendBroadcast(general)
             true
@@ -395,7 +404,8 @@ object LegacyMediaFallback {
  */
 object LegacyMediaNotificationRepository {
 
-    private const val MAX_ARTWORK_PX = 256
+    private const val MAX_ARTWORK_PX = 512
+    private const val LOW_RAM_ARTWORK_PX = 320
 
     private val lock = Any()
     private val activeNotifications = LinkedHashMap<String, LegacyMediaNotificationState>()
@@ -521,7 +531,12 @@ object LegacyMediaNotificationRepository {
         }
 
         val rawBitmap = extractLargeBitmap(context, notification)
-        val scaledBitmap = rawBitmap?.let { scaleDown(it) }
+        val maxPx = if (com.example.system.DevicePerformance.isLowRamDevice(context)) {
+            LOW_RAM_ARTWORK_PX
+        } else {
+            MAX_ARTWORK_PX
+        }
+        val scaledBitmap = rawBitmap?.let { scaleDown(it, maxPx) }
         val accentArgb = scaledBitmap?.let { MediaSessionHelper.extractAccentColorArgb(it) }
         val appName = resolveAppLabel(context, pkg)
 
@@ -568,19 +583,28 @@ object LegacyMediaNotificationRepository {
         }.getOrNull()?.takeIf { it.isNotEmpty() } ?: packageName.substringAfterLast('.')
 
     private fun extractLargeBitmap(context: Context, notification: Notification): Bitmap? {
-        val icon = notification.getLargeIcon()
-        if (icon != null) {
-            val drawable = runCatching { icon.loadDrawable(context) }.getOrNull()
-            val bmp = drawable?.let { drawableToBitmap(it) }
-            if (bmp != null) return bmp
+        val candidates = ArrayList<Bitmap>(3)
+        notification.getLargeIcon()?.let { icon ->
+            runCatching { icon.loadDrawable(context) }.getOrNull()
+                ?.let { drawableToBitmap(it) }
+                ?.let(candidates::add)
         }
-        @Suppress("DEPRECATION")
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            notification.extras?.getParcelable(Notification.EXTRA_LARGE_ICON, Bitmap::class.java)
-        } else {
-            notification.extras?.getParcelable(Notification.EXTRA_LARGE_ICON)
+        val extras = notification.extras
+        if (extras != null) {
+            extractParcelableBitmap(extras, Notification.EXTRA_PICTURE)?.let(candidates::add)
+            extractParcelableBitmap(extras, Notification.EXTRA_LARGE_ICON)?.let(candidates::add)
         }
+        return candidates.maxByOrNull { it.width.toLong() * it.height.toLong() }
     }
+
+    @Suppress("DEPRECATION")
+    private fun extractParcelableBitmap(extras: Bundle, key: String): Bitmap? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            extras.getParcelable(key, Bitmap::class.java)
+        } else {
+            extras.getParcelable(key)
+        }
+    }.getOrNull()
 
     private fun drawableToBitmap(drawable: Drawable): Bitmap? = runCatching {
         if (drawable is BitmapDrawable && drawable.bitmap != null) {
@@ -595,11 +619,11 @@ object LegacyMediaNotificationRepository {
         bitmap
     }.getOrNull()
 
-    private fun scaleDown(bitmap: Bitmap): Bitmap {
-        if (bitmap.width <= MAX_ARTWORK_PX && bitmap.height <= MAX_ARTWORK_PX) return bitmap
+    private fun scaleDown(bitmap: Bitmap, maxDim: Int): Bitmap {
+        if (bitmap.width <= maxDim && bitmap.height <= maxDim) return bitmap
         val ratio = minOf(
-            MAX_ARTWORK_PX.toFloat() / bitmap.width,
-            MAX_ARTWORK_PX.toFloat() / bitmap.height,
+            maxDim.toFloat() / bitmap.width,
+            maxDim.toFloat() / bitmap.height,
         )
         val width = (bitmap.width * ratio).toInt().coerceAtLeast(1)
         val height = (bitmap.height * ratio).toInt().coerceAtLeast(1)

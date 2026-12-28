@@ -1672,6 +1672,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 mapTileCacheCount = tileStats.fileCount,
                 mapTileCacheBytes = tileStats.totalBytes,
                 mapMemoryTileLimit = tileStats.memoryLimit,
+                mapLastRouteDiagnostic = tileStats.lastRouteDiagnostic,
                 offlineCityCount = offlineAreaRepository.cityPacks.value.size,
                 offlineWeatherHours = weatherCacheHours,
                 autoCachedStreetCount = offlineAreaRepository.autoCachedCount.value,

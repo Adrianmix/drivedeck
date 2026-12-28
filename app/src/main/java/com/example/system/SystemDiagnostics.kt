@@ -48,6 +48,7 @@ data class SystemDiagnosticsState(
     val mapTileCacheCount: Int = 0,
     val mapTileCacheBytes: Long = 0L,
     val mapMemoryTileLimit: Int = 0,
+    val mapLastRouteDiagnostic: String = "",
     val offlineCityCount: Int = 0,
     val offlineWeatherHours: Int = 0,
     val autoCachedStreetCount: Int = 0,
@@ -120,6 +121,9 @@ internal fun formatFullDiagnosticsReport(
     )
     if (system.mapMemoryTileLimit > 0) {
         appendLine("Map memory tile cap: ${system.mapMemoryTileLimit} tiles")
+    }
+    if (system.mapLastRouteDiagnostic.isNotBlank()) {
+        appendLine("Last route check: ${system.mapLastRouteDiagnostic}")
     }
     appendLine("Offline city packs: ${system.offlineCityCount}")
     appendLine("Offline weather cache: ${system.offlineWeatherHours}h remaining")

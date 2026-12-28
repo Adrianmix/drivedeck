@@ -6,10 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioManager
+import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -161,6 +164,10 @@ class MediaSessionHelper(
     private var powerampJob: Job? = null
     private var diagnosticsJob: Job? = null
     private var wakePlayerJob: Job? = null
+    private var resumeVerifyJob: Job? = null
+    private var artworkLoadJob: Job? = null
+    private var currentArtMaxDim: Int = 0
+    private var currentArtUriAttempted: String = ""
     private var legacyNotifJob: Job? = null
     private var legacyReceiverRegistered: Boolean = false
     private var legacyBroadcastState: LegacyMediaBroadcastState? = null
@@ -315,6 +322,10 @@ class MediaSessionHelper(
         }
         wakePlayerJob?.cancel()
         wakePlayerJob = null
+        resumeVerifyJob?.cancel()
+        resumeVerifyJob = null
+        artworkLoadJob?.cancel()
+        artworkLoadJob = null
         legacyNotifJob?.cancel()
         legacyNotifJob = null
         unregisterLegacyMediaReceiver()
@@ -376,34 +387,47 @@ class MediaSessionHelper(
 
     fun togglePlayPause() {
         val controller = activeCompatController
+        val wantsPlay = !_state.value.isPlaying
         if (controller != null) {
-            if (_state.value.isPlaying) {
-                controller.transportControls.pause()
+            if (wantsPlay) {
+                runCatching { controller.transportControls.play() }
+                scheduleResumeVerify()
             } else {
-                controller.transportControls.play()
+                resumeVerifyJob?.cancel()
+                wakePlayerJob?.cancel()
+                runCatching { controller.transportControls.pause() }
             }
+            return
+        }
+        val targetPkg = resolveTargetPlayerPackage()
+        if (wantsPlay && PowerampApiHelper.isPowerampPackage(targetPkg)) {
+            PowerampApiHelper.sendTransportCommand(
+                context = appContext,
+                keyCode = KeyEvent.KEYCODE_MEDIA_PLAY,
+                wakeServiceIfStopped = true,
+            )
+            schedulePlayerWakeIfNeeded()
             return
         }
         val notif = LegacyMediaNotificationRepository.state.value
         val intentToSend = if (notif.isActive) {
-            if (_state.value.isPlaying) {
-                notif.pauseIntent ?: notif.playPauseIntent
-            } else {
+            if (wantsPlay) {
                 notif.playIntent ?: notif.playPauseIntent
+            } else {
+                notif.pauseIntent ?: notif.playPauseIntent
             }
         } else {
             null
         }
         if (intentToSend != null && sendPendingIntentSafely(intentToSend)) {
-            if (!_state.value.isPlaying) schedulePlayerWakeIfNeeded()
+            if (wantsPlay) schedulePlayerWakeIfNeeded()
             return
         }
-        val keyCode = if (_state.value.isPlaying) {
-            KeyEvent.KEYCODE_MEDIA_PAUSE
-        } else {
+        val keyCode = if (wantsPlay) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+        } else {
+            KeyEvent.KEYCODE_MEDIA_PAUSE
         }
-        val wantsPlay = !_state.value.isPlaying
         dispatchSmartFallbackCommand(keyCode = keyCode, allowWakeLaunch = wantsPlay)
     }
 
@@ -411,7 +435,18 @@ class MediaSessionHelper(
         if (_state.value.isPlaying) return
         val controller = activeCompatController
         if (controller != null) {
-            controller.transportControls.play()
+            runCatching { controller.transportControls.play() }
+            scheduleResumeVerify()
+            return
+        }
+        val targetPkg = resolveTargetPlayerPackage()
+        if (PowerampApiHelper.isPowerampPackage(targetPkg)) {
+            PowerampApiHelper.sendTransportCommand(
+                context = appContext,
+                keyCode = KeyEvent.KEYCODE_MEDIA_PLAY,
+                wakeServiceIfStopped = true,
+            )
+            schedulePlayerWakeIfNeeded()
             return
         }
         val notif = LegacyMediaNotificationRepository.state.value
@@ -463,7 +498,11 @@ class MediaSessionHelper(
     private fun dispatchSmartFallbackCommand(keyCode: Int, allowWakeLaunch: Boolean) {
         val targetPkg = resolveTargetPlayerPackage()
         if (PowerampApiHelper.isPowerampPackage(targetPkg)) {
-            PowerampApiHelper.sendTransportCommand(appContext, keyCode)
+            PowerampApiHelper.sendTransportCommand(
+                context = appContext,
+                keyCode = keyCode,
+                wakeServiceIfStopped = allowWakeLaunch,
+            )
         }
         if (targetPkg.isNotBlank()) {
             LegacyMediaFallback.sendTargetedMediaButton(appContext, targetPkg, keyCode)
@@ -478,6 +517,31 @@ class MediaSessionHelper(
         }
     }
 
+    /**
+     * Handles players (notably Poweramp) that keep a stopped/stale MediaSession alive briefly
+     * after pause or tear it down right after receiving play(): verifies playback actually started
+     * and escalates to Poweramp's API receiver/service + optional wake launch if still paused.
+     */
+    private fun scheduleResumeVerify() {
+        val targetPkg = resolveTargetPlayerPackage()
+        if (targetPkg.isBlank()) return
+        resumeVerifyJob?.cancel()
+        resumeVerifyJob = scope.launch {
+            delay(RESUME_VERIFY_DELAY_MS)
+            if (_state.value.isPlaying || _state.value.isBuffering) return@launch
+            if (PowerampApiHelper.isPowerampPackage(targetPkg)) {
+                PowerampApiHelper.sendTransportCommand(
+                    context = appContext,
+                    keyCode = KeyEvent.KEYCODE_MEDIA_PLAY,
+                    wakeServiceIfStopped = true,
+                )
+            } else {
+                LegacyMediaFallback.sendTargetedMediaButton(appContext, targetPkg, KeyEvent.KEYCODE_MEDIA_PLAY)
+            }
+            schedulePlayerWakeIfNeeded()
+        }
+    }
+
     private fun schedulePlayerWakeIfNeeded() {
         if (!autoWakePlayerEnabled) return
         val targetPkg = resolveTargetPlayerPackage()
@@ -485,7 +549,7 @@ class MediaSessionHelper(
         wakePlayerJob?.cancel()
         wakePlayerJob = scope.launch {
             delay(AUTO_WAKE_DELAY_MS)
-            if (_state.value.isPlaying || activeCompatController != null) return@launch
+            if (_state.value.isPlaying || _state.value.isBuffering) return@launch
             val launchIntent = runCatching {
                 packageManager.getLaunchIntentForPackage(targetPkg)
             }.getOrNull() ?: return@launch
@@ -495,17 +559,20 @@ class MediaSessionHelper(
             )
             runCatching { appContext.startActivity(launchIntent) }
             delay(AUTO_WAKE_POST_LAUNCH_DELAY_MS)
-            if (_state.value.isPlaying) return@launch
+            if (_state.value.isPlaying || _state.value.isBuffering) return@launch
             val controller = activeCompatController
             if (controller != null) {
                 runCatching { controller.transportControls.play() }
-            } else {
-                if (PowerampApiHelper.isPowerampPackage(targetPkg)) {
-                    PowerampApiHelper.sendTransportCommand(appContext, KeyEvent.KEYCODE_MEDIA_PLAY)
-                }
-                LegacyMediaFallback.sendTargetedMediaButton(appContext, targetPkg, KeyEvent.KEYCODE_MEDIA_PLAY)
-                LegacyMediaFallback.sendLegacyMusicServiceCommand(appContext, targetPkg, LegacyMediaFallback.CMD_PLAY)
             }
+            if (PowerampApiHelper.isPowerampPackage(targetPkg)) {
+                PowerampApiHelper.sendTransportCommand(
+                    context = appContext,
+                    keyCode = KeyEvent.KEYCODE_MEDIA_PLAY,
+                    wakeServiceIfStopped = true,
+                )
+            }
+            LegacyMediaFallback.sendTargetedMediaButton(appContext, targetPkg, KeyEvent.KEYCODE_MEDIA_PLAY)
+            LegacyMediaFallback.sendLegacyMusicServiceCommand(appContext, targetPkg, LegacyMediaFallback.CMD_PLAY)
         }
     }
 
@@ -1153,6 +1220,12 @@ class MediaSessionHelper(
         queueRetryJob = null
         powerampJob?.cancel()
         powerampJob = null
+        resumeVerifyJob?.cancel()
+        resumeVerifyJob = null
+        artworkLoadJob?.cancel()
+        artworkLoadJob = null
+        currentArtMaxDim = 0
+        currentArtUriAttempted = ""
         disconnectMediaBrowser()
         activeCompatController?.let { controller ->
             runCatching { controller.unregisterCallback(controllerCallback) }
@@ -1188,21 +1261,65 @@ class MediaSessionHelper(
         val duration = metadata?.getLong(MediaMetadataCompat.METADATA_KEY_DURATION)
             ?.coerceAtLeast(0L) ?: 0L
 
-        val rawBitmap = metadata?.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART)
-            ?: metadata?.getBitmap(MediaMetadataCompat.METADATA_KEY_ART)
-            ?: metadata?.getBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON)
-
-        val scaledArt = rawBitmap?.let { scaleDownArtwork(it) }
-        val artAccent = scaledArt?.let { extractAccentColorArgb(it) }
-
         val newTrackKey = "$title|$artist|$album|$duration"
         val previousDuration = _state.value.durationMs
         val hadTrackBefore = currentTrackKey.isNotEmpty()
         val hasTrackInfo = title.isNotBlank() || duration > 0L
         val trackChanged = hadTrackBefore && hasTrackInfo && newTrackKey != currentTrackKey
+        if (trackChanged) {
+            currentArtMaxDim = 0
+            currentArtUriAttempted = ""
+            artworkLoadJob?.cancel()
+            artworkLoadJob = null
+        }
         if (hasTrackInfo) {
             currentTrackKey = newTrackKey
         }
+
+        // Compare all bitmap candidates across compat & platform metadata and pick the sharpest one.
+        val platformMeta = runCatching { activePlatformController?.metadata }.getOrNull()
+        val candidateBitmap = selectLargestArtworkBitmap(metadata, platformMeta)
+        val rawMaxDim = candidateBitmap?.let { maxOf(it.width, it.height) } ?: 0
+
+        val notifFallback = LegacyMediaNotificationRepository.state.value
+        val notifMatchesTrack = notifFallback.isActive &&
+            notifFallback.packageName == _state.value.sourcePackage &&
+            title.isNotBlank() &&
+            notifFallback.title.equals(title, ignoreCase = true)
+        val notifArt = if (notifMatchesTrack) notifFallback.albumArt else null
+        val notifArtMaxDim = notifArt?.let { maxOf(it.width, it.height) } ?: 0
+
+        val existingArt = if (!trackChanged && hasTrackInfo) _state.value.albumArt else null
+        val existingAccent = if (!trackChanged && hasTrackInfo) _state.value.artAccentColorArgb else null
+
+        val chosenImageArt: ImageBitmap?
+        val chosenAccent: Int?
+        val chosenMaxDim: Int
+        when {
+            candidateBitmap != null && rawMaxDim >= notifArtMaxDim &&
+                (existingArt == null || rawMaxDim >= currentArtMaxDim) -> {
+                val scaled = scaleDownArtwork(candidateBitmap)
+                chosenImageArt = scaled.asImageBitmap()
+                chosenAccent = extractAccentColorArgb(scaled)
+                chosenMaxDim = maxOf(scaled.width, scaled.height)
+            }
+            notifArt != null && (existingArt == null || notifArtMaxDim > currentArtMaxDim) -> {
+                chosenImageArt = notifArt
+                chosenAccent = notifFallback.artAccentColorArgb ?: existingAccent
+                chosenMaxDim = notifArtMaxDim
+            }
+            existingArt != null -> {
+                chosenImageArt = existingArt
+                chosenAccent = existingAccent
+                chosenMaxDim = currentArtMaxDim
+            }
+            else -> {
+                chosenImageArt = null
+                chosenAccent = null
+                chosenMaxDim = 0
+            }
+        }
+        currentArtMaxDim = chosenMaxDim
 
         val controllerState = activeCompatController?.playbackState
         var overridePositionMs: Long? = null
@@ -1259,11 +1376,22 @@ class MediaSessionHelper(
                 album = album,
                 durationMs = duration,
                 positionMs = overridePositionMs ?: if (duration > 0L) current.positionMs.coerceIn(0L, duration) else current.positionMs,
-                albumArt = scaledArt?.asImageBitmap(),
-                artAccentColorArgb = artAccent,
+                albumArt = chosenImageArt,
+                artAccentColorArgb = chosenAccent,
                 canSeek = duration > 0L && (supportsSeek || current.canSeek),
                 trackHistory = trackHistoryList,
             )
+        }
+
+        // Players like jetAudio often supply a tiny thumbnail bitmap alongside a high-res content URI.
+        val uriCandidates = collectArtworkUriCandidates(metadata, platformMeta)
+        if (uriCandidates.isNotEmpty() && chosenMaxDim < HIGH_RES_ART_THRESHOLD_PX) {
+            val signature = uriCandidates.joinToString("|")
+            if (signature != currentArtUriAttempted) {
+                currentArtUriAttempted = signature
+                val targetKey = currentTrackKey
+                loadHigherResArtworkFromUris(uriCandidates, targetKey, chosenMaxDim)
+            }
         }
 
         if (_state.value.queue.isEmpty()) {
@@ -1276,6 +1404,114 @@ class MediaSessionHelper(
             startTicker()
         }
     }
+
+    private fun selectLargestArtworkBitmap(
+        compatMeta: MediaMetadataCompat?,
+        platformMeta: MediaMetadata?,
+    ): Bitmap? {
+        val candidates = ArrayList<Bitmap>(6)
+        if (compatMeta != null) {
+            runCatching { compatMeta.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART) }.getOrNull()?.let(candidates::add)
+            runCatching { compatMeta.getBitmap(MediaMetadataCompat.METADATA_KEY_ART) }.getOrNull()?.let(candidates::add)
+            runCatching { compatMeta.getBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON) }.getOrNull()?.let(candidates::add)
+        }
+        if (platformMeta != null) {
+            runCatching { platformMeta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) }.getOrNull()?.let(candidates::add)
+            runCatching { platformMeta.getBitmap(MediaMetadata.METADATA_KEY_ART) }.getOrNull()?.let(candidates::add)
+            runCatching { platformMeta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON) }.getOrNull()?.let(candidates::add)
+        }
+        return candidates.maxByOrNull { it.width.toLong() * it.height.toLong() }
+    }
+
+    private fun collectArtworkUriCandidates(
+        compatMeta: MediaMetadataCompat?,
+        platformMeta: MediaMetadata?,
+    ): List<String> = buildList {
+        fun addIfLocal(raw: String?) {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return
+            if (trimmed.startsWith("content://", ignoreCase = true) ||
+                trimmed.startsWith("file://", ignoreCase = true) ||
+                trimmed.startsWith("android.resource://", ignoreCase = true)
+            ) {
+                if (!contains(trimmed)) add(trimmed)
+            }
+        }
+        if (compatMeta != null) {
+            addIfLocal(compatMeta.getString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI))
+            addIfLocal(compatMeta.getString(MediaMetadataCompat.METADATA_KEY_ART_URI))
+            addIfLocal(compatMeta.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI))
+        }
+        if (platformMeta != null) {
+            addIfLocal(platformMeta.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI))
+            addIfLocal(platformMeta.getString(MediaMetadata.METADATA_KEY_ART_URI))
+            addIfLocal(platformMeta.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI))
+        }
+    }
+
+    private fun loadHigherResArtworkFromUris(
+        uriStrings: List<String>,
+        expectedTrackKey: String,
+        currentBestMaxDim: Int,
+    ) {
+        artworkLoadJob?.cancel()
+        artworkLoadJob = scope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                var bestBitmap: Bitmap? = null
+                var bestMaxDim = currentBestMaxDim
+                for (uriStr in uriStrings) {
+                    val bmp = decodeScaledBitmapFromLocalUri(uriStr, maxArtworkPx) ?: continue
+                    val maxDim = maxOf(bmp.width, bmp.height)
+                    if (maxDim > bestMaxDim) {
+                        bestBitmap = bmp
+                        bestMaxDim = maxDim
+                    } else if (bmp !== bestBitmap) {
+                        bmp.recycle()
+                    }
+                    if (bestMaxDim >= HIGH_RES_ART_THRESHOLD_PX) break
+                }
+                bestBitmap?.let { bmp ->
+                    val scaled = scaleDownArtwork(bmp)
+                    scaled to extractAccentColorArgb(scaled)
+                }
+            } ?: return@launch
+            if (currentTrackKey != expectedTrackKey) return@launch
+            val (bitmap, accent) = loaded
+            val newMaxDim = maxOf(bitmap.width, bitmap.height)
+            if (newMaxDim <= currentArtMaxDim) return@launch
+            currentArtMaxDim = newMaxDim
+            _state.update { current ->
+                current.copy(
+                    albumArt = bitmap.asImageBitmap(),
+                    artAccentColorArgb = accent ?: current.artAccentColorArgb,
+                )
+            }
+        }
+    }
+
+    private fun decodeScaledBitmapFromLocalUri(uriString: String, maxDim: Int): Bitmap? = runCatching {
+        val uri = Uri.parse(uriString)
+        val resolver = appContext.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, bounds)
+        }
+        val origW = bounds.outWidth
+        val origH = bounds.outHeight
+        if (origW <= 0 || origH <= 0) return@runCatching null
+
+        var inSampleSize = 1
+        while ((origW / (inSampleSize * 2)) >= maxDim && (origH / (inSampleSize * 2)) >= maxDim) {
+            inSampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        resolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        }
+    }.getOrNull()
 
     private fun applyPlaybackState(playbackState: PlaybackStateCompat?) {
         val stateCode = playbackState?.state ?: PlaybackStateCompat.STATE_NONE
@@ -1907,13 +2143,15 @@ class MediaSessionHelper(
     }
 
     companion object {
-        private const val MAX_ARTWORK_PX = 384
-        private const val LOW_RAM_ARTWORK_PX = 256
+        private const val MAX_ARTWORK_PX = 512
+        private const val LOW_RAM_ARTWORK_PX = 320
+        private const val HIGH_RES_ART_THRESHOLD_PX = 420
         private const val SOURCE_ICON_PX = 72
         const val MAX_QUEUE_ITEMS = 500
         private const val MAX_BROWSER_DEPTH = 2
         private const val MAX_PREFERRED_BRANCHES = 3
         private val QUEUE_RETRY_DELAYS_MS = longArrayOf(350L, 750L)
+        private const val RESUME_VERIFY_DELAY_MS = 650L
         private const val AUTO_WAKE_DELAY_MS = 1_400L
         private const val AUTO_WAKE_POST_LAUNCH_DELAY_MS = 1_100L
         private val PREFERRED_BROWSE_KEYWORDS = listOf(

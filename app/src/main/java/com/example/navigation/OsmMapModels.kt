@@ -90,6 +90,7 @@ data class OsmTileCacheStats(
     val totalBytes: Long = 0L,
     val activeTileSource: String = "Idle",
     val memoryLimit: Int = 0,
+    val lastRouteDiagnostic: String = "",
 )
 
 /**
@@ -521,13 +522,254 @@ object OsmMapMath {
     }
 
     /**
-     * Extracts a semantic "no route" signal from OSRM or Valhalla error JSON so the UI can tell
-     * the driver there is no drivable path instead of blaming internet or VPN connectivity.
+     * Parses a BRouter GeoJSON FeatureCollection response (`profile=car-fast&format=geojson&timode=3`)
+     * so driving directions still work when both OSRM and Valhalla mirrors are unreachable or blocked.
+     */
+    fun parseBrouterRoute(
+        json: String,
+        destinationName: String,
+        destination: GeoPoint,
+    ): ActiveOsmRoute? = runCatching {
+        val root = JSONObject(json)
+        val features = root.optJSONArray("features") ?: return@runCatching null
+        val feature = features.optJSONObject(0) ?: return@runCatching null
+        val coordsArr = feature.optJSONObject("geometry")?.optJSONArray("coordinates")
+            ?: return@runCatching null
+
+        val polyline = ArrayList<GeoPoint>(coordsArr.length())
+        for (i in 0 until coordsArr.length()) {
+            val pair = coordsArr.optJSONArray(i) ?: continue
+            if (pair.length() < 2) continue
+            val lon = pair.optDouble(0, Double.NaN)
+            val lat = pair.optDouble(1, Double.NaN)
+            if (lat.isFinite() && lon.isFinite()) {
+                polyline.add(GeoPoint(lat, lon))
+            }
+        }
+        if (polyline.size < 2) return@runCatching null
+
+        val props = feature.optJSONObject("properties")
+        val rawDist = props?.optString("track-length")?.toDoubleOrNull()
+        val rawDur = props?.optString("total-time")?.toDoubleOrNull()
+
+        var computedDistM = 0.0
+        for (i in 0 until polyline.size - 1) {
+            computedDistM += haversineMeters(polyline[i], polyline[i + 1])
+        }
+        val totalDistance = if (rawDist != null && rawDist.isFinite() && rawDist > 0.0) {
+            rawDist
+        } else {
+            computedDistM
+        }
+        val totalDuration = if (rawDur != null && rawDur.isFinite() && rawDur > 0.0) {
+            rawDur
+        } else {
+            (totalDistance / 11.1).coerceAtLeast(30.0) // ~40 km/h urban/mixed fallback estimate
+        }
+        val avgSpeedMps = if (totalDuration > 0.0) (totalDistance / totalDuration).coerceAtLeast(1.0) else 11.1
+
+        val steps = ArrayList<RouteStep>()
+        val voiceHints = props?.optJSONArray("voicehints")
+        if (voiceHints != null && voiceHints.length() > 0) {
+            val parsedHints = ArrayList<Triple<Int, Int, Int>>() // (coordIdx, cmd, exit)
+            for (i in 0 until voiceHints.length()) {
+                val hint = voiceHints.optJSONArray(i) ?: continue
+                if (hint.length() < 2) continue
+                val idx = hint.optInt(0, -1)
+                val cmd = hint.optInt(1, 0)
+                val exit = if (hint.length() >= 4) hint.optInt(3, 0) else 0
+                if (idx in polyline.indices) {
+                    parsedHints.add(Triple(idx, cmd, exit))
+                }
+            }
+            if (parsedHints.isNotEmpty()) {
+                // Ensure a DEPART step at the start.
+                if (parsedHints.first().first > 0) {
+                    val firstHintDist = polylineDistanceBetween(polyline, 0, parsedHints.first().first)
+                    steps.add(
+                        RouteStep(
+                            instruction = "Start driving",
+                            roadName = "",
+                            distanceMeters = firstHintDist,
+                            durationSeconds = firstHintDist / avgSpeedMps,
+                            maneuver = ManeuverType.DEPART,
+                            location = polyline.first(),
+                        ),
+                    )
+                }
+                for (h in parsedHints.indices) {
+                    val (idx, cmd, exit) = parsedHints[h]
+                    val nextIdx = parsedHints.getOrNull(h + 1)?.first ?: polyline.lastIndex
+                    val segDist = polylineDistanceBetween(polyline, idx, nextIdx)
+                    val mv = mapBrouterVoiceHint(cmd)
+                    steps.add(
+                        RouteStep(
+                            instruction = buildBrouterInstruction(cmd, exit),
+                            roadName = "",
+                            distanceMeters = segDist,
+                            durationSeconds = segDist / avgSpeedMps,
+                            maneuver = mv,
+                            location = polyline[idx],
+                        ),
+                    )
+                }
+            }
+        }
+
+        // Fallback to clean depart / geometric turns / arrive if voicehints are absent.
+        if (steps.isEmpty()) {
+            steps.add(
+                RouteStep(
+                    instruction = "Start driving",
+                    roadName = "",
+                    distanceMeters = totalDistance,
+                    durationSeconds = totalDuration,
+                    maneuver = ManeuverType.DEPART,
+                    location = polyline.first(),
+                ),
+            )
+            steps.addAll(buildGeometricTurnSteps(polyline, avgSpeedMps))
+        }
+
+        if (steps.lastOrNull()?.maneuver != ManeuverType.ARRIVE) {
+            steps.add(
+                RouteStep(
+                    instruction = "Arrive at ${destinationName.trim().ifBlank { "destination" }}",
+                    roadName = "",
+                    distanceMeters = 0.0,
+                    durationSeconds = 0.0,
+                    maneuver = ManeuverType.ARRIVE,
+                    location = polyline.last(),
+                ),
+            )
+        }
+
+        ActiveOsmRoute(
+            destinationName = destinationName.trim().ifBlank { "Destination" },
+            destination = destination,
+            totalDistanceMeters = totalDistance,
+            totalDurationSeconds = totalDuration,
+            polyline = polyline,
+            steps = steps,
+        )
+    }.getOrNull()
+
+    fun mapBrouterVoiceHint(cmd: Int): ManeuverType = when (cmd) {
+        2 -> ManeuverType.TURN_LEFT
+        3, 8 -> ManeuverType.SLIGHT_LEFT
+        4 -> ManeuverType.SHARP_LEFT
+        5 -> ManeuverType.TURN_RIGHT
+        6, 9 -> ManeuverType.SLIGHT_RIGHT
+        7 -> ManeuverType.SHARP_RIGHT
+        10, 11, 15 -> ManeuverType.UTURN
+        13, 14 -> ManeuverType.ROUNDABOUT
+        100 -> ManeuverType.ARRIVE
+        else -> ManeuverType.STRAIGHT
+    }
+
+    private fun buildBrouterInstruction(cmd: Int, exit: Int): String = when (cmd) {
+        2 -> "Turn left"
+        3 -> "Slight left"
+        4 -> "Sharp left"
+        5 -> "Turn right"
+        6 -> "Slight right"
+        7 -> "Sharp right"
+        8 -> "Keep left"
+        9 -> "Keep right"
+        10, 11, 15 -> "Make a U-turn"
+        13, 14 -> if (exit > 0) "Take exit $exit at the roundabout" else "Enter the roundabout"
+        100 -> "Arrive at destination"
+        else -> "Continue straight"
+    }
+
+    private fun polylineDistanceBetween(polyline: List<GeoPoint>, startIdx: Int, endIdx: Int): Double {
+        if (polyline.size < 2 || endIdx <= startIdx) return 0.0
+        val lo = startIdx.coerceIn(0, polyline.lastIndex)
+        val hi = endIdx.coerceIn(lo, polyline.lastIndex)
+        var sum = 0.0
+        for (i in lo until hi) {
+            sum += haversineMeters(polyline[i], polyline[i + 1])
+        }
+        return sum
+    }
+
+    private fun buildGeometricTurnSteps(polyline: List<GeoPoint>, avgSpeedMps: Double): List<RouteStep> {
+        if (polyline.size < 3) return emptyList()
+        val turns = ArrayList<RouteStep>()
+        var lastTurnIdx = 0
+        for (i in 1 until polyline.lastIndex) {
+            val prev = polyline[(i - 1).coerceAtLeast(0)]
+            val curr = polyline[i]
+            val next = polyline[i + 1]
+            if (haversineMeters(polyline[lastTurnIdx], curr) < 90.0) continue
+            if (haversineMeters(prev, curr) < 12.0 || haversineMeters(curr, next) < 12.0) continue
+            val inBearing = bearingDegrees(prev, curr)
+            val outBearing = bearingDegrees(curr, next)
+            val delta = shortestAngleTarget(inBearing, outBearing) - inBearing
+            val absDelta = abs(delta)
+            if (absDelta < 38f) continue
+            val (mv, label) = when {
+                absDelta >= 140f -> ManeuverType.UTURN to "Make a U-turn"
+                delta <= -110f -> ManeuverType.SHARP_LEFT to "Sharp left"
+                delta <= -55f -> ManeuverType.TURN_LEFT to "Turn left"
+                delta < 0f -> ManeuverType.SLIGHT_LEFT to "Slight left"
+                delta >= 110f -> ManeuverType.SHARP_RIGHT to "Sharp right"
+                delta >= 55f -> ManeuverType.TURN_RIGHT to "Turn right"
+                else -> ManeuverType.SLIGHT_RIGHT to "Slight right"
+            }
+            val segDist = polylineDistanceBetween(polyline, lastTurnIdx, i)
+            turns.add(
+                RouteStep(
+                    instruction = label,
+                    roadName = "",
+                    distanceMeters = segDist,
+                    durationSeconds = segDist / avgSpeedMps,
+                    maneuver = mv,
+                    location = curr,
+                ),
+            )
+            lastTurnIdx = i
+            if (turns.size >= 40) break
+        }
+        return turns
+    }
+
+    /**
+     * Converts a raw Java network exception reason into a short, user-readable label
+     * (never blaming VPN blindly when DNS, TLS, timeout, or connection reset happened).
+     */
+    fun summarizeNetworkError(reason: String?): String {
+        val raw = reason?.trim().orEmpty()
+        if (raw.isEmpty()) return ""
+        val lower = raw.lowercase(Locale.US)
+        return when {
+            lower.contains("unknownhost") -> "DNS lookup failed"
+            lower.contains("sockettimeout") || lower.contains("timeout") -> "Timed out"
+            lower.contains("ssl") || lower.contains("cert") || lower.contains("handshake") -> "SSL/TLS error"
+            lower.contains("connectexception") || lower.contains("econnrefused") -> "Connection refused"
+            lower.contains("reset") || lower.contains("eofexception") || lower.contains("broken pipe") -> "Connection reset"
+            lower.contains("network is unreachable") || lower.contains("enetunreach") -> "Network unreachable"
+            else -> raw.substringBefore(':').take(32)
+        }
+    }
+
+    /**
+     * Extracts a semantic "no route" signal from OSRM, Valhalla, or BRouter error responses so the
+     * UI can tell the driver there is no drivable path instead of blaming internet connectivity.
      */
     fun isNoRouteResponse(json: String?): Boolean {
         if (json.isNullOrBlank()) return false
+        val trimmed = json.trim()
+        if (trimmed.contains("target island", ignoreCase = true) ||
+            trimmed.contains("not mapped", ignoreCase = true) ||
+            trimmed.contains("no route", ignoreCase = true) ||
+            trimmed.contains("from-position not mapped", ignoreCase = true) ||
+            trimmed.contains("to-position not mapped", ignoreCase = true)
+        ) {
+            return true
+        }
         return runCatching {
-            val obj = JSONObject(json)
+            val obj = JSONObject(trimmed)
             val osrmCode = obj.optString("code")
             if (osrmCode.equals("NoRoute", ignoreCase = true) ||
                 osrmCode.equals("NoSegment", ignoreCase = true)

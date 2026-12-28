@@ -4,6 +4,20 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.28] (versionCode 40) — 2026-12-28
+
+Resilient turn-by-turn routing with BRouter & real failure diagnostics, reliable Poweramp resume after pause, and sharper album art for jetAudio and other players.
+
+### Added
+- **Independent BRouter Routing Engine (`brouter.de`):** Added keyless `GET /brouter` (`profile=car-fast&format=geojson&timode=3`) alongside **OSRM** (`routing.openstreetmap.de` & `router.project-osrm.org`) and **Valhalla** (`valhalla1.openstreetmap.de`), with full `VoiceHint` decoding and geometric turn-step fallback so driving directions survive single-host blocks or timeouts.
+- **Valhalla `GET` Fallback:** When a carrier, proxy, or VPN drops `POST` bodies, DriveDeck automatically retries Valhalla via `GET /route?json=...`.
+- **Last Route Check in Diagnostics:** Added per-endpoint routing diagnostics (e.g., `OSRM(.de): HTTP 403 · OSRM(.org): Timed out · Valhalla: DNS lookup failed · BRouter: OK`) to **App Settings → Diagnostics → Map & Offline Cache** and the copyable full diagnostics report.
+
+### Fixed
+- **Misleading VPN Routing Errors:** Replaced the generic `"Check connection or VPN"` alert with exact short error causes (`DNS lookup failed`, `Timed out`, `SSL/TLS error`, `Connection refused`, `HTTP 429/403`, or `NoRoute`) and pointed users to **Diagnostics** for per-server details.
+- **Poweramp Closing / Unresponsive After Pause:** Added `FLAG_INCLUDE_STOPPED_PACKAGES` and `FLAG_RECEIVER_FOREGROUND` to Poweramp API and legacy media broadcasts, added `PlayerService` wake fallback for `CMD_RESUME`/`CMD_TOGGLE_PLAY_PAUSE`, prioritized Poweramp's API directly when its session disappears, added a 650 ms resume verification check for stale/stopped `MediaSession`s, and added a **Keep Service** tip inside the Diagnostics Poweramp card.
+- **Low-Quality Album Art (jetAudio & Similar Players):** Raised artwork resolution cap to **512 px** (**320 px** on low-RAM units), selected the largest bitmap across `MediaMetadataCompat`, platform `MediaMetadata`, and notification `BigPictureStyle` / `largeIcon` extras, added async high-resolution local URI decoding (`METADATA_KEY_ALBUM_ART_URI` / `ART_URI` / `DISPLAY_ICON_URI`), and preserved existing sharper art during same-track metadata updates.
+
 ## [3.27] (versionCode 39) — 2026-12-28
 
 Reorganized App Settings across all tabs, added 4 new styles (completing 2×3 galleries), unified Shamsi date, added Visualizer Idle Mode toggle, and updated About to point to the open-source GitHub repository.

@@ -599,7 +599,7 @@
     <string name="diagnostics_label_root_id">Root ID</string>
     <string name="diagnostics_label_root_folders">Root folders</string>
     <string name="diagnostics_poweramp_title">Poweramp Data Access</string>
-    <string name="diagnostics_poweramp_hint">If access stays denied, open Poweramp → Settings → Misc and enable external API / data access.</string>
+    <string name="diagnostics_poweramp_hint">If access stays denied, open Poweramp → Settings → Misc and enable external API / data access. If Poweramp closes after pausing, enable Keep Service there too.</string>
     <string name="diagnostics_grant_access">Grant Access</string>
     <string name="diagnostics_not_installed">Not Installed</string>
     <string name="diagnostics_none">None</string>
@@ -753,6 +753,7 @@
     <string name="diagnostics_clear_cache_action">Clear Cache</string>
     <string name="diagnostics_label_map_module">Built-in map module</string>
     <string name="diagnostics_label_tile_source">Active tile source</string>
+    <string name="diagnostics_label_last_route">Last route check</string>
     <string name="diagnostics_label_offline_packs">Offline data</string>
     <string name="diagnostics_label_auto_wake">Auto-wake closed player</string>
     <string name="diagnostics_label_last_player">Last known player</string>
@@ -893,4 +894,9 @@
     <string name="github_repo_url">https://github.com/drivedeck/drivedeck</string>
     <string name="app_settings_github_copied">GitHub link copied</string>
     <string name="cd_copy_github_url">Copy GitHub repository link</string>
+
+    <string name="app_settings_changelog_v3_28_date">2026-12-28</string>
+    <string name="app_settings_changelog_v3_28_item_1">Added keyless BRouter (brouter.de) as an independent 3rd routing engine, Valhalla GET fallback for restrictive proxies/carriers, exact per-endpoint routing failure diagnostics, and clearer error messages instead of generic VPN alerts</string>
+    <string name="app_settings_changelog_v3_28_item_2">Improved Poweramp reliability after pausing by adding stopped-package/foreground broadcast flags, PlayerService wake fallback, and automatic resume verification when a paused MediaSession goes stale or disappears</string>
+    <string name="app_settings_changelog_v3_28_item_3">Upgraded album artwork sharpness for jetAudio and other players (512 px / 320 px low-RAM cap, largest-bitmap selection across compat/platform/notification BigPictureStyle extras, async content-URI upgrade, and no same-track art downgrades)</string>
 </resources>

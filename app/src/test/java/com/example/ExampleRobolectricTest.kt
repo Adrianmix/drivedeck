@@ -493,4 +493,75 @@ class ExampleRobolectricTest {
     assertTrue(OsmMapMath.isNoRouteResponse("""{"error_code":442,"error":"No path could be found"}"""))
     assertTrue(!OsmMapMath.isNoRouteResponse("""{"code":"Ok"}"""))
   }
+
+  @Test
+  fun parsesBrouterRouteAndSummarizesNetworkErrors() {
+    val brouterJson = """
+      {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "LineString",
+              "coordinates": [
+                [51.3890, 35.6892, 1180.0],
+                [51.3890, 35.6915, 1185.0],
+                [51.3920, 35.6915, 1190.0]
+              ]
+            },
+            "properties": {
+              "track-length": "520",
+              "total-time": "48",
+              "voicehints": [
+                [1, 5, 250, 0]
+              ]
+            }
+          }
+        ]
+      }
+    """.trimIndent()
+    val dest = GeoPoint(35.6915, 51.3920)
+    val route = OsmMapMath.parseBrouterRoute(brouterJson, "Test Dest", dest)
+    assertNotNull(route)
+    assertEquals(3, route!!.polyline.size)
+    assertEquals(520.0, route.totalDistanceMeters, 0.1)
+    assertEquals(48.0, route.totalDurationSeconds, 0.1)
+    assertEquals(ManeuverType.DEPART, route.steps.first().maneuver)
+    assertTrue(route.steps.any { it.maneuver == ManeuverType.TURN_RIGHT })
+    assertEquals(ManeuverType.ARRIVE, route.steps.last().maneuver)
+
+    // Geometric turn fallback when voicehints are absent.
+    val noHintsJson = """
+      {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "LineString",
+              "coordinates": [
+                [51.3890, 35.6892],
+                [51.3890, 35.6915],
+                [51.3920, 35.6915]
+              ]
+            },
+            "properties": {
+              "track-length": "520",
+              "total-time": "48"
+            }
+          }
+        ]
+      }
+    """.trimIndent()
+    val geoRoute = OsmMapMath.parseBrouterRoute(noHintsJson, "Geo Dest", dest)
+    assertNotNull(geoRoute)
+    assertTrue(geoRoute!!.steps.any { it.maneuver == ManeuverType.TURN_RIGHT })
+
+    assertEquals("DNS lookup failed", OsmMapMath.summarizeNetworkError("UnknownHostException: brouter.de"))
+    assertEquals("Timed out", OsmMapMath.summarizeNetworkError("SocketTimeoutException: timeout"))
+    assertEquals("SSL/TLS error", OsmMapMath.summarizeNetworkError("SSLHandshakeException: Chain validation failed"))
+    assertEquals("Connection refused", OsmMapMath.summarizeNetworkError("ConnectException: ECONNREFUSED"))
+    assertTrue(OsmMapMath.isNoRouteResponse("target island mode: from-position not mapped in existing datafile"))
+  }
 }
