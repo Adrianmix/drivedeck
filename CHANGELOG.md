@@ -4,6 +4,14 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.31] (versionCode 43) — 2026-12-28
+
+Improves OFF-state switch toggle contrast across all cockpit themes and updates the About GitHub repository URL.
+
+### Fixed
+- **Clearer OFF-State Switch Toggles:** Added a shared `driveDeckSwitchColors()` helper used by all switches in **App Settings** so OFF toggles have a clearly lifted neutral track, crisp outline, and bright thumb instead of blending into the dark card background and looking blocked.
+- **GitHub Repository URL:** Updated `github_repo_url` in **App Settings → About** to `https://github.com/Adrianmix/drivedesk`.
+
 ## [3.30] (versionCode 42) — 2026-12-28
 
 Improves default Home launcher recognition on car head units and prevents automatic playback from stealing the foreground on startup.

@@ -72,6 +72,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -86,6 +87,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -187,10 +189,7 @@ internal fun DisplaySettingsSection(
                 Switch(
                     checked = autoSunsetTheme,
                     onCheckedChange = onToggleAutoSunsetTheme,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    ),
+                    colors = driveDeckSwitchColors(),
                     modifier = Modifier.testTag("settings_auto_sunset_switch"),
                 )
             }
@@ -205,10 +204,7 @@ internal fun DisplaySettingsSection(
                 Switch(
                     checked = fullscreenEnabled,
                     onCheckedChange = onToggleFullscreen,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    ),
+                    colors = driveDeckSwitchColors(),
                     modifier = Modifier.testTag("settings_fullscreen_switch"),
                 )
             }
@@ -654,10 +650,7 @@ internal fun DrivingSettingsSection(
                 Switch(
                     checked = speedLimitAlertSound,
                     onCheckedChange = onToggleSpeedLimitAlertSound,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    ),
+                    colors = driveDeckSwitchColors(),
                     modifier = Modifier.testTag("settings_speed_limit_sound_switch"),
                 )
             }
@@ -673,10 +666,7 @@ internal fun DrivingSettingsSection(
                 Switch(
                     checked = autoShowNavCard,
                     onCheckedChange = onToggleAutoShowNavCard,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    ),
+                    colors = driveDeckSwitchColors(),
                     modifier = Modifier.testTag("settings_auto_show_nav_switch"),
                 )
             }
@@ -691,10 +681,7 @@ internal fun DrivingSettingsSection(
                 Switch(
                     checked = showMapModule,
                     onCheckedChange = onToggleShowMapModule,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    ),
+                    colors = driveDeckSwitchColors(),
                     modifier = Modifier.testTag("settings_show_map_module_switch"),
                 )
             }
@@ -709,10 +696,7 @@ internal fun DrivingSettingsSection(
                 Switch(
                     checked = showPhoneNotifications,
                     onCheckedChange = onToggleShowPhoneNotifications,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    ),
+                    colors = driveDeckSwitchColors(),
                     modifier = Modifier.testTag("settings_phone_notifications_switch"),
                 )
             }
@@ -1153,10 +1137,7 @@ internal fun MediaSettingsSection(
                 Switch(
                     checked = autoPlayOnStart,
                     onCheckedChange = onToggleAutoPlayOnStart,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    ),
+                    colors = driveDeckSwitchColors(),
                     modifier = Modifier.testTag("settings_auto_play_start_switch"),
                 )
             }
@@ -1169,10 +1150,7 @@ internal fun MediaSettingsSection(
                 Switch(
                     checked = btAutoPlay,
                     onCheckedChange = onToggleBtAutoPlay,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    ),
+                    colors = driveDeckSwitchColors(),
                     modifier = Modifier.testTag("settings_bt_auto_play_switch"),
                 )
             }
@@ -1185,10 +1163,7 @@ internal fun MediaSettingsSection(
                 Switch(
                     checked = autoWakePlayer,
                     onCheckedChange = onToggleAutoWakePlayer,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    ),
+                    colors = driveDeckSwitchColors(),
                     modifier = Modifier.testTag("settings_auto_wake_player_switch"),
                 )
             }
@@ -1266,6 +1241,29 @@ internal fun MediaSettingsSection(
     }
 }
 
+/**
+ * Shared high-contrast Switch palette across all 6 cockpit themes in both light and dark modes
+ * so OFF toggles stay clearly readable and tappable instead of blending into the card background.
+ */
+@Composable
+internal fun driveDeckSwitchColors(): SwitchColors {
+    val scheme = MaterialTheme.colorScheme
+    return SwitchDefaults.colors(
+        checkedThumbColor = scheme.onPrimary,
+        checkedTrackColor = scheme.primary,
+        checkedBorderColor = scheme.primary,
+        uncheckedThumbColor = lerp(scheme.onSurfaceVariant, scheme.onSurface, 0.35f),
+        uncheckedTrackColor = lerp(scheme.surface, scheme.onSurface, 0.12f),
+        uncheckedBorderColor = lerp(scheme.onSurfaceVariant, scheme.onSurface, 0.15f).copy(alpha = 0.75f),
+        disabledCheckedThumbColor = scheme.onPrimary.copy(alpha = 0.55f),
+        disabledCheckedTrackColor = scheme.primary.copy(alpha = 0.35f),
+        disabledCheckedBorderColor = scheme.primary.copy(alpha = 0.35f),
+        disabledUncheckedThumbColor = scheme.onSurfaceVariant.copy(alpha = 0.38f),
+        disabledUncheckedTrackColor = scheme.surfaceVariant.copy(alpha = 0.45f),
+        disabledUncheckedBorderColor = scheme.outline.copy(alpha = 0.4f),
+    )
+}
+
 @Composable
 private fun PlayerControlToggleRow(
     icon: ImageVector,
@@ -1282,10 +1280,7 @@ private fun PlayerControlToggleRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary,
-            ),
+            colors = driveDeckSwitchColors(),
             modifier = Modifier.testTag(testTag),
         )
     }
@@ -1433,10 +1428,7 @@ internal fun SystemSettingsSection(
                 Switch(
                     checked = launchOnBoot,
                     onCheckedChange = onToggleLaunchOnBoot,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    ),
+                    colors = driveDeckSwitchColors(),
                     modifier = Modifier.testTag("settings_launch_on_boot_switch"),
                 )
             }
@@ -1451,10 +1443,7 @@ internal fun SystemSettingsSection(
                 Switch(
                     checked = keepScreenOn,
                     onCheckedChange = onToggleKeepScreenOn,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    ),
+                    colors = driveDeckSwitchColors(),
                     modifier = Modifier.testTag("settings_keep_screen_on_switch"),
                 )
             }
@@ -1470,10 +1459,7 @@ internal fun SystemSettingsSection(
                 Switch(
                     checked = showShamsiDate,
                     onCheckedChange = onToggleShowShamsiDate,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    ),
+                    colors = driveDeckSwitchColors(),
                     modifier = Modifier.testTag("settings_shamsi_date_switch"),
                 )
             }

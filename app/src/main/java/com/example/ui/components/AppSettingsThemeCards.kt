@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -269,10 +268,7 @@ internal fun ThemesSettingsSection(
                 Switch(
                     checked = openNightClockOnStart,
                     onCheckedChange = onToggleOpenNightClockOnStart,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    ),
+                    colors = driveDeckSwitchColors(),
                     modifier = Modifier.testTag("settings_night_clock_on_start_switch"),
                 )
             }

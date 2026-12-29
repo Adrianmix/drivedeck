@@ -892,7 +892,7 @@
     <string name="app_settings_open_source_section">Open Source</string>
     <string name="app_settings_open_source_title">GitHub Repository</string>
     <string name="app_settings_open_source_body">DriveDeck is an open-source project. View source code, releases, and changelogs on GitHub.</string>
-    <string name="github_repo_url">https://github.com/drivedeck/drivedeck</string>
+    <string name="github_repo_url">https://github.com/Adrianmix/drivedesk</string>
     <string name="app_settings_github_copied">GitHub link copied</string>
     <string name="cd_copy_github_url">Copy GitHub repository link</string>
 
