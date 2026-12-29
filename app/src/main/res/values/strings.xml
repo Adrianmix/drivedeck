@@ -742,6 +742,7 @@
     <string name="diagnostics_label_network">Network</string>
     <string name="diagnostics_label_weather">Weather</string>
     <string name="diagnostics_label_network_type">Network type</string>
+    <string name="diagnostics_label_gps_source">GPS source</string>
     <string name="diagnostics_label_coordinates">Coordinates</string>
     <string name="diagnostics_label_altitude">Altitude</string>
     <string name="diagnostics_label_weather_provider">Weather provider</string>

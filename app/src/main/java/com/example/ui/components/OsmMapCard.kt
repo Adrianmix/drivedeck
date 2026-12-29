@@ -87,7 +87,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -168,6 +170,20 @@ private const val NAV_AUTO_RECENTER_DELAY_MS = 5_000L
 private const val GPS_POSITION_GLIDE_MS = 900
 private const val GPS_SNAP_DISTANCE_M = 500.0
 
+@Stable
+class OsmMapSessionState {
+    var lastEnteredRoute: ActiveOsmRoute? = null
+    var hasStartedNavigation: Boolean = false
+    var isDrivingMode: Boolean = false
+    var isFollowingGps: Boolean = true
+    var manualZoomOverride: Boolean = false
+    var isHeadingUp: Boolean = true
+    var savedCenter: GeoPoint? = null
+    var savedZoom: Int? = null
+}
+
+private class MutableGeoRef(var point: GeoPoint)
+
 @Composable
 fun OsmMapCard(
     mapState: OsmMapUiState,
@@ -196,6 +212,7 @@ fun OsmMapCard(
     onOpenExternalNav: () -> Unit,
     openMapSearchNonce: Int = 0,
     onNavigatingChanged: (Boolean) -> Unit = {},
+    sessionState: OsmMapSessionState = remember { OsmMapSessionState() },
     modifier: Modifier = Modifier,
 ) {
     val hasGpsReady = locationSpeed.hasFix || (locationSpeed.latitude != null && locationSpeed.longitude != null)
@@ -224,19 +241,24 @@ fun OsmMapCard(
     val initialGps = remember {
         val lat = locationSpeed.latitude
         val lon = locationSpeed.longitude
-        if (lat != null && lon != null) GeoPoint(lat, lon) else OsmMapMath.DEFAULT_FALLBACK_CENTER
+        sessionState.savedCenter
+            ?: if (lat != null && lon != null) GeoPoint(lat, lon) else OsmMapMath.DEFAULT_FALLBACK_CENTER
+    }
+    val initialZoom = remember {
+        (sessionState.savedZoom ?: OsmMapMath.DEFAULT_ZOOM).coerceIn(OsmMapMath.MIN_ZOOM, OsmMapMath.MAX_ZOOM)
     }
     var center by remember { mutableStateOf(initialGps) }
-    var zoomTarget by remember { mutableIntStateOf(OsmMapMath.DEFAULT_ZOOM) }
-    val zoomAnim = remember { Animatable(OsmMapMath.DEFAULT_ZOOM.toFloat()) }
+    val drawCenterRef = remember { MutableGeoRef(initialGps) }
+    var zoomTarget by remember { mutableIntStateOf(initialZoom) }
+    val zoomAnim = remember { Animatable(initialZoom.toFloat()) }
     val displayZoom = zoomAnim.value.coerceIn(OsmMapMath.MIN_ZOOM.toFloat(), OsmMapMath.MAX_ZOOM.toFloat())
     val tileZoom = displayZoom.roundToInt().coerceIn(OsmMapMath.MIN_ZOOM, OsmMapMath.MAX_ZOOM)
-    var isFollowingGps by remember { mutableStateOf(true) }
-    var isDrivingMode by remember { mutableStateOf(false) }
-    var manualZoomOverride by remember { mutableStateOf(false) }
-    var isHeadingUp by remember { mutableStateOf(true) }
-    var hasStartedNavigation by remember { mutableStateOf(false) }
-    var lastEnteredRoute by remember { mutableStateOf<ActiveOsmRoute?>(null) }
+    var isFollowingGps by remember { mutableStateOf(sessionState.isFollowingGps) }
+    var isDrivingMode by remember { mutableStateOf(sessionState.isDrivingMode) }
+    var manualZoomOverride by remember { mutableStateOf(sessionState.manualZoomOverride) }
+    var isHeadingUp by remember { mutableStateOf(sessionState.isHeadingUp) }
+    var hasStartedNavigation by remember { mutableStateOf(sessionState.hasStartedNavigation) }
+    var lastEnteredRoute by remember { mutableStateOf(sessionState.lastEnteredRoute) }
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
     var isSearchOverlayOpen by remember { mutableStateOf(false) }
     var isInitialMapLoading by remember { mutableStateOf(true) }
@@ -246,6 +268,36 @@ fun OsmMapCard(
     var zoomAnimJob by remember { mutableStateOf<Job?>(null) }
     var mapInteractionNonce by remember { mutableIntStateOf(0) }
     val recenterCountdownAnim = remember { Animatable(0f) }
+
+    // Persist camera/navigation state across Player <-> Map pager disposals.
+    LaunchedEffect(
+        isFollowingGps,
+        isDrivingMode,
+        manualZoomOverride,
+        isHeadingUp,
+        hasStartedNavigation,
+        lastEnteredRoute,
+        center,
+        zoomTarget,
+    ) {
+        sessionState.isFollowingGps = isFollowingGps
+        sessionState.isDrivingMode = isDrivingMode
+        sessionState.manualZoomOverride = manualZoomOverride
+        sessionState.isHeadingUp = isHeadingUp
+        sessionState.hasStartedNavigation = hasStartedNavigation
+        sessionState.lastEnteredRoute = lastEnteredRoute
+        sessionState.savedCenter = center
+        sessionState.savedZoom = zoomTarget
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            cameraAnimJob?.cancel()
+            cameraAnimJob = null
+            zoomAnimJob?.cancel()
+            zoomAnimJob = null
+        }
+    }
 
     LaunchedEffect(openMapSearchNonce) {
         if (openMapSearchNonce > 0) {
@@ -268,26 +320,38 @@ fun OsmMapCard(
     val gpsPoint = remember(currentLat, currentLon) {
         if (currentLat != null && currentLon != null) GeoPoint(currentLat, currentLon) else null
     }
-    var smoothedGpsPoint by remember { mutableStateOf(gpsPoint) }
+    // Drive the 60fps GPS glide strictly inside Canvas draw scope so OsmMapCard does NOT
+    // recompose every frame (only once per GPS fix).
+    var glideStartPoint by remember { mutableStateOf(gpsPoint) }
+    var glideEndPoint by remember { mutableStateOf(gpsPoint) }
+    val glideAnim = remember { Animatable(1f) }
     LaunchedEffect(gpsPoint, isPerfMode) {
         if (gpsPoint == null) {
-            smoothedGpsPoint = null
+            glideStartPoint = null
+            glideEndPoint = null
+            glideAnim.snapTo(1f)
             return@LaunchedEffect
         }
-        val start = smoothedGpsPoint
+        val prevEnd = glideEndPoint
+        val start = if (prevEnd != null) {
+            OsmMapMath.interpolateGeoPoint(glideStartPoint ?: prevEnd, prevEnd, glideAnim.value)
+        } else {
+            null
+        }
         val distM = if (start != null) OsmMapMath.haversineMeters(start, gpsPoint) else Double.MAX_VALUE
         if (start == null || isPerfMode || distM > GPS_SNAP_DISTANCE_M || distM < 0.5) {
-            smoothedGpsPoint = gpsPoint
+            glideStartPoint = gpsPoint
+            glideEndPoint = gpsPoint
+            glideAnim.snapTo(1f)
             return@LaunchedEffect
         }
-        val glide = Animatable(0f)
-        glide.animateTo(
+        glideStartPoint = start
+        glideEndPoint = gpsPoint
+        glideAnim.snapTo(0f)
+        glideAnim.animateTo(
             targetValue = 1f,
             animationSpec = tween(durationMillis = GPS_POSITION_GLIDE_MS, easing = LinearEasing),
-        ) {
-            smoothedGpsPoint = OsmMapMath.interpolateGeoPoint(start, gpsPoint, value)
-        }
-        smoothedGpsPoint = gpsPoint
+        )
     }
     val latestGpsPoint by rememberUpdatedState(gpsPoint)
 
@@ -439,9 +503,9 @@ fun OsmMapCard(
     val latestMapRotation by rememberUpdatedState(mapRotationDeg)
     val latestOnLongPress by rememberUpdatedState(onLongPressMap)
 
-    // Follow the interpolated GPS point so both the dot/arrow and map camera glide smoothly.
-    LaunchedEffect(smoothedGpsPoint, isFollowingGps, isDrivingMode, isCameraAnimating) {
-        val pt = smoothedGpsPoint
+    // Update center once per GPS fix while following (smooth sub-second motion runs inside Canvas).
+    LaunchedEffect(gpsPoint, isFollowingGps, isCameraAnimating) {
+        val pt = gpsPoint
         if (isFollowingGps && pt != null && !isCameraAnimating) {
             center = pt
         }
@@ -559,14 +623,20 @@ fun OsmMapCard(
         }
     }
 
-    // Eagerly prefetch visible tiles for zoomTarget when not mid-glide animation.
-    LaunchedEffect(zoomTarget, center, mapSize, tileScale, autoColors.isDark, isCameraAnimating) {
+    // Eagerly prefetch visible tiles only when crossing a tile boundary (avoids per-frame storms).
+    val centerTileX = remember(center, zoomTarget) {
+        OsmMapMath.computeTileIndex(OsmMapMath.lonToWorldX(center.lon, zoomTarget))
+    }
+    val centerTileY = remember(center, zoomTarget) {
+        OsmMapMath.computeTileIndex(OsmMapMath.latToWorldY(center.lat, zoomTarget))
+    }
+    LaunchedEffect(zoomTarget, centerTileX, centerTileY, mapSize, tileScale, autoColors.isDark, isCameraAnimating) {
         if (isCameraAnimating || mapSize.width <= 0 || mapSize.height <= 0) return@LaunchedEffect
         prefetchVisibleTilesAt(center, zoomTarget)
     }
 
     // Count cached tiles in the visible viewport without mutating state during Canvas draw.
-    LaunchedEffect(isInitialMapLoading, tileVersion, center, tileZoom, mapSize, tileScale, autoColors.isDark) {
+    LaunchedEffect(isInitialMapLoading, tileVersion, centerTileX, centerTileY, tileZoom, mapSize, tileScale, autoColors.isDark) {
         if (!isInitialMapLoading || mapSize.width <= 0 || mapSize.height <= 0) return@LaunchedEffect
         val centerWorldX = OsmMapMath.lonToWorldX(center.lon, tileZoom)
         val centerWorldY = OsmMapMath.latToWorldY(center.lat, tileZoom)
@@ -679,6 +749,7 @@ fun OsmMapCard(
                     detectTransformGestures { _, pan, gestureZoom, _ ->
                         if (pan != Offset.Zero) {
                             cancelCameraAnimations()
+                            val startCenter = if (isFollowingGps) drawCenterRef.point else latestCenter
                             isFollowingGps = false
                             mapInteractionNonce++
                             val rad = Math.toRadians(latestMapRotation.toDouble())
@@ -688,12 +759,14 @@ fun OsmMapCard(
                             val sy = (-pan.y).toDouble()
                             val dxWorld = (sx * cosR + sy * sinR) / latestEffectiveTileScale
                             val dyWorld = (-sx * sinR + sy * cosR) / latestEffectiveTileScale
-                            center = OsmMapMath.offsetCenterByPixels(
-                                center = latestCenter,
+                            val updated = OsmMapMath.offsetCenterByPixels(
+                                center = startCenter,
                                 dxPx = dxWorld,
                                 dyPx = dyWorld,
                                 zoom = latestTileZoom,
                             )
+                            drawCenterRef.point = updated
+                            center = updated
                         }
                         if (gestureZoom != 1f && gestureZoom > 0f) {
                             cancelCameraAnimations()
@@ -710,12 +783,26 @@ fun OsmMapCard(
         ) {
             @Suppress("UNUSED_VARIABLE")
             val version = tileVersion
+            val gStart = glideStartPoint
+            val gEnd = glideEndPoint
+            val glideFrac = glideAnim.value
+            val smoothedGpsDrawPoint = when {
+                gEnd == null -> null
+                gStart == null || glideFrac >= 1f -> gEnd
+                else -> OsmMapMath.interpolateGeoPoint(gStart, gEnd, glideFrac)
+            }
+            val drawCenter = if (isFollowingGps && !isCameraAnimating && smoothedGpsDrawPoint != null) {
+                smoothedGpsDrawPoint
+            } else {
+                center
+            }
+            drawCenterRef.point = drawCenter
             val viewW = size.width
             val viewH = size.height
             val anchorX = viewW / 2f
             val anchorY = viewH * anchorRatio
-            val centerWorldX = OsmMapMath.lonToWorldX(center.lon, tileZoom)
-            val centerWorldY = OsmMapMath.latToWorldY(center.lat, tileZoom)
+            val centerWorldX = OsmMapMath.lonToWorldX(drawCenter.lon, tileZoom)
+            val centerWorldY = OsmMapMath.latToWorldY(drawCenter.lat, tileZoom)
 
             // Use circular bounding radius when rotated so map corners never expose blank gaps.
             val maxRadiusPx = if (mapRotationDeg % 360f != 0f) {
@@ -828,7 +915,11 @@ fun OsmMapCard(
             withTransform({
                 rotate(degrees = mapRotationDeg, pivot = Offset(anchorX, anchorY))
             }) {
-                val tileFilterQuality = if (isPerfMode || zoomAnim.isRunning) FilterQuality.Low else FilterQuality.High
+                val tileFilterQuality = if (isPerfMode || zoomAnim.isRunning || isCameraAnimating) {
+                    FilterQuality.Low
+                } else {
+                    FilterQuality.Medium
+                }
                 for (ty in minTileY..maxTileY) {
                     if (!OsmMapMath.isValidTileY(ty, tileZoom)) continue
                     val screenY = ((ty * OsmMapMath.TILE_SIZE_PX - centerWorldY) * effectiveTileScale + anchorY).roundToInt()
@@ -913,7 +1004,7 @@ fun OsmMapCard(
             }
 
             // Draw the vehicle puck in screen space so the arrowhead always matches the rotated map.
-            val puckWorldPoint = smoothedGpsPoint ?: if (isDrivingMode && activeRoute != null) {
+            val puckWorldPoint = smoothedGpsDrawPoint ?: if (isDrivingMode && activeRoute != null) {
                 activeRoute.polyline.firstOrNull()
             } else {
                 null

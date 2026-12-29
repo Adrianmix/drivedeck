@@ -75,6 +75,8 @@ data class LocationSpeedState(
     val isMoving: Boolean = false,
     val hasFix: Boolean = false,
     val gpsStatus: GpsStatus = GpsStatus.SEARCHING,
+    val locationProvider: String = "",
+    val locationAccuracyMeters: Float? = null,
 )
 
 class SpeedometerTracker(context: Context) {
@@ -89,20 +91,31 @@ class SpeedometerTracker(context: Context) {
     val state: StateFlow<LocationSpeedState> = _state.asStateFlow()
 
     private var isTracking = false
+    private var isDesiredTracking = false
     private var usingFused = false
     private var isHydrated = false
     private var lastTripLocation: Location? = null
     private var lastUpdateTimestampMs: Long = 0L
+    private var lastAcceptedLocation: Location? = null
+    private var lastAcceptedIsLive: Boolean = false
 
     private val fusedCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
-            val latest = result.lastLocation ?: return
-            handleLocationUpdate(latest, isLiveUpdate = true)
+            if (!isDesiredTracking) return
+            val locations = result.locations
+            if (locations.isNotEmpty()) {
+                for (loc in locations) {
+                    handleLocationUpdate(loc, isLiveUpdate = true)
+                }
+            } else {
+                result.lastLocation?.let { handleLocationUpdate(it, isLiveUpdate = true) }
+            }
         }
     }
 
     private val legacyListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
+            if (!isDesiredTracking) return
             handleLocationUpdate(location, isLiveUpdate = true)
         }
 
@@ -239,6 +252,7 @@ class SpeedometerTracker(context: Context) {
         }
 
         if (isTracking) return
+        isDesiredTracking = true
         lastUpdateTimestampMs = 0L
 
         val initialStatus = if (isAnyProviderEnabled()) {
@@ -261,7 +275,12 @@ class SpeedometerTracker(context: Context) {
     }
 
     fun stop() {
-        if (!isTracking) return
+        isDesiredTracking = false
+        if (!isTracking) {
+            runCatching { fusedClient.removeLocationUpdates(fusedCallback) }
+            runCatching { locationManager.removeUpdates(legacyListener) }
+            return
+        }
         isTracking = false
         lastUpdateTimestampMs = 0L
         if (usingFused) {
@@ -276,45 +295,67 @@ class SpeedometerTracker(context: Context) {
     private fun startFusedTracking() {
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1_000L)
             .setMinUpdateIntervalMillis(500L)
+            .setMinUpdateDistanceMeters(0f)
+            .setMaxUpdateDelayMillis(1_000L)
             .setWaitForAccurateLocation(false)
             .build()
 
         runCatching {
             fusedClient.lastLocation.addOnSuccessListener { cached ->
-                if (cached != null && !_state.value.hasFix) {
+                if (cached != null && isDesiredTracking && !lastAcceptedIsLive) {
                     handleLocationUpdate(cached, isLiveUpdate = false)
                 }
             }
-            fusedClient.requestLocationUpdates(request, fusedCallback, Looper.getMainLooper())
             usingFused = true
             isTracking = true
+            fusedClient.requestLocationUpdates(request, fusedCallback, Looper.getMainLooper())
+                .addOnFailureListener {
+                    if (!isDesiredTracking) return@addOnFailureListener
+                    runCatching { fusedClient.removeLocationUpdates(fusedCallback) }
+                    usingFused = false
+                    isTracking = false
+                    startLegacyTracking()
+                }
         }.onFailure {
-            startLegacyTracking()
+            runCatching { fusedClient.removeLocationUpdates(fusedCallback) }
+            usingFused = false
+            isTracking = false
+            if (isDesiredTracking) {
+                startLegacyTracking()
+            }
         }
     }
 
     @SuppressLint("MissingPermission")
     private fun startLegacyTracking() {
-        runCatching {
-            val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-            for (provider in providers) {
-                if (locationManager.isProviderEnabled(provider)) {
-                    val cached = locationManager.getLastKnownLocation(provider)
-                    if (cached != null && !_state.value.hasFix) {
+        // Always clear any prior registration for this listener before re-subscribing.
+        runCatching { locationManager.removeUpdates(legacyListener) }
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        var registeredAny = false
+        for (provider in providers) {
+            val enabled = runCatching { locationManager.isProviderEnabled(provider) }.getOrDefault(false)
+            if (!enabled) continue
+            runCatching {
+                locationManager.getLastKnownLocation(provider)?.let { cached ->
+                    if (!lastAcceptedIsLive) {
                         handleLocationUpdate(cached, isLiveUpdate = false)
                     }
-                    locationManager.requestLocationUpdates(
-                        provider,
-                        1_000L,
-                        0f,
-                        legacyListener,
-                        Looper.getMainLooper(),
-                    )
                 }
             }
-            usingFused = false
-            isTracking = true
+            val ok = runCatching {
+                locationManager.requestLocationUpdates(
+                    provider,
+                    1_000L,
+                    0f,
+                    legacyListener,
+                    Looper.getMainLooper(),
+                )
+                true
+            }.getOrDefault(false)
+            if (ok) registeredAny = true
         }
+        usingFused = false
+        isTracking = registeredAny
     }
 
     private fun isAnyProviderEnabled(): Boolean = runCatching {
@@ -347,6 +388,30 @@ class SpeedometerTracker(context: Context) {
     }
 
     private fun handleLocationUpdate(location: Location, isLiveUpdate: Boolean) {
+        val prevAccepted = lastAcceptedLocation
+        val accept = shouldAcceptLocationFix(
+            newLat = location.latitude,
+            newLon = location.longitude,
+            newProvider = location.provider,
+            newHasAccuracy = location.hasAccuracy(),
+            newAccuracyMeters = location.accuracy,
+            newElapsedNanos = location.elapsedRealtimeNanos,
+            newTimeMs = location.time,
+            newIsLive = isLiveUpdate,
+            prevProvider = prevAccepted?.provider,
+            prevHasAccuracy = prevAccepted?.hasAccuracy() == true,
+            prevAccuracyMeters = prevAccepted?.accuracy ?: Float.MAX_VALUE,
+            prevElapsedNanos = prevAccepted?.elapsedRealtimeNanos ?: 0L,
+            prevTimeMs = prevAccepted?.time ?: 0L,
+            prevIsLive = lastAcceptedIsLive,
+        )
+        if (!accept) return
+
+        lastAcceptedLocation = location
+        if (isLiveUpdate) {
+            lastAcceptedIsLive = true
+        }
+
         val rawMps = if (isLiveUpdate && location.hasSpeed()) {
             location.speed.coerceAtLeast(0f)
         } else {
@@ -389,6 +454,13 @@ class SpeedometerTracker(context: Context) {
             }
         } else {
             0.0
+        }
+
+        val cleanProvider = location.provider.orEmpty().lowercase(java.util.Locale.US)
+        val accuracyValue = if (location.hasAccuracy() && location.accuracy.isFinite() && location.accuracy >= 0f) {
+            location.accuracy
+        } else {
+            null
         }
 
         _state.update { current ->
@@ -438,6 +510,8 @@ class SpeedometerTracker(context: Context) {
                 isMoving = moving,
                 hasFix = true,
                 gpsStatus = GpsStatus.ACTIVE,
+                locationProvider = cleanProvider,
+                locationAccuracyMeters = accuracyValue,
             )
         }
     }
@@ -458,6 +532,98 @@ class SpeedometerTracker(context: Context) {
         private const val MIN_STEP_METERS = 2.0
         private const val MAX_STEP_METERS = 250.0
         private const val MAX_TICK_DURATION_MS = 10_000L
+        private const val GPS_DOMINANCE_WINDOW_MS = 25_000L
+        private const val STALE_FIX_OVERRIDE_MS = 60_000L
+        private const val COARSE_NETWORK_MAX_ACCURACY_METERS = 100f
+
+        /**
+         * Filters out invalid coordinates, stale cached fixes, out-of-order timestamps, and coarse
+         * network/cell locations that would otherwise overwrite a recent accurate GPS fix.
+         */
+        fun shouldAcceptLocationFix(
+            newLat: Double,
+            newLon: Double,
+            newProvider: String?,
+            newHasAccuracy: Boolean,
+            newAccuracyMeters: Float,
+            newElapsedNanos: Long,
+            newTimeMs: Long,
+            newIsLive: Boolean,
+            prevProvider: String?,
+            prevHasAccuracy: Boolean,
+            prevAccuracyMeters: Float,
+            prevElapsedNanos: Long,
+            prevTimeMs: Long,
+            prevIsLive: Boolean,
+        ): Boolean {
+            if (!newLat.isFinite() || !newLon.isFinite()) return false
+            if (newLat !in -90.0..90.0 || newLon !in -180.0..180.0) return false
+            // Some budget head-unit GPS modules emit (0.0, 0.0) ("Null Island") before locking.
+            if (kotlin.math.abs(newLat) < 0.0001 && kotlin.math.abs(newLon) < 0.0001) return false
+
+            val hasPrev = prevElapsedNanos > 0L || prevTimeMs > 0L || prevIsLive
+            if (!hasPrev) return true
+
+            // Never let a cached last-known lookup overwrite a live fix.
+            if (!newIsLive && prevIsLive) return false
+
+            val timeDeltaMs = if (newElapsedNanos > 0L && prevElapsedNanos > 0L) {
+                (newElapsedNanos - prevElapsedNanos) / 1_000_000L
+            } else if (newTimeMs > 0L && prevTimeMs > 0L) {
+                newTimeMs - prevTimeMs
+            } else {
+                0L
+            }
+
+            // Reject strictly out-of-order older fixes when timestamps are present.
+            if (timeDeltaMs < -2_000L) return false
+
+            val newIsGps = newProvider.equals(LocationManager.GPS_PROVIDER, ignoreCase = true)
+            val prevIsGps = prevProvider.equals(LocationManager.GPS_PROVIDER, ignoreCase = true)
+            val newAcc = if (newHasAccuracy && newAccuracyMeters.isFinite() && newAccuracyMeters >= 0f) {
+                newAccuracyMeters
+            } else {
+                null
+            }
+            val prevAcc = if (prevHasAccuracy && prevAccuracyMeters.isFinite() && prevAccuracyMeters >= 0f) {
+                prevAccuracyMeters
+            } else {
+                null
+            }
+
+            // A live fix always replaces a cached last-known fix if it isn't massively worse.
+            if (newIsLive && !prevIsLive) {
+                val wildlyCoarseOverGoodCache = !newIsGps &&
+                    newAcc != null && newAcc > COARSE_NETWORK_MAX_ACCURACY_METERS &&
+                    prevAcc != null && prevAcc <= 35f
+                return !wildlyCoarseOverGoodCache
+            }
+
+            // When we have a recent GPS fix, ignore coarse network/cell/Wi-Fi fixes so the map pin
+            // never jumps away from the road or freezes on a tower location.
+            if (prevIsGps && !newIsGps && timeDeltaMs < GPS_DOMINANCE_WINDOW_MS) {
+                val strictlyMuchBetter = newAcc != null && prevAcc != null && newAcc < prevAcc * 0.5f
+                if (!strictlyMuchBetter) return false
+            }
+
+            // After a long gap (e.g., tunnel/indoors), accept a fresh fix unless absurdly inaccurate.
+            if (timeDeltaMs > STALE_FIX_OVERRIDE_MS) {
+                return newAcc == null || newAcc <= 500f || prevAcc == null || newAcc <= prevAcc * 2f
+            }
+
+            // Always prefer real GPS over a coarse non-GPS fix.
+            if (newIsGps && !prevIsGps) return true
+
+            if (newAcc != null && prevAcc != null) {
+                if (newAcc <= prevAcc) return true
+                // Allow slight natural GPS jitter within 30m, but reject sudden coarse jumps.
+                if (newAcc <= 35f && (newAcc - prevAcc) <= 20f) return true
+                if (!newIsGps && newAcc > COARSE_NETWORK_MAX_ACCURACY_METERS) return false
+                if (newAcc > prevAcc + 80f) return false
+            }
+
+            return true
+        }
 
         fun kmhToMph(kmh: Int): Int = (kmh.coerceAtLeast(0) / 1.609344).roundToInt()
 

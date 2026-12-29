@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +50,7 @@ import com.example.system.OfflineAreaUtils
 import com.example.system.SystemDiagnosticsState
 import com.example.system.formatDiagnosticsAge
 import com.example.system.formatFullDiagnosticsReport
+import com.example.system.formatGpsSourceLabel
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.TabularFigures
@@ -325,6 +327,15 @@ internal fun DiagnosticsSettingsSection(
                     label = stringResource(R.string.diagnostics_label_network_type),
                     value = systemDiagnostics.networkTypeLabel,
                 )
+                val gpsSourceLabel = remember(systemDiagnostics.gpsProvider, systemDiagnostics.gpsAccuracyMeters) {
+                    formatGpsSourceLabel(systemDiagnostics.gpsProvider, systemDiagnostics.gpsAccuracyMeters)
+                }
+                if (gpsSourceLabel.isNotBlank()) {
+                    DiagnosticInfoRow(
+                        label = stringResource(R.string.diagnostics_label_gps_source),
+                        value = gpsSourceLabel,
+                    )
+                }
                 if (systemDiagnostics.latitude != null && systemDiagnostics.longitude != null) {
                     DiagnosticInfoRow(
                         label = stringResource(R.string.diagnostics_label_coordinates),

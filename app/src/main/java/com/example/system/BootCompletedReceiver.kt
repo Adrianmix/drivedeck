@@ -47,6 +47,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
 
         runCatching {
             val launchIntent = Intent(context, MainActivity::class.java).apply {
+                setAction(Intent.ACTION_MAIN)
+                addCategory(Intent.CATEGORY_HOME)
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or

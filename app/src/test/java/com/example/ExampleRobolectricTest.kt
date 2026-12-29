@@ -13,9 +13,12 @@ import com.example.system.HourlyForecastPoint
 import com.example.system.OfflineAreaUtils
 import com.example.system.OfflineCityPack
 import com.example.system.OfflineWeatherCache
+import com.example.system.SpeedometerTracker
 import com.example.system.WeatherCondition
 import com.example.system.WeatherTracker
+import com.example.system.formatGpsSourceLabel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -563,5 +566,104 @@ class ExampleRobolectricTest {
     assertEquals("SSL/TLS error", OsmMapMath.summarizeNetworkError("SSLHandshakeException: Chain validation failed"))
     assertEquals("Connection refused", OsmMapMath.summarizeNetworkError("ConnectException: ECONNREFUSED"))
     assertTrue(OsmMapMath.isNoRouteResponse("target island mode: from-position not mapped in existing datafile"))
+  }
+
+  @Test
+  fun `filters invalid stale and coarse location fixes`() {
+    val t0 = 100_000_000_000L // 100s in nanos
+    val t5s = t0 + 5_000_000_000L
+    val t70s = t0 + 70_000_000_000L
+
+    // Rejects NaN, out-of-range, and Null Island (0, 0).
+    assertFalse(
+      SpeedometerTracker.shouldAcceptLocationFix(
+        newLat = Double.NaN, newLon = 51.4, newProvider = "gps",
+        newHasAccuracy = true, newAccuracyMeters = 5f,
+        newElapsedNanos = t0, newTimeMs = 100_000L, newIsLive = true,
+        prevProvider = null, prevHasAccuracy = false, prevAccuracyMeters = Float.MAX_VALUE,
+        prevElapsedNanos = 0L, prevTimeMs = 0L, prevIsLive = false,
+      ),
+    )
+    assertFalse(
+      SpeedometerTracker.shouldAcceptLocationFix(
+        newLat = 0.0, newLon = 0.0, newProvider = "gps",
+        newHasAccuracy = true, newAccuracyMeters = 5f,
+        newElapsedNanos = t0, newTimeMs = 100_000L, newIsLive = true,
+        prevProvider = null, prevHasAccuracy = false, prevAccuracyMeters = Float.MAX_VALUE,
+        prevElapsedNanos = 0L, prevTimeMs = 0L, prevIsLive = false,
+      ),
+    )
+
+    // Rejects cached fix overwriting a live fix.
+    assertFalse(
+      SpeedometerTracker.shouldAcceptLocationFix(
+        newLat = 35.7, newLon = 51.4, newProvider = "gps",
+        newHasAccuracy = true, newAccuracyMeters = 4f,
+        newElapsedNanos = t5s, newTimeMs = 105_000L, newIsLive = false,
+        prevProvider = "gps", prevHasAccuracy = true, prevAccuracyMeters = 8f,
+        prevElapsedNanos = t0, prevTimeMs = 100_000L, prevIsLive = true,
+      ),
+    )
+
+    // Rejects out-of-order older timestamp (> 2s behind).
+    assertFalse(
+      SpeedometerTracker.shouldAcceptLocationFix(
+        newLat = 35.7, newLon = 51.4, newProvider = "gps",
+        newHasAccuracy = true, newAccuracyMeters = 5f,
+        newElapsedNanos = t0 - 5_000_000_000L, newTimeMs = 95_000L, newIsLive = true,
+        prevProvider = "gps", prevHasAccuracy = true, prevAccuracyMeters = 8f,
+        prevElapsedNanos = t0, prevTimeMs = 100_000L, prevIsLive = true,
+      ),
+    )
+
+    // Rejects coarse network fix overwriting a recent GPS fix.
+    assertFalse(
+      SpeedometerTracker.shouldAcceptLocationFix(
+        newLat = 35.71, newLon = 51.41, newProvider = "network",
+        newHasAccuracy = true, newAccuracyMeters = 600f,
+        newElapsedNanos = t5s, newTimeMs = 105_000L, newIsLive = true,
+        prevProvider = "gps", prevHasAccuracy = true, prevAccuracyMeters = 6f,
+        prevElapsedNanos = t0, prevTimeMs = 100_000L, prevIsLive = true,
+      ),
+    )
+
+    // Accepts real GPS replacing a coarse network fix.
+    assertTrue(
+      SpeedometerTracker.shouldAcceptLocationFix(
+        newLat = 35.70, newLon = 51.40, newProvider = "gps",
+        newHasAccuracy = true, newAccuracyMeters = 8f,
+        newElapsedNanos = t5s, newTimeMs = 105_000L, newIsLive = true,
+        prevProvider = "network", prevHasAccuracy = true, prevAccuracyMeters = 500f,
+        prevElapsedNanos = t0, prevTimeMs = 100_000L, prevIsLive = true,
+      ),
+    )
+
+    // Accepts GPS fix without accuracy metadata (common on budget head units).
+    assertTrue(
+      SpeedometerTracker.shouldAcceptLocationFix(
+        newLat = 35.701, newLon = 51.401, newProvider = "gps",
+        newHasAccuracy = false, newAccuracyMeters = 0f,
+        newElapsedNanos = t5s, newTimeMs = 105_000L, newIsLive = true,
+        prevProvider = "gps", prevHasAccuracy = false, prevAccuracyMeters = 0f,
+        prevElapsedNanos = t0, prevTimeMs = 100_000L, prevIsLive = true,
+      ),
+    )
+
+    // Accepts a fresh fix after a long (> 60s) gap unless wildly inaccurate.
+    assertTrue(
+      SpeedometerTracker.shouldAcceptLocationFix(
+        newLat = 35.72, newLon = 51.42, newProvider = "fused",
+        newHasAccuracy = true, newAccuracyMeters = 25f,
+        newElapsedNanos = t70s, newTimeMs = 170_000L, newIsLive = true,
+        prevProvider = "gps", prevHasAccuracy = true, prevAccuracyMeters = 5f,
+        prevElapsedNanos = t0, prevTimeMs = 100_000L, prevIsLive = true,
+      ),
+    )
+
+    // GPS source label formatting.
+    assertEquals("gps · ±5 m", formatGpsSourceLabel("gps", 5.2f))
+    assertEquals("fused", formatGpsSourceLabel("fused", null))
+    assertEquals("±18 m", formatGpsSourceLabel("", 18f))
+    assertEquals("", formatGpsSourceLabel("  ", Float.NaN))
   }
 }

@@ -271,7 +271,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         btStatus == BluetoothStatus.CONNECTED &&
                         uiState.value.settings.btAutoPlay
                     ) {
-                        mediaSessionHelper.play()
+                        mediaSessionHelper.play(allowActivityWake = false)
                     }
                 }
         }
@@ -472,14 +472,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 mediaSessionHelper.selectSession(initialSettings.defaultMusicAppPackage)
             }
             if (!mediaSessionHelper.state.value.isPlaying) {
-                mediaSessionHelper.play()
+                mediaSessionHelper.play(allowActivityWake = false)
             }
             repeat(STARTUP_AUTO_PLAY_MAX_ATTEMPTS) {
                 delay(STARTUP_AUTO_PLAY_RETRY_MS)
                 if (mediaSessionHelper.state.value.isPlaying) return@launch
                 if (!preferences.settingsFlow.first().autoPlayOnStart) return@launch
                 if (mediaSessionHelper.state.value.hasActiveSession) {
-                    mediaSessionHelper.play()
+                    mediaSessionHelper.play(allowActivityWake = false)
                 }
             }
         }
@@ -1659,6 +1659,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 networkTypeLabel = netTypeLabel,
                 gpsStatusLabel = gpsLabel,
                 hasGpsFix = loc.hasFix,
+                gpsProvider = loc.locationProvider,
+                gpsAccuracyMeters = loc.locationAccuracyMeters,
                 latitude = loc.latitude,
                 longitude = loc.longitude,
                 altitudeMeters = loc.altitudeMeters,

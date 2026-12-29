@@ -95,6 +95,8 @@ class SystemStatusMonitor(context: Context) {
 
     private var a2dpProxy: BluetoothA2dp? = null
     private var headsetProxy: BluetoothHeadset? = null
+    private var a2dpProxyConnecting: Boolean = false
+    private var headsetProxyConnecting: Boolean = false
     private var lastIntentBluetoothName: String = ""
 
     private val _state = MutableStateFlow(readInitialState())
@@ -110,18 +112,34 @@ class SystemStatusMonitor(context: Context) {
     private val profileListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile?) {
             when (profile) {
-                BluetoothProfile.A2DP -> a2dpProxy = proxy as? BluetoothA2dp
-                BluetoothProfile.HEADSET -> headsetProxy = proxy as? BluetoothHeadset
+                BluetoothProfile.A2DP -> {
+                    a2dpProxyConnecting = false
+                    a2dpProxy = proxy as? BluetoothA2dp
+                }
+                BluetoothProfile.HEADSET -> {
+                    headsetProxyConnecting = false
+                    headsetProxy = proxy as? BluetoothHeadset
+                }
+            }
+            if (!isStarted) {
+                disconnectBluetoothProxies()
+                return
             }
             refreshBluetooth()
         }
 
         override fun onServiceDisconnected(profile: Int) {
             when (profile) {
-                BluetoothProfile.A2DP -> a2dpProxy = null
-                BluetoothProfile.HEADSET -> headsetProxy = null
+                BluetoothProfile.A2DP -> {
+                    a2dpProxyConnecting = false
+                    a2dpProxy = null
+                }
+                BluetoothProfile.HEADSET -> {
+                    headsetProxyConnecting = false
+                    headsetProxy = null
+                }
             }
-            refreshBluetooth()
+            if (isStarted) refreshBluetooth()
         }
     }
 
@@ -585,21 +603,25 @@ class SystemStatusMonitor(context: Context) {
     }.getOrDefault(false)
 
     private fun connectBluetoothProxies() {
+        if (!isStarted) return
         val adapter = bluetoothManager?.adapter ?: return
         if (!hasBluetoothConnectPermission()) return
         try {
-            if (a2dpProxy == null && adapter.isEnabled) {
-                adapter.getProfileProxy(appContext, profileListener, BluetoothProfile.A2DP)
+            if (a2dpProxy == null && !a2dpProxyConnecting && adapter.isEnabled) {
+                a2dpProxyConnecting = adapter.getProfileProxy(appContext, profileListener, BluetoothProfile.A2DP)
             }
-            if (headsetProxy == null && adapter.isEnabled) {
-                adapter.getProfileProxy(appContext, profileListener, BluetoothProfile.HEADSET)
+            if (headsetProxy == null && !headsetProxyConnecting && adapter.isEnabled) {
+                headsetProxyConnecting = adapter.getProfileProxy(appContext, profileListener, BluetoothProfile.HEADSET)
             }
         } catch (_: SecurityException) {
-            // Permission revoked mid-session
+            a2dpProxyConnecting = false
+            headsetProxyConnecting = false
         }
     }
 
     private fun disconnectBluetoothProxies() {
+        a2dpProxyConnecting = false
+        headsetProxyConnecting = false
         val adapter = bluetoothManager?.adapter ?: return
         runCatching {
             a2dpProxy?.let { adapter.closeProfileProxy(BluetoothProfile.A2DP, it) }

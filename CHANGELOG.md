@@ -4,6 +4,27 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.30] (versionCode 42) — 2026-12-28
+
+Improves default Home launcher recognition on car head units and prevents automatic playback from stealing the foreground on startup.
+
+### Fixed
+- **Dedicated `HOME` Intent Filter:** Separated `CATEGORY_HOME` + `CATEGORY_DEFAULT` from `CATEGORY_LAUNCHER` into its own `<intent-filter>` in `AndroidManifest.xml` so custom car head-unit ROMs always recognize DriveDeck as a Home launcher.
+- **Home Task Flag on Boot Launch:** Updated `BootCompletedReceiver` to launch `MainActivity` with `ACTION_MAIN` and `CATEGORY_HOME`.
+- **Auto-Play Opening Music Player Over Launcher:** Gated `schedulePlayerWakeIfNeeded()` behind `allowActivityWake` so **Auto-Play on Car Start** and **Auto-Play on Bluetooth** wake playback in the background (via media session, Poweramp service/API, and broadcasts) without launching the music app's screen over DriveDeck.
+
+## [3.29] (versionCode 41) — 2026-12-28
+
+Eliminates lag after repeated launches, filters stale/coarse GPS fixes so the map tracks accurately, keeps Map driving state intact across Player ↔ Map swipes, and adds GPS source & accuracy to Diagnostics.
+
+### Added
+- **GPS Source & Accuracy in Diagnostics:** Added a **GPS source** row (e.g., `gps · ±5 m`, `fused · ±12 m`, `network · ±850 m`) to **App Settings → Diagnostics → GPS, Network & Weather** and the copyable full diagnostics report.
+
+### Fixed
+- **Wrong or Frozen Map Location While Speedometer Works:** Added fix-quality filtering in `SpeedometerTracker` to reject `NaN`/Null Island `(0, 0)` coordinates, cached lookups overwriting live fixes, out-of-order timestamps, and coarse network/cell fixes overwriting recent GPS fixes (while still supporting budget head units that omit accuracy).
+- **Map Resetting to Static Overview on Tab Switch:** Preserved `OsmMapSessionState` (camera center, zoom, GPS follow, driving mode, heading-up, and active navigation state) across Player ↔ Map pager disposals so returning to the Map tab keeps tracking live GPS.
+- **Lag After Repeated Launches:** Replaced the 60 fps `OsmMapCard` recomposition/prefetch storm with draw-phase marker gliding and discrete tile-index prefetch keys, switched stationary tile filtering to `FilterQuality.Medium`, capped concurrent tile downloads/remaps with a `Semaphore` (`3` low-RAM / `5` standard) cancelled cleanly in `cancelPending()`, fixed partial legacy `LocationListener` leaks on restart, guarded duplicate Bluetooth profile proxy bindings in `SystemStatusMonitor`, and skipped redundant main-thread artwork scaling/accent scans in `MediaSessionHelper` when the bitmap `generationId` is unchanged.
+
 ## [3.28] (versionCode 40) — 2026-12-28
 
 Resilient turn-by-turn routing with BRouter & real failure diagnostics, reliable Poweramp resume after pause, and sharper album art for jetAudio and other players.

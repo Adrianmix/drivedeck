@@ -81,11 +81,17 @@
             android:stateNotNeeded="true"
             android:theme="@style/Theme.DriveDeck"
             android:windowSoftInputMode="adjustNothing">
+            <!-- Dedicated HOME intent-filter for reliable default launcher recognition on car head units -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- Keeps DriveDeck accessible from app lists when another launcher is active -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>

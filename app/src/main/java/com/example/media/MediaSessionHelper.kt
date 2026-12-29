@@ -167,6 +167,7 @@ class MediaSessionHelper(
     private var resumeVerifyJob: Job? = null
     private var artworkLoadJob: Job? = null
     private var currentArtMaxDim: Int = 0
+    private var lastAppliedArtGenId: Int = -1
     private var currentArtUriAttempted: String = ""
     private var legacyNotifJob: Job? = null
     private var legacyReceiverRegistered: Boolean = false
@@ -308,7 +309,12 @@ class MediaSessionHelper(
         if (isCritical) {
             appLabelCache.clear()
             _state.update { current ->
-                if (current.isPlaying) current else current.copy(albumArt = null)
+                if (current.isPlaying) {
+                    current
+                } else {
+                    lastAppliedArtGenId = -1
+                    current.copy(albumArt = null)
+                }
             }
         }
     }
@@ -431,12 +437,12 @@ class MediaSessionHelper(
         dispatchSmartFallbackCommand(keyCode = keyCode, allowWakeLaunch = wantsPlay)
     }
 
-    fun play() {
+    fun play(allowActivityWake: Boolean = true) {
         if (_state.value.isPlaying) return
         val controller = activeCompatController
         if (controller != null) {
             runCatching { controller.transportControls.play() }
-            scheduleResumeVerify()
+            scheduleResumeVerify(allowActivityWake = allowActivityWake)
             return
         }
         val targetPkg = resolveTargetPlayerPackage()
@@ -446,16 +452,16 @@ class MediaSessionHelper(
                 keyCode = KeyEvent.KEYCODE_MEDIA_PLAY,
                 wakeServiceIfStopped = true,
             )
-            schedulePlayerWakeIfNeeded()
+            if (allowActivityWake) schedulePlayerWakeIfNeeded()
             return
         }
         val notif = LegacyMediaNotificationRepository.state.value
         val playPending = if (notif.isActive) notif.playIntent ?: notif.playPauseIntent else null
         if (playPending != null && sendPendingIntentSafely(playPending)) {
-            schedulePlayerWakeIfNeeded()
+            if (allowActivityWake) schedulePlayerWakeIfNeeded()
             return
         }
-        dispatchSmartFallbackCommand(keyCode = KeyEvent.KEYCODE_MEDIA_PLAY, allowWakeLaunch = true)
+        dispatchSmartFallbackCommand(keyCode = KeyEvent.KEYCODE_MEDIA_PLAY, allowWakeLaunch = allowActivityWake)
     }
 
     fun skipToNext() {
@@ -522,7 +528,7 @@ class MediaSessionHelper(
      * after pause or tear it down right after receiving play(): verifies playback actually started
      * and escalates to Poweramp's API receiver/service + optional wake launch if still paused.
      */
-    private fun scheduleResumeVerify() {
+    private fun scheduleResumeVerify(allowActivityWake: Boolean = true) {
         val targetPkg = resolveTargetPlayerPackage()
         if (targetPkg.isBlank()) return
         resumeVerifyJob?.cancel()
@@ -538,7 +544,7 @@ class MediaSessionHelper(
             } else {
                 LegacyMediaFallback.sendTargetedMediaButton(appContext, targetPkg, KeyEvent.KEYCODE_MEDIA_PLAY)
             }
-            schedulePlayerWakeIfNeeded()
+            if (allowActivityWake) schedulePlayerWakeIfNeeded()
         }
     }
 
@@ -1225,6 +1231,7 @@ class MediaSessionHelper(
         artworkLoadJob?.cancel()
         artworkLoadJob = null
         currentArtMaxDim = 0
+        lastAppliedArtGenId = -1
         currentArtUriAttempted = ""
         disconnectMediaBrowser()
         activeCompatController?.let { controller ->
@@ -1268,6 +1275,7 @@ class MediaSessionHelper(
         val trackChanged = hadTrackBefore && hasTrackInfo && newTrackKey != currentTrackKey
         if (trackChanged) {
             currentArtMaxDim = 0
+            lastAppliedArtGenId = -1
             currentArtUriAttempted = ""
             artworkLoadJob?.cancel()
             artworkLoadJob = null
@@ -1295,18 +1303,27 @@ class MediaSessionHelper(
         val chosenImageArt: ImageBitmap?
         val chosenAccent: Int?
         val chosenMaxDim: Int
+        val candidateGenId = candidateBitmap?.generationId ?: -1
         when {
+            !trackChanged && existingArt != null && candidateBitmap != null &&
+                candidateGenId == lastAppliedArtGenId && rawMaxDim >= notifArtMaxDim -> {
+                chosenImageArt = existingArt
+                chosenAccent = existingAccent
+                chosenMaxDim = currentArtMaxDim
+            }
             candidateBitmap != null && rawMaxDim >= notifArtMaxDim &&
                 (existingArt == null || rawMaxDim >= currentArtMaxDim) -> {
                 val scaled = scaleDownArtwork(candidateBitmap)
                 chosenImageArt = scaled.asImageBitmap()
                 chosenAccent = extractAccentColorArgb(scaled)
                 chosenMaxDim = maxOf(scaled.width, scaled.height)
+                lastAppliedArtGenId = candidateGenId
             }
             notifArt != null && (existingArt == null || notifArtMaxDim > currentArtMaxDim) -> {
                 chosenImageArt = notifArt
                 chosenAccent = notifFallback.artAccentColorArgb ?: existingAccent
                 chosenMaxDim = notifArtMaxDim
+                lastAppliedArtGenId = -1
             }
             existingArt != null -> {
                 chosenImageArt = existingArt
@@ -1317,6 +1334,7 @@ class MediaSessionHelper(
                 chosenImageArt = null
                 chosenAccent = null
                 chosenMaxDim = 0
+                lastAppliedArtGenId = -1
             }
         }
         currentArtMaxDim = chosenMaxDim

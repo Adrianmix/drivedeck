@@ -181,6 +181,7 @@ fun PlayerMapPagerCard(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val scope = rememberCoroutineScope()
     var isMapStarted by rememberSaveable { mutableStateOf(false) }
+    val osmMapSessionState = remember { OsmMapSessionState() }
 
     LaunchedEffect(openMapPageNonce) {
         if (openMapPageNonce > 0) {
@@ -283,6 +284,7 @@ fun PlayerMapPagerCard(
                     onOpenExternalNav = onOpenExternalNav,
                     openMapSearchNonce = openMapSearchNonce,
                     onNavigatingChanged = onNavigatingChanged,
+                    sessionState = osmMapSessionState,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

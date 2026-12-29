@@ -11,6 +11,7 @@ import com.example.BuildConfig
 import com.example.system.AppNetworkConstants
 import com.example.system.DevicePerformance
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -19,6 +20,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
@@ -56,6 +59,8 @@ class OsmMapRepository(
     }
     private val tileMemoryCache = LruCache<String, OsmCachedTile>(memoryTileLimit)
     private val inFlightTiles = HashSet<String>()
+    private val activeTileJobs = HashMap<String, Job>()
+    private val tileLoadSemaphore = Semaphore(if (isLowRamDevice) 3 else 5)
 
     private val _tileVersion = MutableStateFlow(0L)
     val tileVersion: StateFlow<Long> = _tileVersion.asStateFlow()
@@ -110,54 +115,75 @@ class OsmMapRepository(
         synchronized(inFlightTiles) {
             if (!inFlightTiles.add(memKey)) return
         }
-        scope.launch(Dispatchers.IO) {
+        val job = scope.launch(context = Dispatchers.IO, start = CoroutineStart.LAZY) {
+            val myJob = coroutineContext[Job]
             try {
-                val osmKey = OsmMapMath.buildStyledTileCacheKey(STYLE_OSM, zoom, wrappedX, y)
-                val osmCacheFile = File(tileCacheDir, "$osmKey.png")
-                val legacyKey = OsmMapMath.buildTileCacheKey(zoom, wrappedX, y)
-                val legacyOsmFile = File(tileCacheDir, "$legacyKey.png")
+                tileLoadSemaphore.withPermit {
+                    val osmKey = OsmMapMath.buildStyledTileCacheKey(STYLE_OSM, zoom, wrappedX, y)
+                    val osmCacheFile = File(tileCacheDir, "$osmKey.png")
+                    val legacyKey = OsmMapMath.buildTileCacheKey(zoom, wrappedX, y)
+                    val legacyOsmFile = File(tileCacheDir, "$legacyKey.png")
 
-                var bytes: ByteArray? = null
+                    var bytes: ByteArray? = null
 
-                // 1) Read shared keyless OpenStreetMap tile from disk cache (reused across light/dark).
-                val existingFile = when {
-                    osmCacheFile.exists() && osmCacheFile.length() > 0L -> osmCacheFile
-                    legacyOsmFile.exists() && legacyOsmFile.length() > 0L -> legacyOsmFile
-                    else -> null
-                }
-                if (existingFile != null) {
-                    bytes = readAndTouch(existingFile)
+                    // 1) Read shared keyless OpenStreetMap tile from disk cache (reused across light/dark).
+                    val existingFile = when {
+                        osmCacheFile.exists() && osmCacheFile.length() > 0L -> osmCacheFile
+                        legacyOsmFile.exists() && legacyOsmFile.length() > 0L -> legacyOsmFile
+                        else -> null
+                    }
+                    if (existingFile != null) {
+                        bytes = readAndTouch(existingFile)
+                        if (bytes != null) {
+                            lastTileSource = if (isDark) "OpenStreetMap (dark cache)" else "OpenStreetMap (cache)"
+                        }
+                    }
+
+                    // 2) Download directly from keyless OpenStreetMap mirrors (no API key required).
+                    if (bytes == null) {
+                        val downloaded = downloadFromList(OSM_TILE_ENDPOINTS, zoom, wrappedX, y)
+                        if (downloaded != null) {
+                            bytes = downloaded.bytes
+                            lastTileSource = if (isDark) "${downloaded.label} (dark remapped)" else downloaded.label
+                            runCatching {
+                                osmCacheFile.writeBytes(downloaded.bytes)
+                                maybePruneDiskCache()
+                            }
+                        }
+                    }
+
                     if (bytes != null) {
-                        lastTileSource = if (isDark) "OpenStreetMap (dark cache)" else "OpenStreetMap (cache)"
-                    }
-                }
-
-                // 2) Download directly from keyless OpenStreetMap mirrors (no API key required).
-                if (bytes == null) {
-                    val downloaded = downloadFromList(OSM_TILE_ENDPOINTS, zoom, wrappedX, y)
-                    if (downloaded != null) {
-                        bytes = downloaded.bytes
-                        lastTileSource = if (isDark) "${downloaded.label} (dark remapped)" else downloaded.label
-                        runCatching {
-                            osmCacheFile.writeBytes(downloaded.bytes)
-                            maybePruneDiskCache()
+                        val decoded = decodeTileBitmap(bytes, isDark = isDark, isNativeStyle = false)
+                        if (decoded != null) {
+                            decoded.prepareToDraw()
+                            synchronized(tileMemoryCache) {
+                                tileMemoryCache.put(memKey, OsmCachedTile(decoded.asImageBitmap(), isNativeStyle = false))
+                            }
+                            _tileVersion.update { it + 1L }
                         }
-                    }
-                }
-
-                if (bytes != null) {
-                    val decoded = decodeTileBitmap(bytes, isDark = isDark, isNativeStyle = false)
-                    if (decoded != null) {
-                        decoded.prepareToDraw()
-                        synchronized(tileMemoryCache) {
-                            tileMemoryCache.put(memKey, OsmCachedTile(decoded.asImageBitmap(), isNativeStyle = false))
-                        }
-                        _tileVersion.update { it + 1L }
                     }
                 }
             } finally {
-                synchronized(inFlightTiles) { inFlightTiles.remove(memKey) }
+                synchronized(inFlightTiles) {
+                    if (activeTileJobs[memKey] === myJob) {
+                        activeTileJobs.remove(memKey)
+                        inFlightTiles.remove(memKey)
+                    }
+                }
             }
+        }
+        val shouldStart = synchronized(inFlightTiles) {
+            if (inFlightTiles.contains(memKey)) {
+                activeTileJobs[memKey] = job
+                true
+            } else {
+                false
+            }
+        }
+        if (shouldStart) {
+            job.start()
+        } else {
+            job.cancel()
         }
     }
 
@@ -643,6 +669,13 @@ class OsmMapRepository(
         searchJob?.cancel()
         routeJob?.cancel()
         prefetchJob?.cancel()
+        val jobsToCancel = synchronized(inFlightTiles) {
+            val copy = activeTileJobs.values.toList()
+            activeTileJobs.clear()
+            inFlightTiles.clear()
+            copy
+        }
+        jobsToCancel.forEach { it.cancel() }
     }
 
     private fun styleKey(isDark: Boolean): String = if (isDark) STYLE_DARK else STYLE_LIGHT

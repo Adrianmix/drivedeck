@@ -35,6 +35,8 @@ data class SystemDiagnosticsState(
     val networkTypeLabel: String = "None",
     val gpsStatusLabel: String = "Searching",
     val hasGpsFix: Boolean = false,
+    val gpsProvider: String = "",
+    val gpsAccuracyMeters: Float? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
     val altitudeMeters: Double? = null,
@@ -89,6 +91,10 @@ internal fun formatFullDiagnosticsReport(
     appendLine("--- GPS, Network & Weather ---")
     appendLine("Network: ${system.networkStatusLabel} (${system.networkTypeLabel})")
     appendLine("GPS status: ${system.gpsStatusLabel}${if (system.hasGpsFix) " (Fix)" else ""}")
+    val gpsSource = formatGpsSourceLabel(system.gpsProvider, system.gpsAccuracyMeters)
+    if (gpsSource.isNotBlank()) {
+        appendLine("GPS source: $gpsSource")
+    }
     if (system.latitude != null && system.longitude != null) {
         appendLine(
             String.format(
@@ -164,4 +170,15 @@ internal fun formatDiagnosticsAge(timestampMs: Long, nowMs: Long = System.curren
         diffSec < 3_600L -> "${diffSec / 60L}m ago"
         else -> "${diffSec / 3_600L}h ago"
     }
+}
+
+internal fun formatGpsSourceLabel(provider: String, accuracyMeters: Float?): String {
+    val cleanProvider = provider.trim()
+    val cleanAccuracy = accuracyMeters
+        ?.takeIf { it.isFinite() && it >= 0f }
+        ?.let { String.format(Locale.US, "±%.0f m", it) }
+    return listOfNotNull(
+        cleanProvider.takeIf { it.isNotBlank() },
+        cleanAccuracy,
+    ).joinToString(" · ")
 }
