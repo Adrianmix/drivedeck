@@ -1,28 +1,40 @@
 (() => {
   const SHOTS = [
     {
-      src: "assets/classic-dashboard.jpg",
-      alt: "DriveDeck Classic dark cyan dashboard with music visualizer, GPS speedometer, and quick apps shelf",
+      src: "assets/classic-dashboard.png",
+      alt: "Actual DriveDeck Classic dark cyan dashboard rendered from Jetpack Compose with Silk Waves visualizer and Classic Arc speedometer",
       caption:
-        "Classic cyan cockpit layout with album art visualizer, curved GPS speedometer, trip telemetry, and customizable quick apps.",
+        "Real Classic dark layout (1280×720) — Silk Waves visualizer, Classic Arc speedometer, trip telemetry, left sidebar, and Quick Apps shelf.",
     },
     {
-      src: "assets/navigation-map.jpg",
-      alt: "DriveDeck live OpenStreetMap dark-mode navigation with route line, arrowhead marker, and turn-by-turn card",
+      src: "assets/sport-theme.png",
+      alt: "Actual DriveDeck Sport GT crimson theme rendered from Jetpack Compose with Analog Dial speedometer and Radial Bars visualizer",
       caption:
-        "Built-in keyless OpenStreetMap navigation with dark-mode remapping, OSRM / Valhalla / BRouter routing, and live maneuver guidance.",
+        "Real Sport GT theme (1280×720) — crimson accents, bottom navigation rail, Analog Dial speedometer on the left, and Radial Bars visualizer.",
     },
     {
-      src: "assets/sport-theme.jpg",
-      alt: "DriveDeck Sport GT crimson theme featuring analog dial speedometer and radial equalizer bars",
+      src: "assets/riviera-theme.png",
+      alt: "Actual DriveDeck Riviera EV emerald theme rendered from Jetpack Compose with Twin Arc speedometer and Starlight Dots visualizer",
       caption:
-        "Sport GT crimson theme pairing the Analog Dial speedometer on the left with a wide player and Radial Bars visualizer.",
+        "Real Riviera EV theme (1280×720) — emerald mint accents, right sidebar, Starlight Dots visualizer, and Twin Arc speedometer.",
     },
     {
-      src: "assets/night-clock.jpg",
-      alt: "DriveDeck glare-free obsidian Night Clock screen with large clock digits, speed, weather, and dimmed track line",
+      src: "assets/amber-theme.png",
+      alt: "Actual DriveDeck Amber Deck theme rendered from Jetpack Compose with Segmented speedometer and Prism RGB visualizer",
       caption:
-        "Glare-free obsidian Night Clock with dimmed live speed, weather readout, and optional Shamsi (Solar Hijri) date.",
+        "Real Amber Deck theme (1280×720) — warm instrument amber accents, bottom bar, Prism RGB visualizer, and Segmented speedometer.",
+    },
+    {
+      src: "assets/app-settings.png",
+      alt: "Actual DriveDeck App Settings overlay showing Brightness Mode, high-contrast switches, and Sidebar Settings",
+      caption:
+        "Real App Settings (1280×720) — Brightness Mode, updated high-contrast OFF-state toggle switches, and independent Sidebar Settings.",
+    },
+    {
+      src: "assets/night-clock.png",
+      alt: "Actual DriveDeck Night Clock overlay rendered from Jetpack Compose showing time, speed, weather, and dimmed track",
+      caption:
+        "Real Night Clock (1280×720) — glare-free obsidian clock face with live speed, weather condition, location, and dimmed track line.",
     },
   ];
 

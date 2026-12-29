@@ -14,7 +14,7 @@
     content="Turn any Android head unit into a calm, fast, keyless cockpit with music control, GPS telemetry, built-in OpenStreetMap routing, and 6 selectable themes."
   />
   <meta property="og:type" content="website" />
-  <meta property="og:image" content="assets/classic-dashboard.jpg" />
+  <meta property="og:image" content="assets/classic-dashboard.png" />
   <link rel="icon" type="image/png" href="assets/app-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -121,7 +121,7 @@
             aria-selected="true"
             data-shot="0"
           >
-            Classic Dashboard
+            Classic
           </button>
           <button
             class="shot-tab"
@@ -129,7 +129,7 @@
             aria-selected="false"
             data-shot="1"
           >
-            Live Map &amp; Routing
+            Sport GT
           </button>
           <button
             class="shot-tab"
@@ -137,13 +137,29 @@
             aria-selected="false"
             data-shot="2"
           >
-            Sport GT Theme
+            Riviera EV
           </button>
           <button
             class="shot-tab"
             role="tab"
             aria-selected="false"
             data-shot="3"
+          >
+            Amber Deck
+          </button>
+          <button
+            class="shot-tab"
+            role="tab"
+            aria-selected="false"
+            data-shot="4"
+          >
+            App Settings
+          </button>
+          <button
+            class="shot-tab"
+            role="tab"
+            aria-selected="false"
+            data-shot="5"
           >
             Night Clock
           </button>
@@ -152,10 +168,10 @@
         <figure class="shot-frame" id="shot-frame" tabindex="0" aria-label="Open full-size screenshot">
           <img
             id="main-shot-img"
-            src="assets/classic-dashboard.jpg"
-            alt="DriveDeck Classic dark cyan dashboard with music visualizer, GPS speedometer, and quick apps shelf"
-            width="1600"
-            height="900"
+            src="assets/classic-dashboard.png"
+            alt="Actual DriveDeck Classic dark cyan dashboard rendered from Jetpack Compose with Silk Waves visualizer and Classic Arc speedometer"
+            width="1280"
+            height="720"
           />
           <button class="shot-zoom-hint" type="button" id="zoom-btn" aria-label="Expand screenshot">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -168,34 +184,46 @@
           </button>
         </figure>
         <p class="shot-caption" id="shot-caption">
-          Classic cyan cockpit layout with album art visualizer, curved GPS speedometer, trip telemetry, and customizable quick apps.
+          Real Classic dark layout (1280×720) — Silk Waves visualizer, Classic Arc speedometer, trip telemetry, left sidebar, and Quick Apps shelf.
         </p>
 
-        <!-- 16:9 Gallery Strip -->
-        <div class="gallery-grid" aria-label="All 16:9 screenshots">
+        <!-- Real 16:9 Gallery Grid (3x2) -->
+        <div class="gallery-grid gallery-grid-3" aria-label="All real 16:9 app screenshots">
           <button class="gallery-card is-active" type="button" data-shot="0">
             <div class="ratio-16-9">
-              <img src="assets/classic-dashboard.jpg" alt="Classic Dashboard 16:9 screenshot" loading="lazy" />
+              <img src="assets/classic-dashboard.png" alt="Classic theme real 16:9 screenshot" loading="lazy" />
             </div>
-            <span>Classic Dashboard</span>
+            <span>Classic · Silk Waves &amp; Arc</span>
           </button>
           <button class="gallery-card" type="button" data-shot="1">
             <div class="ratio-16-9">
-              <img src="assets/navigation-map.jpg" alt="Built-in OpenStreetMap navigation 16:9 screenshot" loading="lazy" />
+              <img src="assets/sport-theme.png" alt="Sport GT theme real 16:9 screenshot" loading="lazy" />
             </div>
-            <span>Live Map &amp; Routing</span>
+            <span>Sport GT · Radial Bars &amp; Dial</span>
           </button>
           <button class="gallery-card" type="button" data-shot="2">
             <div class="ratio-16-9">
-              <img src="assets/sport-theme.jpg" alt="Sport GT crimson theme 16:9 screenshot" loading="lazy" />
+              <img src="assets/riviera-theme.png" alt="Riviera EV theme real 16:9 screenshot" loading="lazy" />
             </div>
-            <span>Sport GT Theme</span>
+            <span>Riviera EV · Dots &amp; Twin Arc</span>
           </button>
           <button class="gallery-card" type="button" data-shot="3">
             <div class="ratio-16-9">
-              <img src="assets/night-clock.jpg" alt="Glare-free Night Clock 16:9 screenshot" loading="lazy" />
+              <img src="assets/amber-theme.png" alt="Amber Deck theme real 16:9 screenshot" loading="lazy" />
             </div>
-            <span>Night Clock</span>
+            <span>Amber Deck · Prism &amp; Segmented</span>
+          </button>
+          <button class="gallery-card" type="button" data-shot="4">
+            <div class="ratio-16-9">
+              <img src="assets/app-settings.png" alt="DriveDeck App Settings real 16:9 screenshot" loading="lazy" />
+            </div>
+            <span>App Settings · High-Contrast UI</span>
+          </button>
+          <button class="gallery-card" type="button" data-shot="5">
+            <div class="ratio-16-9">
+              <img src="assets/night-clock.png" alt="DriveDeck Night Clock real 16:9 screenshot" loading="lazy" />
+            </div>
+            <span>Night Clock · Glare-Free Obsidian</span>
           </button>
         </div>
       </div>
