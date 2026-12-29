@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="classic">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DriveDeck — Android Car Head-Unit Launcher</title>
+  <meta
+    name="description"
+    content="Lightweight, keyless Android Home launcher for car head units and landscape displays. Music player with 6 visualizers, GPS speedometer, offline-friendly OpenStreetMap navigation, Night Clock, and 6 cockpit themes."
+  />
+  <meta property="og:title" content="DriveDeck — Android Car Head-Unit Launcher" />
+  <meta
+    property="og:description"
+    content="Turn any Android head unit into a calm, fast, keyless cockpit with music control, GPS telemetry, built-in OpenStreetMap routing, and 6 selectable themes."
+  />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="assets/classic-dashboard.jpg" />
+  <link rel="icon" type="image/png" href="assets/app-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="ambient-glow" aria-hidden="true"></div>
+
+  <!-- Top Navigation -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand" aria-label="DriveDeck home">
+        <img src="assets/app-icon.png" alt="DriveDeck app icon" class="brand-icon" width="34" height="34" />
+        <span class="brand-name">DriveDeck</span>
+        <span class="version-pill">v3.31</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#screenshots">Screenshots</a>
+        <a href="#features">Features</a>
+        <a href="#themes">Themes</a>
+        <a href="#setup">Setup</a>
+      </nav>
+
+      <div class="header-actions">
+        <a
+          href="https://github.com/Adrianmix/drivedesk"
+          class="btn btn-ghost btn-sm"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          GitHub
+        </a>
+        <a
+          href="https://github.com/Adrianmix/drivedesk/releases/latest"
+          class="btn btn-primary btn-sm"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Download APK
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-inner">
+        <div class="eyebrow">Open-Source · Zero API Keys · Built for Android Head Units</div>
+        <h1>A calmer, faster cockpit for every drive.</h1>
+        <p class="hero-lead">
+          DriveDeck is a lightweight Android Home launcher for car head units and landscape displays —
+          combining universal media control, live audio-reactive visualizers, a GPS speedometer,
+          built-in OpenStreetMap routing, and a glare-free Night Clock.
+        </p>
+
+        <div class="hero-cta">
+          <a
+            href="https://github.com/Adrianmix/drivedesk/releases/latest"
+            class="btn btn-primary btn-lg"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            Download Latest APK
+          </a>
+          <a
+            href="https://github.com/Adrianmix/drivedesk"
+            class="btn btn-secondary btn-lg"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.11.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.69-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.17 1.18a10.97 10.97 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.67.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+            </svg>
+            View Source
+          </a>
+        </div>
+
+        <div class="hero-meta">
+          <span>Android 8.0+ (API 26+)</span>
+          <span class="dot" aria-hidden="true"></span>
+          <span>Optimized for 1024×600 to 1920×1080</span>
+          <span class="dot" aria-hidden="true"></span>
+          <span>Kotlin &amp; Jetpack Compose</span>
+        </div>
+      </div>
+
+      <!-- Featured 16:9 Screenshot Viewer -->
+      <div id="screenshots" class="container showcase-wrap reveal">
+        <div class="shot-tabs" role="tablist" aria-label="App screenshots">
+          <button
+            class="shot-tab is-active"
+            role="tab"
+            aria-selected="true"
+            data-shot="0"
+          >
+            Classic Dashboard
+          </button>
+          <button
+            class="shot-tab"
+            role="tab"
+            aria-selected="false"
+            data-shot="1"
+          >
+            Live Map &amp; Routing
+          </button>
+          <button
+            class="shot-tab"
+            role="tab"
+            aria-selected="false"
+            data-shot="2"
+          >
+            Sport GT Theme
+          </button>
+          <button
+            class="shot-tab"
+            role="tab"
+            aria-selected="false"
+            data-shot="3"
+          >
+            Night Clock
+          </button>
+        </div>
+
+        <figure class="shot-frame" id="shot-frame" tabindex="0" aria-label="Open full-size screenshot">
+          <img
+            id="main-shot-img"
+            src="assets/classic-dashboard.jpg"
+            alt="DriveDeck Classic dark cyan dashboard with music visualizer, GPS speedometer, and quick apps shelf"
+            width="1600"
+            height="900"
+          />
+          <button class="shot-zoom-hint" type="button" id="zoom-btn" aria-label="Expand screenshot">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 3 21 3 21 9" />
+              <polyline points="9 21 3 21 3 15" />
+              <line x1="21" y1="3" x2="14" y2="10" />
+              <line x1="3" y1="21" x2="10" y2="14" />
+            </svg>
+            Expand
+          </button>
+        </figure>
+        <p class="shot-caption" id="shot-caption">
+          Classic cyan cockpit layout with album art visualizer, curved GPS speedometer, trip telemetry, and customizable quick apps.
+        </p>
+
+        <!-- 16:9 Gallery Strip -->
+        <div class="gallery-grid" aria-label="All 16:9 screenshots">
+          <button class="gallery-card is-active" type="button" data-shot="0">
+            <div class="ratio-16-9">
+              <img src="assets/classic-dashboard.jpg" alt="Classic Dashboard 16:9 screenshot" loading="lazy" />
+            </div>
+            <span>Classic Dashboard</span>
+          </button>
+          <button class="gallery-card" type="button" data-shot="1">
+            <div class="ratio-16-9">
+              <img src="assets/navigation-map.jpg" alt="Built-in OpenStreetMap navigation 16:9 screenshot" loading="lazy" />
+            </div>
+            <span>Live Map &amp; Routing</span>
+          </button>
+          <button class="gallery-card" type="button" data-shot="2">
+            <div class="ratio-16-9">
+              <img src="assets/sport-theme.jpg" alt="Sport GT crimson theme 16:9 screenshot" loading="lazy" />
+            </div>
+            <span>Sport GT Theme</span>
+          </button>
+          <button class="gallery-card" type="button" data-shot="3">
+            <div class="ratio-16-9">
+              <img src="assets/night-clock.jpg" alt="Glare-free Night Clock 16:9 screenshot" loading="lazy" />
+            </div>
+            <span>Night Clock</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Features -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-kicker">Everything you need on the road</span>
+          <h2>Designed for low-RAM head units and real-world driving.</h2>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 18V5l12-2v13" />
+                <circle cx="6" cy="18" r="3" />
+                <circle cx="18" cy="16" r="3" />
+              </svg>
+            </div>
+            <h3>Universal Music Console</h3>
+            <p>
+              Works with Spotify, YouTube Music, Poweramp (including native API queue &amp; playlists),
+              jetAudio, podcasts, and Bluetooth audio. High-res artwork up to 512 px with swipe gestures
+              and a quick EQ shortcut.
+            </p>
+          </article>
+
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="3 11 22 2 13 21 11 13 3 11" />
+              </svg>
+            </div>
+            <h3>Keyless OpenStreetMap</h3>
+            <p>
+              Optional swipeable map module with dark-mode remapping, nearest-first Nominatim &amp; Photon
+              search, offline area caching, and multi-engine turn-by-turn routing via OSRM, Valhalla,
+              and BRouter.
+            </p>
+          </article>
+
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 14l4-4" />
+                <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+              </svg>
+            </div>
+            <h3>GPS Speedometer &amp; Trips</h3>
+            <p>
+              Live km/h or mph readout with 6 gauge styles, smart GPS fix filtering, speed limit glow
+              alerts, heading, altitude, lifetime odometer, Trip A/B meters, and an auto-recording
+              Drive Journal with CSV export.
+            </p>
+          </article>
+
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            </div>
+            <h3>Glare-Free Night Clock</h3>
+            <p>
+              6 theme-independent obsidian clock faces (including dark-adaptation Night Red) showing
+              time, live speed, weather, dimmed song title, and optional Shamsi (Solar Hijri) date.
+            </p>
+          </article>
+
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                <rect x="14" y="14" width="7" height="7" rx="1.5" />
+              </svg>
+            </div>
+            <h3>Customizable Cockpit</h3>
+            <p>
+              Place the navigation sidebar left, right, top, or bottom; reorder or hide buttons; pin
+              your favorite Quick Apps; toggle Performance Mode for older 1–2 GB head units; and keep
+              full-screen immersive mode active.
+            </p>
+          </article>
+
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              </svg>
+            </div>
+            <h3>Zero Keys &amp; Built-in Diagnostics</h3>
+            <p>
+              No accounts, no trackers, and no API keys required. Includes live weather fallbacks
+              (wttr.in → Open-Meteo → MET Norway), GPS source &amp; accuracy checks, routing checks,
+              and a copyable diagnostics report.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Theme Switcher -->
+    <section id="themes" class="section section-tinted">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-kicker">Interactive preview</span>
+          <h2>6 Cockpit Themes &amp; Matching 2×3 Style Galleries</h2>
+          <p class="section-sub">
+            Click any theme below to preview its accent palette live across this page.
+          </p>
+        </div>
+
+        <div class="theme-switcher reveal" role="group" aria-label="Select cockpit theme preview">
+          <button class="theme-pill is-active" data-set-theme="classic">
+            <span class="swatch" style="background: #38BDF8"></span>Classic
+          </button>
+          <button class="theme-pill" data-set-theme="sport">
+            <span class="swatch" style="background: #FF3B30"></span>Sport GT
+          </button>
+          <button class="theme-pill" data-set-theme="riviera">
+            <span class="swatch" style="background: #34D399"></span>Riviera EV
+          </button>
+          <button class="theme-pill" data-set-theme="amber">
+            <span class="swatch" style="background: #F59E0B"></span>Amber Deck
+          </button>
+          <button class="theme-pill" data-set-theme="nordic">
+            <span class="swatch" style="background: #818CF8"></span>Nordic
+          </button>
+          <button class="theme-pill" data-set-theme="titanium">
+            <span class="swatch" style="background: #60A5FA"></span>Titanium
+          </button>
+        </div>
+        <p class="theme-desc" id="theme-desc">
+          <strong>Classic</strong> — Cyan accent · Left sidebar · Balanced hero player and curved arc speedometer (Light, Dark &amp; Auto sunset).
+        </p>
+
+        <div class="styles-trio reveal">
+          <div class="style-box">
+            <h3>6 Speedometer Styles</h3>
+            <div class="chip-list">
+              <span>Classic Arc</span>
+              <span>Analog Dial</span>
+              <span>Segmented</span>
+              <span>Minimal HUD</span>
+              <span>Sport Split</span>
+              <span>Twin Arc</span>
+            </div>
+          </div>
+          <div class="style-box">
+            <h3>6 Audio Visualizers</h3>
+            <div class="chip-list">
+              <span>Silk Waves</span>
+              <span>Prism RGB</span>
+              <span>Radial Bars</span>
+              <span>Ambient Glow</span>
+              <span>Pulse Rings</span>
+              <span>Starlight Dots</span>
+            </div>
+          </div>
+          <div class="style-box">
+            <h3>6 Night Clock Faces</h3>
+            <div class="chip-list">
+              <span>Digital Clean</span>
+              <span>Analog Chrono</span>
+              <span>Analog Minimal</span>
+              <span>Flip Retro</span>
+              <span>Dash HUD</span>
+              <span>Night Red</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Setup & Latest Release -->
+    <section id="setup" class="section">
+      <div class="container setup-grid">
+        <div class="setup-card reveal">
+          <span class="section-kicker">Quick Head-Unit Setup</span>
+          <h2>Ready in under 2 minutes</h2>
+          <ol class="steps-list">
+            <li>
+              <strong>Install the APK</strong> from the latest GitHub release on your Android 8.0+ head unit.
+            </li>
+            <li>
+              <strong>Set as Default Home App</strong> via <em>App Settings → Diagnostics → Default Home App</em> and enable <em>Launch on Boot</em>.
+            </li>
+            <li>
+              <strong>Allow Notification Access</strong> so DriveDeck can display album art, playlists, and turn-by-turn cards from your favorite apps.
+            </li>
+            <li>
+              <strong>Optional: Enable Built-in Map</strong> under <em>App Settings → Driving</em> (off by default to keep startup instant on low-RAM units).
+            </li>
+          </ol>
+        </div>
+
+        <div class="release-card reveal">
+          <div class="release-top">
+            <span class="version-pill">Latest · v3.31 (Build 43)</span>
+            <span class="release-date">Dec 2026</span>
+          </div>
+          <h3>Recent Highlights</h3>
+          <ul class="release-list">
+            <li>Higher-contrast OFF-state toggle switches across all 6 light &amp; dark themes</li>
+            <li>Dedicated <code>HOME</code> intent-filter and quiet background auto-play on boot</li>
+            <li>Eliminated lag from repeated launches and added GPS provider/accuracy diagnostics</li>
+            <li>Added independent BRouter routing engine, Valhalla GET fallback &amp; sharper 512 px album art</li>
+          </ul>
+          <div class="release-actions">
+            <a
+              href="https://github.com/Adrianmix/drivedesk/releases/latest"
+              class="btn btn-primary"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Download APK
+            </a>
+            <button type="button" class="btn btn-ghost" id="copy-repo-btn">
+              Copy Repo URL
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/app-icon.png" alt="" width="24" height="24" class="brand-icon-sm" />
+        <span>DriveDeck · Open-source Android car launcher</span>
+      </div>
+      <div class="footer-meta">
+        <span>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors</span>
+        <span class="dot" aria-hidden="true"></span>
+        <a href="https://github.com/Adrianmix/drivedesk" target="_blank" rel="noopener noreferrer">github.com/Adrianmix/drivedesk</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Full-screen Lightbox -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Full-size screenshot preview" hidden>
+    <button type="button" class="lightbox-close" id="lightbox-close" aria-label="Close preview">×</button>
+    <img id="lightbox-img" src="" alt="" />
+    <p id="lightbox-caption"></p>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden>Repository link copied</div>
+
+  <script src="script.js"></script>
+</body>
+</html>
