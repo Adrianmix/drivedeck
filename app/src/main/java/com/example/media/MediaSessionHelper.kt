@@ -66,6 +66,8 @@ data class MediaQueueItemState(
     val isActive: Boolean,
     val mediaId: String? = null,
     val powerampUri: String? = null,
+    val albumArtUriString: String? = null,
+    val trackUriString: String? = null,
 )
 
 @Immutable

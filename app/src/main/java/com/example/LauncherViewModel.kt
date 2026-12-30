@@ -4,7 +4,10 @@ import android.Manifest
 import android.app.ActivityManager
 import android.app.Application
 import android.app.role.RoleManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -188,9 +191,47 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val installedAppsRepository = InstalledAppsRepository(application, viewModelScope)
     private val localMusicScanner = LocalMusicScanner(application)
     private val _localMusicLibrary = MutableStateFlow(
-        LocalLibraryState(hasAudioPermission = localMusicScanner.hasAudioPermission()),
+        localMusicScanner.detectUsbStorage().let { (connected, label) ->
+            LocalLibraryState(
+                hasAudioPermission = localMusicScanner.hasAudioPermission(),
+                isUsbConnected = connected,
+                usbDeviceLabel = label,
+            )
+        },
     )
     val localMusicLibrary: StateFlow<LocalLibraryState> = _localMusicLibrary.asStateFlow()
+    private var usbReceiverRegistered = false
+    private val usbStorageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            val (connected, label) = localMusicScanner.detectUsbStorage()
+            val wasUsbOnly = _localMusicLibrary.value.isUsbOnlyMode
+            val hadUsbTracks = _localMusicLibrary.value.usbTrackCount > 0
+            _localMusicLibrary.update { current ->
+                current.copy(
+                    isUsbConnected = connected,
+                    usbDeviceLabel = label,
+                    isUsbOnlyMode = if (connected) current.isUsbOnlyMode else false,
+                )
+            }
+            when (action) {
+                Intent.ACTION_MEDIA_MOUNTED -> {
+                    if (overlayState.value.isMusicPanelOpen || wasUsbOnly || _localMusicLibrary.value.tracks.isEmpty()) {
+                        rescanLocalMusicLibrary()
+                    }
+                }
+                Intent.ACTION_MEDIA_UNMOUNTED,
+                Intent.ACTION_MEDIA_REMOVED,
+                Intent.ACTION_MEDIA_EJECT,
+                Intent.ACTION_MEDIA_BAD_REMOVAL,
+                -> {
+                    if (wasUsbOnly || hadUsbTracks || overlayState.value.isMusicPanelOpen) {
+                        rescanLocalMusicLibrary()
+                    }
+                }
+            }
+        }
+    }
     private val useLocalPlayerSource = MutableStateFlow(true)
     private val localMusicController: LocalMusicController = LocalMusicController(
         context = application,
@@ -230,6 +271,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var lastSpeedChimeAtMs: Long = 0L
 
     init {
+        registerUsbStorageReceiver()
         mediaSessionHelper.onSessionChanged = { audioVisualizerMonitor.onMediaSessionChanged() }
         osmMapRepository.onRouteProbeUpdated = { probe ->
             _serviceHealth.update { current ->
@@ -1668,9 +1710,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         if (opening) {
             val hasPerm = localMusicScanner.hasAudioPermission()
-            _localMusicLibrary.update { it.copy(hasAudioPermission = hasPerm) }
+            val (usbConnected, usbLabel) = localMusicScanner.detectUsbStorage()
+            _localMusicLibrary.update {
+                it.copy(
+                    hasAudioPermission = hasPerm,
+                    isUsbConnected = usbConnected,
+                    usbDeviceLabel = usbLabel,
+                    isUsbOnlyMode = if (usbConnected) it.isUsbOnlyMode else false,
+                )
+            }
             if (_localMusicLibrary.value.tracks.isEmpty() && !_localMusicLibrary.value.isScanning &&
-                (hasPerm || uiState.value.settings.localMusicFolderUri.isNotBlank())
+                (hasPerm || uiState.value.settings.localMusicFolderUri.isNotBlank() || usbConnected)
             ) {
                 rescanLocalMusicLibrary()
             }
@@ -1695,9 +1745,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             )
         }
         val hasPerm = localMusicScanner.hasAudioPermission()
-        _localMusicLibrary.update { it.copy(hasAudioPermission = hasPerm) }
+        val (usbConnected, usbLabel) = localMusicScanner.detectUsbStorage()
+        _localMusicLibrary.update {
+            it.copy(
+                hasAudioPermission = hasPerm,
+                isUsbConnected = usbConnected,
+                usbDeviceLabel = usbLabel,
+                isUsbOnlyMode = if (usbConnected) it.isUsbOnlyMode else false,
+            )
+        }
         if (_localMusicLibrary.value.tracks.isEmpty() && !_localMusicLibrary.value.isScanning &&
-            (hasPerm || uiState.value.settings.localMusicFolderUri.isNotBlank())
+            (hasPerm || uiState.value.settings.localMusicFolderUri.isNotBlank() || usbConnected)
         ) {
             rescanLocalMusicLibrary()
         }
@@ -1707,19 +1765,79 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         overlayState.update { it.copy(isMusicPanelOpen = false) }
     }
 
+    fun toggleUsbMusicMode() {
+        val (usbConnected, usbLabel) = localMusicScanner.detectUsbStorage()
+        val current = _localMusicLibrary.value
+        if (!usbConnected) {
+            _localMusicLibrary.update {
+                it.copy(
+                    isUsbConnected = false,
+                    usbDeviceLabel = "",
+                    isUsbOnlyMode = false,
+                )
+            }
+            return
+        }
+        if (current.isUsbOnlyMode) {
+            _localMusicLibrary.update {
+                it.copy(
+                    isUsbConnected = true,
+                    usbDeviceLabel = usbLabel,
+                    isUsbOnlyMode = false,
+                )
+            }
+        } else {
+            _localMusicLibrary.update {
+                it.copy(
+                    isUsbConnected = true,
+                    usbDeviceLabel = usbLabel,
+                    isUsbOnlyMode = true,
+                )
+            }
+            rescanLocalMusicLibrary()
+        }
+    }
+
+    private fun registerUsbStorageReceiver() {
+        if (usbReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_MEDIA_MOUNTED)
+            addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+            addAction(Intent.ACTION_MEDIA_REMOVED)
+            addAction(Intent.ACTION_MEDIA_EJECT)
+            addAction(Intent.ACTION_MEDIA_BAD_REMOVAL)
+            addDataScheme("file")
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                getApplication(),
+                usbStorageReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+            usbReceiverRegistered = true
+        }
+    }
+
     fun rescanLocalMusicLibrary(folderUriOverride: String? = null) {
         val folderUri = folderUriOverride ?: uiState.value.settings.localMusicFolderUri
+        val (usbConnectedNow, usbLabelNow) = localMusicScanner.detectUsbStorage()
+        val keepUsbOnly = _localMusicLibrary.value.isUsbOnlyMode && usbConnectedNow
         localScanJob?.cancel()
         _localMusicLibrary.update {
             it.copy(
                 isScanning = true,
                 hasAudioPermission = localMusicScanner.hasAudioPermission(),
                 customFolderUri = folderUri,
+                isUsbConnected = usbConnectedNow,
+                usbDeviceLabel = usbLabelNow,
+                isUsbOnlyMode = keepUsbOnly,
                 errorMessage = "",
             )
         }
         localScanJob = viewModelScope.launch {
             val result = localMusicScanner.scan(folderUri)
+            val usbOnlyAfterScan = _localMusicLibrary.value.isUsbOnlyMode && result.isUsbConnected
             _localMusicLibrary.value = LocalLibraryState(
                 tracks = result.tracks,
                 albums = result.grouped.albums,
@@ -1731,6 +1849,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 customFolderName = result.customFolderName,
                 lastScanMs = System.currentTimeMillis(),
                 errorMessage = result.errorMessage,
+                isUsbConnected = result.isUsbConnected,
+                usbDeviceLabel = result.usbDeviceLabel,
+                isUsbOnlyMode = usbOnlyAfterScan,
+                usbTrackCount = result.usbTrackCount,
             )
             if (result.tracks.isNotEmpty()) {
                 localMusicController.preloadLibraryIfIdle(result.tracks)
@@ -2162,6 +2284,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     subtitle = item.artist,
                     isActive = idx == activeIdx,
                     mediaId = item.id,
+                    albumArtUriString = item.albumArtUriString,
+                    trackUriString = item.uriString,
                 )
             }
             val effectiveDuration = if (local.durationMs > 0L) {
@@ -2201,6 +2325,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         installedAppsRepository.buildLaunchIntentForPackage(packageName)
 
     override fun onCleared() {
+        if (usbReceiverRegistered) {
+            runCatching { getApplication<Application>().unregisterReceiver(usbStorageReceiver) }
+            usbReceiverRegistered = false
+        }
         startupAutoPlayJob?.cancel()
         startupAutoPlayJob = null
         autoSaveStationaryJob?.cancel()

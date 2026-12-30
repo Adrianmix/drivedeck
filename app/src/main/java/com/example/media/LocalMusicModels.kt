@@ -26,6 +26,8 @@ data class LocalTrack(
     val dateAddedSec: Long = 0L,
     val trackNumber: Int = 0,
     val isFromCustomFolder: Boolean = false,
+    val isRemovableUsb: Boolean = false,
+    val storageVolumeLabel: String = "",
 )
 
 @Immutable
@@ -67,6 +69,10 @@ data class LocalLibraryState(
     val customFolderName: String = "",
     val lastScanMs: Long = 0L,
     val errorMessage: String = "",
+    val isUsbConnected: Boolean = false,
+    val usbDeviceLabel: String = "",
+    val isUsbOnlyMode: Boolean = false,
+    val usbTrackCount: Int = 0,
 )
 
 @Immutable
@@ -180,6 +186,25 @@ object LocalMusicConstants {
                 track.album.lowercase().contains(q) ||
                 track.folderName.lowercase().contains(q)
         }
+    }
+
+    fun filterUsbTracks(tracks: List<LocalTrack>): List<LocalTrack> =
+        tracks.filter { it.isRemovableUsb }
+
+    fun looksLikeRemovableUsbPath(rawPath: String, removableHints: Collection<String> = emptyList()): Boolean {
+        if (rawPath.isBlank()) return false
+        val normalized = rawPath.lowercase()
+        if (removableHints.any { hint ->
+                hint.isNotBlank() && normalized.contains(hint.lowercase())
+            }
+        ) {
+            return true
+        }
+        return normalized.contains("/mnt/media_rw/") ||
+            normalized.contains("/mnt/usb") ||
+            normalized.contains("/storage/usb") ||
+            normalized.contains("/udisk") ||
+            normalized.contains("usb_storage")
     }
 
     fun formatDuration(durationMs: Long): String {

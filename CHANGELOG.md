@@ -4,6 +4,18 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.38] (versionCode 50) — 2026-12-30
+
+Refines the **Playlist** and built-in **Music Panel** for faster, roomier car head-unit browsing with compact icon actions, a side-by-side two-pane Music Panel, album art thumbnails in lists, and a live USB removable storage music filter button.
+
+### Added
+- **USB Removable Storage Music Button (`Music Panel`):** Added a **USB** icon button alongside **Add Folder** and **Rescan** in the Music Panel header. It enables automatically when a removable USB drive is connected (with live hot-plug mount/unmount detection), and tapping it scans and displays **USB music only** (tap again to return to all music). Added volume-aware `MediaStore` scanning plus a readable directory fallback for head units that mount USB drives without indexing them.
+- **Album Art Thumbnails in Music & Playlist Lists (`TrackArtworkThumbnail`):** Displays async cached album art thumbnails (bounded `LruCache`, off-main-thread decoding capped at `96 px` `RGB_565`) across **Music Panel** songs, playlist, drilldown, albums, and artists lists as well as **Playlist** overlay rows.
+
+### Changed
+- **Compact Playlist Toolbar (`PlaylistOverlay`):** Replaced the full-width **Play All** and **Shuffle** buttons above the track list with compact icon-only buttons aligned beside the slim **Playlist | Browse** switcher, giving the song list more vertical space.
+- **Two-Pane Side-by-Side Music Panel (`MusicPanelOverlay`):** Split the built-in Music Panel on wide/landscape displays into a left control pane (compact **Mini Player** with Previous / Play-Pause / Next, search field, track count with icon-only **Play All** & **Shuffle** buttons, and a 2-column category grid) and a right full-height scrollable music list, while keeping a stacked fallback on narrow portrait screens.
+
 ## [3.37] (versionCode 49) — 2026-12-30
 
 Fixes weather staying stuck on **Loading…** and street names never resolving on Android 13+ devices when the platform `Geocoder` fails or stalls, and adds a Google Drive APK releases button to the project landing page.

@@ -229,6 +229,7 @@ class MainActivity : ComponentActivity() {
                     onPlayAllLocalTracks = launcherViewModel::playAllLocalTracks,
                     onJumpToLocalQueueIndex = launcherViewModel::jumpToLocalQueueIndex,
                     onRescanLocalMusic = { launcherViewModel.rescanLocalMusicLibrary() },
+                    onToggleUsbMusicMode = launcherViewModel::toggleUsbMusicMode,
                     onRequestLocalAudioPermission = {
                         val missing = missingRuntimePermissions(
                             includeLocation = false,

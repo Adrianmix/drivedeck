@@ -977,4 +977,16 @@
     <string name="notification_channel_music_name">Built-in Music Playback</string>
     <string name="notification_channel_music_desc">Shows playback controls while DriveDeck Music plays in the background</string>
     <string name="notification_music_playing_sub">DriveDeck Music</string>
+
+    <!-- v3.38 Compact Playlist Actions, Two-Pane Music Panel, Album Art & USB Filter -->
+    <string name="cd_music_panel_usb_disconnected">No USB storage connected</string>
+    <string name="cd_music_panel_usb_scan">Show USB music only</string>
+    <string name="cd_music_panel_usb_active">Showing USB music only — tap to show all music</string>
+    <string name="music_panel_usb_subtitle">USB • %1$d songs</string>
+    <string name="music_panel_usb_label">USB: %1$s</string>
+    <string name="music_panel_usb_mode_badge">USB Only</string>
+    <string name="music_panel_no_usb_tracks">No audio files found on the connected USB drive.</string>
+    <string name="music_panel_mini_idle_title">DriveDeck Music</string>
+    <string name="music_panel_mini_idle_subtitle">Tap any song to play</string>
+    <string name="music_panel_search_short">Search music…</string>
 </resources>

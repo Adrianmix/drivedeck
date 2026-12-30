@@ -721,4 +721,47 @@ class ExampleRobolectricTest {
     assertEquals(com.example.system.RouteProviderOption.VALHALLA, decoded!!.routeProvider)
     assertEquals(com.example.system.WeatherProviderOption.OPEN_METEO, decoded.weatherProvider)
   }
+
+  @Test
+  fun `filters usb removable tracks and recognizes usb storage paths`() {
+    val internal = com.example.media.LocalTrack(
+      id = "int-1",
+      title = "Local Song",
+      artist = "Artist A",
+      album = "Album A",
+      durationMs = 180_000L,
+      uriString = "content://media/external/audio/media/1",
+      folderPath = "/storage/emulated/0/Music",
+      folderName = "Music",
+      isRemovableUsb = false,
+    )
+    val usb = com.example.media.LocalTrack(
+      id = "usb-1",
+      title = "Road Trip",
+      artist = "Artist B",
+      album = "Album B",
+      durationMs = 210_000L,
+      uriString = "content://media/1234-5678/audio/media/2",
+      folderPath = "/storage/1234-5678/CarMusic",
+      folderName = "CarMusic",
+      isRemovableUsb = true,
+      storageVolumeLabel = "USB Drive",
+    )
+    val filtered = com.example.media.LocalMusicConstants.filterUsbTracks(listOf(internal, usb))
+    assertEquals(1, filtered.size)
+    assertEquals("usb-1", filtered.first().id)
+
+    assertTrue(
+      com.example.media.LocalMusicConstants.looksLikeRemovableUsbPath(
+        "/storage/1234-5678/Music",
+        setOf("1234-5678"),
+      ),
+    )
+    assertTrue(
+      com.example.media.LocalMusicConstants.looksLikeRemovableUsbPath("/mnt/media_rw/usb0/Songs"),
+    )
+    assertFalse(
+      com.example.media.LocalMusicConstants.looksLikeRemovableUsbPath("/storage/emulated/0/Music"),
+    )
+  }
 }

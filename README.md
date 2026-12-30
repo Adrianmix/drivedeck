@@ -20,7 +20,7 @@ DriveDeck is a lightweight, single-activity native Android multimedia Home launc
   - Enable **Built-in Map Module** in **App Settings → Driving** (hidden by default so low-RAM head units never load map/pager components at startup).
   - Opens to a lightweight **Start Map** screen (live **Internet** & **GPS** status chips + reminder note + **Stop** control) with a smooth **Loading Map** overlay while initial tiles decode on weaker head units. Once started, renders cached keyless **OpenStreetMap** raster tiles (zero API keys, `tile.openstreetmap.org` → `a/b.tile.openstreetmap.fr/osmfr` mirrors with failure cooldowns, DPI-accurate scaling for readable Farsi and English street labels, smooth monotonic dark-mode remapping, calm highway colors, high-quality scaling/rotation filtering, per-theme tinting, and smooth continuous fractional/pinch zoom with ancestor/child tile pyramid fallback so zooming never flashes black; attribution shown in **App Settings → About**), a compass **North** button (shows true North and toggles North-up vs heading-up rotation), an animated **Recenter** button with a **5-second auto-recenter countdown ring** during active navigation, smoothly gliding GPS dot/arrowhead/bearing-cone motion between fixes, saved **Home / Work** favorites and recent destinations, keyless nearest-first destination search (**Nominatim bounded → Nominatim → Photon**, sorted by GPS distance with inline `m`/`km` labels), resilient long-press & search routing (**OSRM FOSSGIS → project-osrm → Valhalla FOSSGIS (POST & GET) → BRouter `brouter.de`**) with exact per-endpoint failure diagnostics and off-route auto-rerouting, a **Route Brief** preview card (full route, distance, wall-clock ETA, step count, pin buttons, **Start** button), speed-based auto-zoom, and heading-up **Driving Mode** with a large white-outlined navigation arrowhead chevron. During active navigation, the turn-by-turn banner moves completely into the **Live Navigation** card for a bigger unobstructed map view.
 - **Interactive Playlist | Browse Panel & Poweramp API:**
-  - Always opens on the opposite side of the player across all dashboard themes (never covering playback controls) with **Playlist** and **Browse** tabs plus **Play All**, **Shuffle**, and **Refresh** buttons (automatically displaying all scanned local music even before playback starts).
+  - Always opens on the opposite side of the player across all dashboard themes (never covering playback controls) with a compact **Playlist | Browse** switcher, icon-only **Play All** / **Shuffle** actions, album art thumbnails, and **Refresh** (automatically displaying all scanned local music even before playback starts).
   - Supports official **Poweramp API** integration (`com.maxmpz.audioplayer`) for reading Poweramp's live queue, playlists, and library tracks directly (with one-tap permission request) plus stopped-package foreground wake broadcasts, `PlayerService` fallback, and automatic resume verification when a paused session goes stale — alongside an interactive **Android Auto `MediaBrowser`** folder explorer for **Spotify**, **YouTube Music**, **jetAudio**, and other compatible players.
   - Automatically falls back to deduplicated **Recent Session Tracks** when neither a live queue nor a browsable library is exposed.
 - **GPS Speedometer (6 Selectable Styles), Dual Trip Meters, Odometer & Speed Limit Glow:**
@@ -39,7 +39,7 @@ DriveDeck is a lightweight, single-activity native Android multimedia Home launc
   - Quick Apps feature fixed-size icon tiles to prevent cropping on narrow screens, a rounded `+` picker button keyed per exact app activity (supporting multi-icon apps independently), and a live indicator dot on the currently playing media app.
 - **Customizable App Drawer & Independent Rail / Dock Placement:**
   - Filter installed apps instantly and tap the eye icon in the **Apps** drawer header to **show or hide individual app icons** (saved across restarts).
-  - Includes **Night Clock**, **Apps**, **Settings** (opens **App Settings** directly; **System Settings** is inside **App Settings → System**), **Home**, **Navigation** (prompts to pick your default maps app on first tap), **Music** (opens the built-in **Music Panel** with **Songs**, **Albums**, **Artists**, **Folders**, and **Playlist** tabs, search, **Play All** / **Shuffle**, **Rescan**, and zero-permission **Pick Folder**), **Phone**, **BT Player** (prompts to pick your default Bluetooth player app on first tap), and **Volume** (floating vertical slider showing your device's real step range such as `/ 15`, `/ 30`, or `/ 40`, with automatic fallback compatibility for car head-unit MCUs and mute/unmute toggle — hideable in **Sidebar Buttons** for units with custom volume hardware).
+  - Includes **Night Clock**, **Apps**, **Settings** (opens **App Settings** directly; **System Settings** is inside **App Settings → System**), **Home**, **Navigation** (prompts to pick your default maps app on first tap), **Music** (opens the side-by-side built-in **Music Panel** with a compact mini player, search, icon-only **Play All** / **Shuffle**, **Songs** / **Albums** / **Artists** / **Folders** / **Playlist** grid, album art thumbnails, **USB** removable-drive-only scan toggle, **Rescan**, and zero-permission **Pick Folder**), **Phone**, **BT Player** (prompts to pick your default Bluetooth player app on first tap), and **Volume** (floating vertical slider showing your device's real step range such as `/ 15`, `/ 30`, or `/ 40`, with automatic fallback compatibility for car head-unit MCUs and mute/unmute toggle — hideable in **Sidebar Buttons** for units with custom volume hardware).
   - **First-Launch Permissions Modal:** Guides first-time setup with one-tap access to Location & GPS, Music Library, Audio Visualizer, Bluetooth Status (Android 12+), and Notification Access.
   - Configure **Rail Position** (`Left`, `Right`, `Top`, `Bottom`) and **Rail Alignment** (`Start`, `Center`, `End`) independently of your cockpit theme from **App Settings → Themes**.
   - Reorder buttons either by **holding and dragging** directly on the rail or from **App Settings → System / Display → Sidebar Buttons**, where you can also **show or hide** any item except **Settings**.
@@ -60,13 +60,13 @@ DriveDeck is a lightweight, single-activity native Android multimedia Home launc
 | Property | Value |
 | --- | --- |
 | Application ID | `com.aistudio.drivedeck.vrmkpx` |
-| Version | `3.37` (`versionCode 49`) |
+| Version | `3.38` (`versionCode 50`) |
 | Minimum SDK | Android 8.0 (API 26) |
 | Target SDK | Android 14 (API 34) |
 | Compile SDK | API 36.1 |
 | Language / UI | Kotlin, Jetpack Compose, Material 3 |
 | Build Tools | AGP 9.1.1, Gradle 9.3.1, JDK 21 |
-| Output APK Naming | `DriveDeck-v3.37-debug.apk` / `DriveDeck-v3.37-release.apk` *(GitHub Actions; release uses R8 shrinking)* |
+| Output APK Naming | `DriveDeck-v3.38-debug.apk` / `DriveDeck-v3.38-release.apk` *(GitHub Actions; release uses R8 shrinking)* |
 | External API Keys | None required |
 
 ## Building on GitHub Actions
@@ -75,7 +75,7 @@ This repository includes `.github/workflows/android-build.yml`, which installs A
 
 - Every push to `main` (or `master`) builds a **debug** APK automatically.
 - You can also run a build anytime under **Actions → Build Android APK → Run workflow**, choose `debug` or `release`, and click **Run workflow**.
-- When the run finishes, scroll to **Artifacts** at the bottom of the workflow summary, download **`DriveDeck-debug`** (or **`DriveDeck-release`**), and extract `DriveDeck-v3.37-debug.apk` (or `DriveDeck-v3.37-release.apk`).
+- When the run finishes, scroll to **Artifacts** at the bottom of the workflow summary, download **`DriveDeck-debug`** (or **`DriveDeck-release`**), and extract `DriveDeck-v3.38-debug.apk` (or `DriveDeck-v3.38-release.apk`).
 
 Both `.github/workflows/android-build.yml` and `.github/workflows/release-apk.yml` resolve the debug signing key in priority order: **`DEBUG_KEYSTORE_BASE64` repository secret → committed `debug.keystore.base64` → cached CI keystore (`drivedeck-debug-keystore-v1`)**. That prevents build failures if `debug.keystore.base64` isn't synced to GitHub while keeping updates installable in place. For permanent signing that survives cache expiration, add the contents of `debug.keystore.base64` as a repository secret named **`DEBUG_KEYSTORE_BASE64`**. *(If you previously installed an APK signed with a different key, uninstall that one copy first to move onto the shared key.)*
 
@@ -92,7 +92,7 @@ To build a `release` APK via **Run workflow**, add these three repository secret
 ## Installing on Your Device or Car Head Unit
 
 1. Extract the `.apk` file from the downloaded artifact ZIP.
-2. Transfer `DriveDeck-v3.37-debug.apk` (or `DriveDeck-v3.37-release.apk`) to your Android phone or car head unit (Android 8.0+) and tap to install (enable **Install unknown apps** if prompted). *(Tip: use the R8-optimized **release** build for the fastest performance on low-RAM head units.)*
+2. Transfer `DriveDeck-v3.38-debug.apk` (or `DriveDeck-v3.38-release.apk`) to your Android phone or car head unit (Android 8.0+) and tap to install (enable **Install unknown apps** if prompted). *(Tip: use the R8-optimized **release** build for the fastest performance on low-RAM head units.)*
 3. On first launch, allow:
    - **Notification access** — to display album art, queue, media controls, and live navigation notification cards.
    - **Location** — for the live GPS speedometer, street lookup, local weather, and Wi-Fi SSID (required by Android).

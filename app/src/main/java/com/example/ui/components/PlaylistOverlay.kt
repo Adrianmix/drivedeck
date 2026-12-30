@@ -77,7 +77,6 @@ import com.example.media.MediaTrackHistoryItem
 import com.example.media.PowerampApiHelper
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
-import com.example.ui.theme.TabularFigures
 
 private enum class PlaylistPanelMode { QUEUE, BROWSE }
 
@@ -263,34 +262,125 @@ fun PlaylistOverlay(
             }
         }
 
-        // Compact Queue / Browse switcher
+        // Compact Queue / Browse switcher + icon-only Play All & Shuffle actions
+        val canPlayQueue = mode == PlaylistPanelMode.QUEUE && queue.isNotEmpty()
+        val canPlayBrowse = mode == PlaylistPanelMode.BROWSE && currentBrowsePage != null &&
+            !currentBrowsePage.isLoading && (
+                currentBrowsePage.items.any { it.isPlayable } ||
+                    currentBrowsePage.nodeId.startsWith(PowerampApiHelper.NODE_PLAYLIST_PREFIX)
+                )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(end = 8.dp, top = 4.dp, bottom = 8.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                .border(1.dp, autoColors.cardBorder, RoundedCornerShape(14.dp))
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(end = 4.dp, top = 2.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            PlaylistModeTab(
-                label = stringResource(R.string.playlist_tab_queue),
-                selected = mode == PlaylistPanelMode.QUEUE,
-                testTag = "playlist_tab_queue",
-                onClick = { mode = PlaylistPanelMode.QUEUE },
-                modifier = Modifier.weight(1f),
-            )
-            PlaylistModeTab(
-                label = stringResource(R.string.playlist_tab_browse),
-                selected = mode == PlaylistPanelMode.BROWSE,
-                testTag = "playlist_tab_browse",
-                onClick = {
-                    mode = PlaylistPanelMode.BROWSE
-                    onEnsureBrowseLoaded()
-                },
-                modifier = Modifier.weight(1f),
-            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .padding(vertical = 5.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                    .border(1.dp, autoColors.cardBorder, RoundedCornerShape(12.dp))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PlaylistModeTab(
+                    label = stringResource(R.string.playlist_tab_queue),
+                    selected = mode == PlaylistPanelMode.QUEUE,
+                    testTag = "playlist_tab_queue",
+                    onClick = { mode = PlaylistPanelMode.QUEUE },
+                    modifier = Modifier.weight(1f),
+                )
+                PlaylistModeTab(
+                    label = stringResource(R.string.playlist_tab_browse),
+                    selected = mode == PlaylistPanelMode.BROWSE,
+                    testTag = "playlist_tab_browse",
+                    onClick = {
+                        mode = PlaylistPanelMode.BROWSE
+                        onEnsureBrowseLoaded()
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            if (canPlayQueue || canPlayBrowse) {
+                val playAllCd = stringResource(R.string.cd_playlist_play_all)
+                val shuffleCd = stringResource(R.string.cd_playlist_shuffle)
+                IconButton(
+                    onClick = {
+                        if (mode == PlaylistPanelMode.BROWSE && currentBrowsePage != null) {
+                            onPlayAllFromBrowse(currentBrowsePage, false)
+                        } else {
+                            onPlayAll()
+                        }
+                    },
+                    modifier = Modifier
+                        .semantics { contentDescription = playAllCd }
+                        .testTag("playlist_play_all_button"),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = {
+                        if (mode == PlaylistPanelMode.BROWSE && currentBrowsePage != null) {
+                            onPlayAllFromBrowse(currentBrowsePage, true)
+                        } else {
+                            onShuffleAll()
+                        }
+                    },
+                    modifier = Modifier
+                        .semantics { contentDescription = shuffleCd }
+                        .testTag("playlist_shuffle_button"),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (isShuffleEnabled) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (isShuffleEnabled) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                } else {
+                                    autoColors.cardBorder
+                                },
+                                shape = RoundedCornerShape(50),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shuffle,
+                            contentDescription = null,
+                            tint = if (isShuffleEnabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                }
+            }
         }
 
         if (powerampNeedsPermission) {
@@ -307,9 +397,6 @@ fun PlaylistOverlay(
                 sourceAppName = sourceAppName,
                 hasActiveSession = hasActiveSession,
                 isPlaying = isPlaying,
-                isShuffleEnabled = isShuffleEnabled,
-                onPlayAll = onPlayAll,
-                onShuffleAll = onShuffleAll,
                 onSelectTrack = onSelectTrack,
                 onSelectHistoryTrack = onSelectHistoryTrack,
                 onOpenBrowse = {
@@ -328,9 +415,7 @@ fun PlaylistOverlay(
                 sourceAppName = sourceAppName,
                 hasActiveSession = hasActiveSession,
                 isPlaying = isPlaying,
-                isShuffleEnabled = isShuffleEnabled,
                 onOpenItem = onOpenBrowseItem,
-                onPlayAll = { page, shuffle -> onPlayAllFromBrowse(page, shuffle) },
                 onRetry = onEnsureBrowseLoaded,
                 onOpenPlayer = {
                     onDismiss()
@@ -362,20 +447,22 @@ private fun PlaylistModeTab(
     )
     Box(
         modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(11.dp))
+            .heightIn(min = 32.dp)
+            .clip(RoundedCornerShape(9.dp))
             .background(bgColor)
             .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
             .testTag(testTag),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge.copy(
+            style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             ),
             color = fgColor,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -440,9 +527,6 @@ private fun PlaylistQueueBody(
     sourceAppName: String,
     hasActiveSession: Boolean,
     isPlaying: Boolean,
-    isShuffleEnabled: Boolean,
-    onPlayAll: () -> Unit,
-    onShuffleAll: () -> Unit,
     onSelectTrack: (Long) -> Unit,
     onSelectHistoryTrack: (MediaTrackHistoryItem) -> Unit,
     onOpenBrowse: () -> Unit,
@@ -501,12 +585,6 @@ private fun PlaylistQueueBody(
                 )
             }
         } else {
-            PlayShuffleRow(
-                isShuffleEnabled = isShuffleEnabled,
-                onPlayAll = onPlayAll,
-                onShuffleAll = onShuffleAll,
-                modifier = Modifier.padding(end = 8.dp, bottom = 8.dp),
-            )
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
@@ -520,9 +598,8 @@ private fun PlaylistQueueBody(
                     items = queue,
                     key = { index, item -> item.powerampUri ?: item.mediaId ?: "${item.queueId}_$index" },
                     contentType = { _, _ -> "queue_row" },
-                ) { index, item ->
+                ) { _, item ->
                     PlaylistTrackRow(
-                        index = index + 1,
                         item = item,
                         isPlaying = isPlaying && item.isActive,
                         onClick = { onSelectTrack(item.queueId) },
@@ -539,9 +616,7 @@ private fun PlaylistBrowseBody(
     sourceAppName: String,
     hasActiveSession: Boolean,
     isPlaying: Boolean,
-    isShuffleEnabled: Boolean,
     onOpenItem: (MediaBrowserItemState) -> Unit,
-    onPlayAll: (MediaBrowsePage, Boolean) -> Unit,
     onRetry: () -> Unit,
     onOpenPlayer: () -> Unit,
     modifier: Modifier = Modifier,
@@ -600,17 +675,6 @@ private fun PlaylistBrowseBody(
             }
 
             else -> {
-                val hasPlayable = page.items.any { it.isPlayable } ||
-                    page.nodeId.startsWith(PowerampApiHelper.NODE_PLAYLIST_PREFIX)
-                if (hasPlayable) {
-                    PlayShuffleRow(
-                        isShuffleEnabled = isShuffleEnabled,
-                        onPlayAll = { onPlayAll(page, false) },
-                        onShuffleAll = { onPlayAll(page, true) },
-                        modifier = Modifier.padding(end = 8.dp, bottom = 8.dp),
-                    )
-                }
-
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f)
@@ -634,85 +698,6 @@ private fun PlaylistBrowseBody(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun PlayShuffleRow(
-    isShuffleEnabled: Boolean,
-    onPlayAll: () -> Unit,
-    onShuffleAll: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val playAllCd = stringResource(R.string.cd_playlist_play_all)
-    val shuffleCd = stringResource(R.string.cd_playlist_shuffle)
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Button(
-            onClick = onPlayAll,
-            shape = RoundedCornerShape(50),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .semantics { contentDescription = playAllCd }
-                .testTag("playlist_play_all_button"),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.PlayArrow,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = stringResource(R.string.playlist_play_all),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        FilledTonalButton(
-            onClick = onShuffleAll,
-            shape = RoundedCornerShape(50),
-            colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = if (isShuffleEnabled) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                },
-                contentColor = if (isShuffleEnabled) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-            ),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .semantics { contentDescription = shuffleCd }
-                .testTag("playlist_shuffle_button"),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Shuffle,
-                contentDescription = null,
-                modifier = Modifier.size(17.dp),
-            )
-            Spacer(modifier = Modifier.width(5.dp))
-            Text(
-                text = stringResource(R.string.playlist_shuffle),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
@@ -936,7 +921,6 @@ private fun BrowseItemRow(
 
 @Composable
 private fun PlaylistTrackRow(
-    index: Int,
     item: MediaQueueItemState,
     isPlaying: Boolean,
     onClick: () -> Unit,
@@ -949,7 +933,7 @@ private fun PlaylistTrackRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 52.dp)
             .clip(rowShape)
             .background(
                 if (item.isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
@@ -965,42 +949,23 @@ private fun PlaylistTrackRow(
                 indication = ripple(bounded = true),
                 onClick = onClick,
             )
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
             .semantics(mergeDescendants = true) { contentDescription = cd }
             .testTag("playlist_track_item_${item.queueId}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier.width(24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (isPlaying) {
-                Icon(
-                    imageVector = Icons.Rounded.GraphicEq,
-                    contentDescription = null,
-                    tint = autoColors.statusSuccess,
-                    modifier = Modifier.size(18.dp),
-                )
-            } else if (item.isActive) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-            } else {
-                Text(
-                    text = index.toString(),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFeatureSettings = TabularFigures,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-        }
+        TrackArtworkThumbnail(
+            albumArtUriString = item.albumArtUriString,
+            trackUriString = item.trackUriString,
+            contentDescription = item.title,
+            size = 38.dp,
+            cornerRadius = 9.dp,
+            isActive = item.isActive,
+            isPlaying = isPlaying,
+            activeTint = if (isPlaying) autoColors.statusSuccess else MaterialTheme.colorScheme.primary,
+        )
 
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(10.dp))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
