@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.apps.InstalledApp
+import com.example.media.LocalMusicConstants
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
 
@@ -88,19 +89,45 @@ fun MusicPlayerPickerOverlay(
     val cardInteraction = remember { MutableInteractionSource() }
     var searchQuery by remember { mutableStateOf("") }
 
-    val (suggestedApps, otherApps) = remember(allApps, searchQuery, defaultPackage) {
+    val effectiveDefaultPackage = remember(defaultPackage) {
+        defaultPackage.ifBlank { LocalMusicConstants.LOCAL_SOURCE_PACKAGE }
+    }
+    val builtInMusicApp = remember {
+        InstalledApp(
+            label = LocalMusicConstants.LOCAL_SOURCE_APP_NAME,
+            packageName = LocalMusicConstants.LOCAL_SOURCE_PACKAGE,
+            activityName = "local",
+            icon = null,
+            isMediaApp = true,
+        )
+    }
+
+    val (suggestedApps, otherApps) = remember(allApps, searchQuery, effectiveDefaultPackage, builtInMusicApp) {
         val trimmed = searchQuery.trim()
-        val matches = if (trimmed.isEmpty()) {
+        val builtInMatches = trimmed.isEmpty() ||
+            builtInMusicApp.label.contains(trimmed, ignoreCase = true) ||
+            builtInMusicApp.packageName.contains(trimmed, ignoreCase = true) ||
+            "built-in".contains(trimmed, ignoreCase = true) ||
+            "builtin".contains(trimmed, ignoreCase = true) ||
+            "local".contains(trimmed, ignoreCase = true)
+        val filteredExternal = if (trimmed.isEmpty()) {
             allApps
         } else {
             allApps.filter { app ->
                 app.label.contains(trimmed, ignoreCase = true) ||
                     app.packageName.contains(trimmed, ignoreCase = true)
             }
+        }.filterNot { it.packageName == LocalMusicConstants.LOCAL_SOURCE_PACKAGE }
+        val (media, rest) = filteredExternal.partition {
+            it.isMediaApp || it.packageName == effectiveDefaultPackage
         }
-        val (media, rest) = matches.partition { it.isMediaApp || it.packageName == defaultPackage }
-        val sortedMedia = media.sortedWith(
-            compareByDescending<InstalledApp> { it.packageName == defaultPackage }
+        val suggestedWithBuiltIn = buildList {
+            if (builtInMatches) add(builtInMusicApp)
+            addAll(media)
+        }
+        val sortedMedia = suggestedWithBuiltIn.sortedWith(
+            compareByDescending<InstalledApp> { it.packageName == effectiveDefaultPackage }
+                .thenByDescending { it.packageName == LocalMusicConstants.LOCAL_SOURCE_PACKAGE }
                 .thenBy { it.label.lowercase() },
         )
         sortedMedia to rest
@@ -308,7 +335,7 @@ fun MusicPlayerPickerOverlay(
                         items(items = suggestedApps, key = { "sug_${it.id}" }) { app ->
                             MusicPickerTile(
                                 app = app,
-                                isDefault = app.packageName == defaultPackage,
+                                isDefault = app.packageName == effectiveDefaultPackage,
                                 onLaunch = {
                                     keyboardController?.hide()
                                     onLaunchApp(app)
@@ -335,7 +362,7 @@ fun MusicPlayerPickerOverlay(
                         items(items = otherApps, key = { "all_${it.id}" }) { app ->
                             MusicPickerTile(
                                 app = app,
-                                isDefault = app.packageName == defaultPackage,
+                                isDefault = app.packageName == effectiveDefaultPackage,
                                 onLaunch = {
                                     keyboardController?.hide()
                                     onLaunchApp(app)
@@ -436,15 +463,19 @@ private fun MusicPickerTile(
                         .clip(iconShape),
                 )
             } else {
+                val isBuiltIn = app.packageName == LocalMusicConstants.LOCAL_SOURCE_PACKAGE
                 Box(
                     modifier = Modifier
                         .size(46.dp)
                         .clip(iconShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                        .background(
+                            if (isBuiltIn) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                            else MaterialTheme.colorScheme.surfaceVariant,
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Apps,
+                        imageVector = if (isBuiltIn) Icons.Rounded.LibraryMusic else Icons.Rounded.Apps,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(24.dp),

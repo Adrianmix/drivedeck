@@ -2,7 +2,9 @@ package com.example.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,14 +19,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.NetworkCheck
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,7 +55,10 @@ import com.example.media.MediaDiagnosticsState
 import com.example.media.MediaQueueSource
 import com.example.media.VisualizerCaptureStatus
 import com.example.system.OfflineAreaUtils
+import com.example.system.RouteProviderOption
+import com.example.system.ServicePingResult
 import com.example.system.SystemDiagnosticsState
+import com.example.system.WeatherProviderOption
 import com.example.system.formatDiagnosticsAge
 import com.example.system.formatFullDiagnosticsReport
 import com.example.system.formatGpsSourceLabel
@@ -71,6 +82,9 @@ internal fun DiagnosticsSettingsSection(
     onOpenDefaultLauncherSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onCopyReport: (String) -> Unit,
+    onSelectRouteProvider: (RouteProviderOption) -> Unit,
+    onSelectWeatherProvider: (WeatherProviderOption) -> Unit,
+    onPingServices: () -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
     val visualizerLabel = when (visualizerCaptureStatus) {
@@ -164,6 +178,14 @@ internal fun DiagnosticsSettingsSection(
                 )
             }
         }
+
+        // Routing & Weather Services (manual selection + live ping)
+        ServiceProvidersCard(
+            systemDiagnostics = systemDiagnostics,
+            onSelectRouteProvider = onSelectRouteProvider,
+            onSelectWeatherProvider = onSelectWeatherProvider,
+            onPingServices = onPingServices,
+        )
 
         // Device & Performance
         SettingsGroupCard(title = stringResource(R.string.diagnostics_section_device)) {
@@ -646,3 +668,254 @@ private fun queueSourceLabel(source: MediaQueueSource): String = when (source) {
     MediaQueueSource.RECENT_HISTORY -> "Recent"
     MediaQueueSource.NONE -> "None"
 }
+
+@Composable
+private fun ServiceProvidersCard(
+    systemDiagnostics: SystemDiagnosticsState,
+    onSelectRouteProvider: (RouteProviderOption) -> Unit,
+    onSelectWeatherProvider: (WeatherProviderOption) -> Unit,
+    onPingServices: () -> Unit,
+) {
+    val autoColors = DriveDeckTheme.colors
+    val health = systemDiagnostics.serviceHealth
+    val untestedText = stringResource(R.string.diagnostics_service_untested)
+    val autoSubtitle = stringResource(R.string.diagnostics_service_auto_subtitle)
+
+    SettingsGroupCard(title = stringResource(R.string.diagnostics_section_services)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.diagnostics_services_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                FilledTonalButton(
+                    onClick = onPingServices,
+                    enabled = !health.isPinging,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("diagnostics_ping_services_button"),
+                ) {
+                    if (health.isPinging) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.NetworkCheck,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(
+                            if (health.isPinging) R.string.diagnostics_pinging else R.string.diagnostics_ping_all,
+                        ),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            // Routing Providers
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Route,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = stringResource(R.string.diagnostics_services_route_title),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                RouteProviderOption.entries.forEach { option ->
+                    val isSelected = systemDiagnostics.selectedRouteProvider == option
+                    val ping = if (option == RouteProviderOption.AUTO) null else health.routePings[option.id]
+                    val subtitle = if (option == RouteProviderOption.AUTO) {
+                        if (systemDiagnostics.activeRouteProvider.isNotBlank()) {
+                            stringResource(R.string.diagnostics_service_auto_active, systemDiagnostics.activeRouteProvider)
+                        } else {
+                            autoSubtitle
+                        }
+                    } else {
+                        option.hostLabel
+                    }
+                    SelectableServiceRow(
+                        label = option.label,
+                        subtitle = subtitle,
+                        isSelected = isSelected,
+                        pingResult = ping,
+                        isAuto = option == RouteProviderOption.AUTO,
+                        isPinging = health.isPinging,
+                        untestedText = untestedText,
+                        onClick = { onSelectRouteProvider(option) },
+                        testTag = "diagnostics_route_provider_${option.id.lowercase(Locale.US)}",
+                    )
+                }
+            }
+
+            HorizontalDivider(thickness = 1.dp, color = autoColors.cardBorder)
+
+            // Weather Providers
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Cloud,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = stringResource(R.string.diagnostics_services_weather_title),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                WeatherProviderOption.entries.forEach { option ->
+                    val isSelected = systemDiagnostics.selectedWeatherProvider == option
+                    val ping = if (option == WeatherProviderOption.AUTO) null else health.weatherPings[option.id]
+                    val subtitle = if (option == WeatherProviderOption.AUTO) {
+                        if (systemDiagnostics.weatherProvider.isNotBlank() &&
+                            !systemDiagnostics.weatherProvider.equals("Offline Cache", ignoreCase = true)
+                        ) {
+                            stringResource(R.string.diagnostics_service_auto_active, systemDiagnostics.weatherProvider)
+                        } else {
+                            autoSubtitle
+                        }
+                    } else {
+                        option.hostLabel
+                    }
+                    SelectableServiceRow(
+                        label = option.label,
+                        subtitle = subtitle,
+                        isSelected = isSelected,
+                        pingResult = ping,
+                        isAuto = option == WeatherProviderOption.AUTO,
+                        isPinging = health.isPinging,
+                        untestedText = untestedText,
+                        onClick = { onSelectWeatherProvider(option) },
+                        testTag = "diagnostics_weather_provider_${option.id.lowercase(Locale.US)}",
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectableServiceRow(
+    label: String,
+    subtitle: String,
+    isSelected: Boolean,
+    pingResult: ServicePingResult?,
+    isAuto: Boolean,
+    isPinging: Boolean,
+    untestedText: String,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    val autoColors = DriveDeckTheme.colors
+    val shape = RoundedCornerShape(12.dp)
+    val bgColor = if (isSelected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val borderColor = if (isSelected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+    } else {
+        autoColors.cardBorder
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .background(bgColor)
+            .border(1.dp, borderColor, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+            contentDescription = null,
+            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (!isAuto) {
+            val (badgeText, badgeColor) = when {
+                isPinging && pingResult == null -> "…" to MaterialTheme.colorScheme.onSurfaceVariant
+                pingResult == null -> untestedText to MaterialTheme.colorScheme.onSurfaceVariant
+                pingResult.isReachable && (pingResult.pingMs ?: Long.MAX_VALUE) < 550L ->
+                    pingResult.statusLabel to autoColors.statusSuccess
+                pingResult.isReachable ->
+                    pingResult.statusLabel to autoColors.statusWarning
+                else ->
+                    pingResult.statusLabel to autoColors.statusWarning
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(badgeColor.copy(alpha = 0.14f))
+                    .border(1.dp, badgeColor.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = TabularFigures,
+                    ),
+                    color = badgeColor,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+

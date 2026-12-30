@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
@@ -91,6 +92,7 @@ fun NavigationRailBar(
     buttonOrder: List<RailButtonId>,
     hiddenButtons: Set<RailButtonId>,
     isAppDrawerOpen: Boolean,
+    isMusicPanelOpen: Boolean,
     isSettingsActive: Boolean,
     isNightClockOpen: Boolean,
     isVolumeOpen: Boolean,
@@ -100,6 +102,7 @@ fun NavigationRailBar(
     isMuted: Boolean,
     onOpenNightClock: () -> Unit,
     onToggleAppDrawer: () -> Unit,
+    onToggleMusicPanel: () -> Unit,
     onToggleSettingsMenu: () -> Unit,
     onReturnHome: () -> Unit,
     onOpenNavigation: () -> Unit,
@@ -175,6 +178,7 @@ fun NavigationRailBar(
         val settingsCd = stringResource(R.string.cd_open_settings)
         val homeCd = stringResource(R.string.cd_return_home)
         val navCd = stringResource(R.string.cd_open_navigation)
+        val musicCd = stringResource(R.string.cd_open_music_panel)
         val phoneCd = stringResource(R.string.cd_open_phone)
         val btPlayerCd = stringResource(R.string.cd_open_bluetooth_player)
         val volumeCd = stringResource(
@@ -276,6 +280,7 @@ fun NavigationRailBar(
                             RailButtonId.SETTINGS -> Icons.Rounded.Settings
                             RailButtonId.HOME -> Icons.Rounded.Home
                             RailButtonId.NAVIGATION -> Icons.Rounded.Navigation
+                            RailButtonId.MUSIC -> Icons.Rounded.LibraryMusic
                             RailButtonId.PHONE -> Icons.Rounded.Call
                             RailButtonId.BLUETOOTH_PLAYER -> Icons.Rounded.BluetoothAudio
                             RailButtonId.VOLUME -> speakerIcon
@@ -286,6 +291,7 @@ fun NavigationRailBar(
                             RailButtonId.SETTINGS -> settingsCd
                             RailButtonId.HOME -> homeCd
                             RailButtonId.NAVIGATION -> navCd
+                            RailButtonId.MUSIC -> musicCd
                             RailButtonId.PHONE -> phoneCd
                             RailButtonId.BLUETOOTH_PLAYER -> btPlayerCd
                             RailButtonId.VOLUME -> volumeCd
@@ -294,8 +300,9 @@ fun NavigationRailBar(
                             RailButtonId.NIGHT_CLOCK -> isNightClockOpen
                             RailButtonId.APPS -> isAppDrawerOpen
                             RailButtonId.SETTINGS -> isSettingsActive
-                            RailButtonId.HOME -> !isAppDrawerOpen && !isSettingsActive && !isNightClockOpen
+                            RailButtonId.HOME -> !isAppDrawerOpen && !isMusicPanelOpen && !isSettingsActive && !isNightClockOpen
                             RailButtonId.NAVIGATION -> false
+                            RailButtonId.MUSIC -> isMusicPanelOpen
                             RailButtonId.PHONE -> false
                             RailButtonId.BLUETOOTH_PLAYER -> false
                             RailButtonId.VOLUME -> isVolumeOpen
@@ -306,6 +313,7 @@ fun NavigationRailBar(
                             RailButtonId.SETTINGS -> "rail_settings_button"
                             RailButtonId.HOME -> "rail_home_button"
                             RailButtonId.NAVIGATION -> "rail_navigation_button"
+                            RailButtonId.MUSIC -> "rail_music_button"
                             RailButtonId.PHONE -> "rail_phone_button"
                             RailButtonId.BLUETOOTH_PLAYER -> "rail_bluetooth_player_button"
                             RailButtonId.VOLUME -> "rail_volume_button"
@@ -316,6 +324,7 @@ fun NavigationRailBar(
                             RailButtonId.SETTINGS -> onToggleSettingsMenu
                             RailButtonId.HOME -> onReturnHome
                             RailButtonId.NAVIGATION -> onOpenNavigation
+                            RailButtonId.MUSIC -> onToggleMusicPanel
                             RailButtonId.PHONE -> onOpenPhone
                             RailButtonId.BLUETOOTH_PLAYER -> onOpenBluetoothPlayer
                             RailButtonId.VOLUME -> onToggleVolume
@@ -354,6 +363,7 @@ fun NavigationDockBar(
     buttonOrder: List<RailButtonId>,
     hiddenButtons: Set<RailButtonId>,
     isAppDrawerOpen: Boolean,
+    isMusicPanelOpen: Boolean,
     isSettingsActive: Boolean,
     isNightClockOpen: Boolean,
     isVolumeOpen: Boolean,
@@ -363,6 +373,7 @@ fun NavigationDockBar(
     isMuted: Boolean,
     onOpenNightClock: () -> Unit,
     onToggleAppDrawer: () -> Unit,
+    onToggleMusicPanel: () -> Unit,
     onToggleSettingsMenu: () -> Unit,
     onReturnHome: () -> Unit,
     onOpenNavigation: () -> Unit,
@@ -389,6 +400,7 @@ fun NavigationDockBar(
     val settingsCd = stringResource(R.string.cd_open_settings)
     val homeCd = stringResource(R.string.cd_return_home)
     val navCd = stringResource(R.string.cd_open_navigation)
+    val musicCd = stringResource(R.string.cd_open_music_panel)
     val phoneCd = stringResource(R.string.cd_open_phone)
     val btPlayerCd = stringResource(R.string.cd_open_bluetooth_player)
     val volumeCd = stringResource(
@@ -437,6 +449,7 @@ fun NavigationDockBar(
                         RailButtonId.SETTINGS -> Icons.Rounded.Settings
                         RailButtonId.HOME -> Icons.Rounded.Home
                         RailButtonId.NAVIGATION -> Icons.Rounded.Navigation
+                        RailButtonId.MUSIC -> Icons.Rounded.LibraryMusic
                         RailButtonId.PHONE -> Icons.Rounded.Call
                         RailButtonId.BLUETOOTH_PLAYER -> Icons.Rounded.BluetoothAudio
                         RailButtonId.VOLUME -> speakerIcon
@@ -447,6 +460,7 @@ fun NavigationDockBar(
                         RailButtonId.SETTINGS -> settingsCd
                         RailButtonId.HOME -> homeCd
                         RailButtonId.NAVIGATION -> navCd
+                        RailButtonId.MUSIC -> musicCd
                         RailButtonId.PHONE -> phoneCd
                         RailButtonId.BLUETOOTH_PLAYER -> btPlayerCd
                         RailButtonId.VOLUME -> volumeCd
@@ -455,8 +469,9 @@ fun NavigationDockBar(
                         RailButtonId.NIGHT_CLOCK -> isNightClockOpen
                         RailButtonId.APPS -> isAppDrawerOpen
                         RailButtonId.SETTINGS -> isSettingsActive
-                        RailButtonId.HOME -> !isAppDrawerOpen && !isSettingsActive && !isNightClockOpen
+                        RailButtonId.HOME -> !isAppDrawerOpen && !isMusicPanelOpen && !isSettingsActive && !isNightClockOpen
                         RailButtonId.NAVIGATION -> false
+                        RailButtonId.MUSIC -> isMusicPanelOpen
                         RailButtonId.PHONE -> false
                         RailButtonId.BLUETOOTH_PLAYER -> false
                         RailButtonId.VOLUME -> isVolumeOpen
@@ -467,6 +482,7 @@ fun NavigationDockBar(
                         RailButtonId.SETTINGS -> "rail_settings_button"
                         RailButtonId.HOME -> "rail_home_button"
                         RailButtonId.NAVIGATION -> "rail_navigation_button"
+                        RailButtonId.MUSIC -> "rail_music_button"
                         RailButtonId.PHONE -> "rail_phone_button"
                         RailButtonId.BLUETOOTH_PLAYER -> "rail_bluetooth_player_button"
                         RailButtonId.VOLUME -> "rail_volume_button"
@@ -477,6 +493,7 @@ fun NavigationDockBar(
                         RailButtonId.SETTINGS -> onToggleSettingsMenu
                         RailButtonId.HOME -> onReturnHome
                         RailButtonId.NAVIGATION -> onOpenNavigation
+                        RailButtonId.MUSIC -> onToggleMusicPanel
                         RailButtonId.PHONE -> onOpenPhone
                         RailButtonId.BLUETOOTH_PLAYER -> onOpenBluetoothPlayer
                         RailButtonId.VOLUME -> onToggleVolume

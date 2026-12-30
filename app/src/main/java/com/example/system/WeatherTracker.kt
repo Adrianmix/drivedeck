@@ -115,7 +115,29 @@ class WeatherTracker(
     @Volatile
     private var lastWorkingProvider: WeatherProvider = WeatherProvider.WTTR_IN
 
-    fun onLocationUpdated(latitude: Double?, longitude: Double?, force: Boolean = false) {
+    @Volatile
+    private var selectedWeatherProvider: WeatherProviderOption = WeatherProviderOption.AUTO
+
+    @Volatile
+    private var measuredWeatherPings: Map<String, ServicePingResult> = emptyMap()
+
+    @Volatile
+    var onWeatherProbeUpdated: ((ServicePingResult) -> Unit)? = null
+
+    fun setPreferredProvider(provider: WeatherProviderOption) {
+        selectedWeatherProvider = provider
+    }
+
+    fun updateMeasuredPings(pings: Map<String, ServicePingResult>) {
+        measuredWeatherPings = pings
+    }
+
+    fun onLocationUpdated(
+        latitude: Double?,
+        longitude: Double?,
+        force: Boolean = false,
+        bypassCooldown: Boolean = false,
+    ) {
         if (latitude == null || longitude == null) return
         if (!latitude.isFinite() || !longitude.isFinite()) return
 
@@ -147,9 +169,11 @@ class WeatherTracker(
         }
 
         // Lightweight street/neighborhood refresh independently when driving (>200m, max once per 25s)
-        val streetMovedFar = lastStreetLat == null ||
-            lastStreetLon == null ||
-            distanceKm(lastStreetLat!!, lastStreetLon!!, latitude, longitude) >= STREET_REFRESH_DISTANCE_KM
+        val prevStreetLat = lastStreetLat
+        val prevStreetLon = lastStreetLon
+        val streetMovedFar = prevStreetLat == null ||
+            prevStreetLon == null ||
+            distanceKm(prevStreetLat, prevStreetLon, latitude, longitude) >= STREET_REFRESH_DISTANCE_KM
         if ((current.streetName.isBlank() || streetMovedFar) &&
             now - lastStreetLookupMs >= STREET_LOOKUP_COOLDOWN_MS &&
             streetJob?.isActive != true &&
@@ -171,9 +195,12 @@ class WeatherTracker(
             }
         }
 
-        if (force && now - lastManualRefreshMs < MANUAL_REFRESH_COOLDOWN_MS) return
+        if (force && !bypassCooldown && now - lastManualRefreshMs < MANUAL_REFRESH_COOLDOWN_MS) return
         if (!force && !shouldRefresh(current, latitude, longitude, now)) return
-        if (fetchJob?.isActive == true) return
+        if (!bypassCooldown && fetchJob?.isActive == true) return
+        if (bypassCooldown) {
+            fetchJob?.cancel()
+        }
 
         if (force) {
             lastManualRefreshMs = now
@@ -283,14 +310,29 @@ class WeatherTracker(
         longitude: Double,
         nowMs: Long,
     ): ParsedWeather? = withContext(Dispatchers.IO) {
-        val orderedProviders = buildList {
-            add(lastWorkingProvider)
-            WeatherProvider.entries.forEach { if (it != lastWorkingProvider) add(it) }
+        val preferred = selectedWeatherProvider
+        val orderedProviders: List<WeatherProvider> = if (preferred != WeatherProviderOption.AUTO) {
+            listOf(
+                when (preferred) {
+                    WeatherProviderOption.WTTR_IN -> WeatherProvider.WTTR_IN
+                    WeatherProviderOption.OPEN_METEO -> WeatherProvider.OPEN_METEO
+                    WeatherProviderOption.MET_NO -> WeatherProvider.MET_NO
+                    WeatherProviderOption.AUTO -> lastWorkingProvider
+                },
+            )
+        } else {
+            ServiceEndpointPinger.orderByHealthAndPing(
+                candidates = WeatherProvider.entries.toList(),
+                idOf = { it.name },
+                pings = measuredWeatherPings,
+                lastWorkingId = lastWorkingProvider.name,
+            )
         }
         val offlineSolar = computeSolarTimes(latitude, longitude, nowMs)
         val fallbackIsDay = offlineSolar?.isDayAt(nowMs) ?: true
 
         for (provider in orderedProviders) {
+            val startNs = System.nanoTime()
             val parsed = when (provider) {
                 WeatherProvider.WTTR_IN -> {
                     val endpoint = String.format(
@@ -322,9 +364,29 @@ class WeatherTracker(
                     httpGet(endpoint)?.let { parseMetNoCurrent(it, nowMs, fallbackIsDay) }
                 }
             }
+            val rttMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
             if (parsed != null) {
                 lastWorkingProvider = provider
+                onWeatherProbeUpdated?.invoke(
+                    ServicePingResult(
+                        providerId = provider.name,
+                        isReachable = true,
+                        pingMs = rttMs,
+                        statusLabel = "${rttMs} ms",
+                        isError = false,
+                    ),
+                )
                 return@withContext parsed
+            } else {
+                onWeatherProbeUpdated?.invoke(
+                    ServicePingResult(
+                        providerId = provider.name,
+                        isReachable = false,
+                        pingMs = if (rttMs >= TIMEOUT_MS) null else rttMs,
+                        statusLabel = if (rttMs >= TIMEOUT_MS) "Timed out" else "Failed",
+                        isError = true,
+                    ),
+                )
             }
         }
         null

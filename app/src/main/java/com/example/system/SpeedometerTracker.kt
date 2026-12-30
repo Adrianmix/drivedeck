@@ -293,10 +293,10 @@ class SpeedometerTracker(context: Context) {
 
     @SuppressLint("MissingPermission")
     private fun startFusedTracking() {
-        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1_000L)
-            .setMinUpdateIntervalMillis(500L)
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 500L)
+            .setMinUpdateIntervalMillis(250L)
             .setMinUpdateDistanceMeters(0f)
-            .setMaxUpdateDelayMillis(1_000L)
+            .setMaxUpdateDelayMillis(0L)
             .setWaitForAccurateLocation(false)
             .build()
 
@@ -345,7 +345,7 @@ class SpeedometerTracker(context: Context) {
             val ok = runCatching {
                 locationManager.requestLocationUpdates(
                     provider,
-                    1_000L,
+                    500L,
                     0f,
                     legacyListener,
                     Looper.getMainLooper(),
@@ -464,12 +464,26 @@ class SpeedometerTracker(context: Context) {
         }
 
         _state.update { current ->
-            val updatedBearing = if (location.hasBearing() && moving) {
-                location.bearing
+            val fallbackBearing = if (!location.hasBearing() &&
+                isLiveUpdate &&
+                prevAccepted != null &&
+                (accuracyValue == null || accuracyValue <= MAX_TRIP_ACCURACY_METERS)
+            ) {
+                val dist = prevAccepted.distanceTo(location)
+                if ((moving && dist >= 4f) || dist >= 12f) {
+                    ((prevAccepted.bearingTo(location) + 360f) % 360f)
+                } else {
+                    null
+                }
             } else {
-                current.bearing
+                null
             }
-            val updatedHasBearing = current.hasBearing || (location.hasBearing() && moving)
+            val updatedBearing = when {
+                location.hasBearing() && (moving || !current.hasBearing) -> location.bearing
+                fallbackBearing != null -> fallbackBearing
+                else -> current.bearing
+            }
+            val updatedHasBearing = current.hasBearing || (location.hasBearing() && moving) || fallbackBearing != null
             val updatedAltitude = if (location.hasAltitude()) {
                 location.altitude
             } else {

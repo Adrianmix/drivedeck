@@ -91,8 +91,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import android.os.SystemClock
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -167,8 +169,12 @@ import kotlinx.coroutines.launch
 private const val DRIVING_ZOOM = 17
 private const val DRIVING_ANCHOR_Y_RATIO = 0.68f
 private const val NAV_AUTO_RECENTER_DELAY_MS = 5_000L
-private const val GPS_POSITION_GLIDE_MS = 900
-private const val GPS_SNAP_DISTANCE_M = 500.0
+private const val GPS_POSITION_GLIDE_DEFAULT_MS = 320
+private const val GPS_POSITION_GLIDE_MIN_MS = 140
+private const val GPS_POSITION_GLIDE_MAX_MS = 380
+private const val GPS_SNAP_DISTANCE_M = 180.0
+private const val HEADING_ANIM_MS = 220
+private const val ROUTE_SIMPLIFY_PX = 2.0f
 
 @Stable
 class OsmMapSessionState {
@@ -320,18 +326,42 @@ fun OsmMapCard(
     val gpsPoint = remember(currentLat, currentLon) {
         if (currentLat != null && currentLon != null) GeoPoint(currentLat, currentLon) else null
     }
-    // Drive the 60fps GPS glide strictly inside Canvas draw scope so OsmMapCard does NOT
-    // recompose every frame (only once per GPS fix).
+    // Pre-project route polyline once in normalized [0..1] Web Mercator world space so 60fps
+    // navigation frames avoid calling tan/ln/cos thousands of times per frame inside Canvas draw.
+    val routeUnitWorld = remember(activeRoute) {
+        val poly = activeRoute?.polyline
+        if (poly == null || poly.size < 2) {
+            null
+        } else {
+            val xs = DoubleArray(poly.size)
+            val ys = DoubleArray(poly.size)
+            for (i in poly.indices) {
+                xs[i] = OsmMapMath.lonToWorldX(poly[i].lon, 0) / OsmMapMath.TILE_SIZE_PX
+                ys[i] = OsmMapMath.latToWorldY(poly[i].lat, 0) / OsmMapMath.TILE_SIZE_PX
+            }
+            xs to ys
+        }
+    }
+    val routePath = remember { Path() }
+
+    // Drive the 60fps GPS glide strictly inside Canvas draw scope with a crisp adaptive duration
+    // tuned to the actual fix interval so the vehicle arrow never lags behind while driving.
     var glideStartPoint by remember { mutableStateOf(gpsPoint) }
     var glideEndPoint by remember { mutableStateOf(gpsPoint) }
+    var lastFixElapsedMs by remember { mutableLongStateOf(0L) }
     val glideAnim = remember { Animatable(1f) }
     LaunchedEffect(gpsPoint, isPerfMode) {
         if (gpsPoint == null) {
             glideStartPoint = null
             glideEndPoint = null
+            lastFixElapsedMs = 0L
             glideAnim.snapTo(1f)
             return@LaunchedEffect
         }
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val gapMs = if (lastFixElapsedMs > 0L) nowElapsed - lastFixElapsedMs else 0L
+        lastFixElapsedMs = nowElapsed
+
         val prevEnd = glideEndPoint
         val start = if (prevEnd != null) {
             OsmMapMath.interpolateGeoPoint(glideStartPoint ?: prevEnd, prevEnd, glideAnim.value)
@@ -345,12 +375,17 @@ fun OsmMapCard(
             glideAnim.snapTo(1f)
             return@LaunchedEffect
         }
+        val adaptiveDurationMs = if (gapMs in 150L..2_000L) {
+            (gapMs * 0.72f).roundToInt().coerceIn(GPS_POSITION_GLIDE_MIN_MS, GPS_POSITION_GLIDE_MAX_MS)
+        } else {
+            GPS_POSITION_GLIDE_DEFAULT_MS
+        }
         glideStartPoint = start
         glideEndPoint = gpsPoint
         glideAnim.snapTo(0f)
         glideAnim.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = GPS_POSITION_GLIDE_MS, easing = LinearEasing),
+            animationSpec = tween(durationMillis = adaptiveDurationMs, easing = LinearEasing),
         )
     }
     val latestGpsPoint by rememberUpdatedState(gpsPoint)
@@ -465,7 +500,7 @@ fun OsmMapCard(
     }
     val animatedHeadingDeg by animateFloatAsState(
         targetValue = headingTargetDeg,
-        animationSpec = tween(durationMillis = if (isPerfMode) 0 else 380, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (isPerfMode) 0 else HEADING_ANIM_MS, easing = FastOutSlowInEasing),
         label = "osm_gps_heading_rotation",
     )
     val smoothedHeadingDeg = if (isPerfMode) headingTargetDeg else animatedHeadingDeg
@@ -478,7 +513,7 @@ fun OsmMapCard(
     }
     val animatedConeBearingDeg by animateFloatAsState(
         targetValue = coneBearingTargetDeg,
-        animationSpec = tween(durationMillis = if (isPerfMode) 0 else 380, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (isPerfMode) 0 else HEADING_ANIM_MS, easing = FastOutSlowInEasing),
         label = "osm_gps_cone_bearing",
     )
     val smoothedConeBearingDeg = if (isPerfMode) coneBearingTargetDeg else animatedConeBearingDeg
@@ -490,7 +525,7 @@ fun OsmMapCard(
     }
     val animatedRotationDeg by animateFloatAsState(
         targetValue = rotationTargetDeg,
-        animationSpec = tween(durationMillis = if (isPerfMode) 0 else 380),
+        animationSpec = tween(durationMillis = if (isPerfMode) 0 else HEADING_ANIM_MS, easing = FastOutSlowInEasing),
         label = "osm_map_heading_rotation",
     )
     val mapRotationDeg = if (isPerfMode) rotationTargetDeg else animatedRotationDeg
@@ -976,25 +1011,65 @@ fun OsmMapCard(
                     }
                 }
 
-                if (activeRoute != null && activeRoute.polyline.size >= 2) {
-                    val path = Path()
-                    val first = projectUnrotated(activeRoute.polyline.first())
-                    path.moveTo(first.x, first.y)
-                    for (i in 1 until activeRoute.polyline.size) {
-                        val p = projectUnrotated(activeRoute.polyline[i])
-                        path.lineTo(p.x, p.y)
+                val unitPoly = routeUnitWorld
+                if (activeRoute != null && unitPoly != null) {
+                    val xs = unitPoly.first
+                    val ys = unitPoly.second
+                    val worldPxSize = OsmMapMath.maxTileCount(tileZoom).toDouble() * OsmMapMath.TILE_SIZE_PX
+                    val pad = 96f
+                    val visLeft = (if (maxRadiusPx > 0f) anchorX - maxRadiusPx else 0f) - pad
+                    val visRight = (if (maxRadiusPx > 0f) anchorX + maxRadiusPx else viewW) + pad
+                    val visTop = (if (maxRadiusPx > 0f) anchorY - maxRadiusPx else 0f) - pad
+                    val visBottom = (if (maxRadiusPx > 0f) anchorY + maxRadiusPx else viewH) + pad
+
+                    routePath.reset()
+                    var prevX = ((xs[0] * worldPxSize - centerWorldX) * effectiveTileScale + anchorX).toFloat()
+                    var prevY = ((ys[0] * worldPxSize - centerWorldY) * effectiveTileScale + anchorY).toFloat()
+                    var lastEmittedX = prevX
+                    var lastEmittedY = prevY
+                    var penDown = false
+                    var hasPathSegment = false
+                    for (i in 1 until xs.size) {
+                        val curX = ((xs[i] * worldPxSize - centerWorldX) * effectiveTileScale + anchorX).toFloat()
+                        val curY = ((ys[i] * worldPxSize - centerWorldY) * effectiveTileScale + anchorY).toFloat()
+                        val outside = (prevX < visLeft && curX < visLeft) ||
+                            (prevX > visRight && curX > visRight) ||
+                            (prevY < visTop && curY < visTop) ||
+                            (prevY > visBottom && curY > visBottom)
+                        if (outside) {
+                            penDown = false
+                        } else {
+                            if (!penDown) {
+                                routePath.moveTo(prevX, prevY)
+                                lastEmittedX = prevX
+                                lastEmittedY = prevY
+                                penDown = true
+                            }
+                            val dx = kotlin.math.abs(curX - lastEmittedX)
+                            val dy = kotlin.math.abs(curY - lastEmittedY)
+                            if (i == xs.lastIndex || dx + dy >= ROUTE_SIMPLIFY_PX) {
+                                routePath.lineTo(curX, curY)
+                                lastEmittedX = curX
+                                lastEmittedY = curY
+                                hasPathSegment = true
+                            }
+                        }
+                        prevX = curX
+                        prevY = curY
                     }
-                    val baseWidth = if (isDrivingMode) 8.5f else 6f
-                    drawPath(
-                        path = path,
-                        color = routeCasingColor,
-                        style = Stroke(width = (baseWidth + 4f) * density.coerceIn(1f, 1.45f), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                    )
-                    drawPath(
-                        path = path,
-                        color = routeStrokeColor,
-                        style = Stroke(width = baseWidth * density.coerceIn(1f, 1.45f), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                    )
+                    if (hasPathSegment) {
+                        val baseWidth = if (isDrivingMode) 8.5f else 6f
+                        drawPath(
+                            path = routePath,
+                            color = routeCasingColor,
+                            style = Stroke(width = (baseWidth + 4f) * density.coerceIn(1f, 1.45f), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                        )
+                        drawPath(
+                            path = routePath,
+                            color = routeStrokeColor,
+                            style = Stroke(width = baseWidth * density.coerceIn(1f, 1.45f), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                        )
+                    }
 
                     val destPt = projectUnrotated(activeRoute.destination)
                     drawCircle(color = gpsRingColor, radius = 11f * density, center = destPt)

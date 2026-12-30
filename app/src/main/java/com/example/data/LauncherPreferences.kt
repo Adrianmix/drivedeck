@@ -14,6 +14,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import com.example.system.RouteProviderOption
+import com.example.system.WeatherProviderOption
 import org.json.JSONObject
 
 private val Context.launcherDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -111,6 +113,7 @@ enum class RailButtonId {
     SETTINGS,
     HOME,
     NAVIGATION,
+    MUSIC,
     PHONE,
     BLUETOOTH_PLAYER,
     VOLUME;
@@ -122,6 +125,7 @@ enum class RailButtonId {
             SETTINGS,
             HOME,
             NAVIGATION,
+            MUSIC,
             PHONE,
             BLUETOOTH_PLAYER,
             VOLUME,
@@ -177,6 +181,12 @@ data class LauncherSettings(
     val showMediaNext: Boolean = true,
     val showMediaRepeat: Boolean = true,
     val showMediaEqButton: Boolean = true,
+    val localFadeOnPlayPause: Boolean = true,
+    val localCrossfadeSeconds: Int = 0,
+    val localMusicFolderUri: String = "",
+    val permissionsOnboardingShown: Boolean = false,
+    val routeProvider: RouteProviderOption = RouteProviderOption.AUTO,
+    val weatherProvider: WeatherProviderOption = WeatherProviderOption.AUTO,
     val activeTrip: ActiveTrip = ActiveTrip.TRIP_A,
     val odometerMeters: Double = 0.0,
     val tripAMeters: Double = 0.0,
@@ -238,6 +248,12 @@ class LauncherPreferences(private val context: Context) {
         val SHOW_MEDIA_NEXT = booleanPreferencesKey("show_media_next")
         val SHOW_MEDIA_REPEAT = booleanPreferencesKey("show_media_repeat")
         val SHOW_MEDIA_EQ = booleanPreferencesKey("show_media_eq")
+        val LOCAL_FADE_ON_PLAY_PAUSE = booleanPreferencesKey("local_fade_on_play_pause")
+        val LOCAL_CROSSFADE_SECONDS = intPreferencesKey("local_crossfade_seconds")
+        val LOCAL_MUSIC_FOLDER_URI = stringPreferencesKey("local_music_folder_uri")
+        val PERMISSIONS_ONBOARDING_SHOWN = booleanPreferencesKey("permissions_onboarding_shown")
+        val ROUTE_PROVIDER = stringPreferencesKey("route_provider")
+        val WEATHER_PROVIDER = stringPreferencesKey("weather_provider")
         val ACTIVE_TRIP = stringPreferencesKey("active_trip")
         val ODOMETER_METERS = doublePreferencesKey("odometer_meters")
         val TRIP_A_METERS = doublePreferencesKey("trip_a_meters")
@@ -352,6 +368,14 @@ class LauncherPreferences(private val context: Context) {
             showMediaNext = prefs[Keys.SHOW_MEDIA_NEXT] ?: true,
             showMediaRepeat = prefs[Keys.SHOW_MEDIA_REPEAT] ?: true,
             showMediaEqButton = prefs[Keys.SHOW_MEDIA_EQ] ?: true,
+            localFadeOnPlayPause = prefs[Keys.LOCAL_FADE_ON_PLAY_PAUSE] ?: true,
+            localCrossfadeSeconds = com.example.media.LocalMusicConstants.normalizeCrossfadeSeconds(
+                prefs[Keys.LOCAL_CROSSFADE_SECONDS] ?: 0,
+            ),
+            localMusicFolderUri = prefs[Keys.LOCAL_MUSIC_FOLDER_URI].orEmpty(),
+            permissionsOnboardingShown = prefs[Keys.PERMISSIONS_ONBOARDING_SHOWN] ?: false,
+            routeProvider = RouteProviderOption.fromId(prefs[Keys.ROUTE_PROVIDER]),
+            weatherProvider = WeatherProviderOption.fromId(prefs[Keys.WEATHER_PROVIDER]),
             activeTrip = activeTrip,
             odometerMeters = (prefs[Keys.ODOMETER_METERS] ?: 0.0).coerceAtLeast(0.0),
             tripAMeters = (prefs[Keys.TRIP_A_METERS] ?: 0.0).coerceAtLeast(0.0),
@@ -616,6 +640,31 @@ class LauncherPreferences(private val context: Context) {
         context.launcherDataStore.edit { prefs -> prefs[Keys.SHOW_MEDIA_EQ] = enabled }
     }
 
+    suspend fun setLocalFadeOnPlayPause(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs -> prefs[Keys.LOCAL_FADE_ON_PLAY_PAUSE] = enabled }
+    }
+
+    suspend fun setLocalCrossfadeSeconds(seconds: Int) {
+        val normalized = com.example.media.LocalMusicConstants.normalizeCrossfadeSeconds(seconds)
+        context.launcherDataStore.edit { prefs -> prefs[Keys.LOCAL_CROSSFADE_SECONDS] = normalized }
+    }
+
+    suspend fun setLocalMusicFolderUri(uriString: String) {
+        context.launcherDataStore.edit { prefs -> prefs[Keys.LOCAL_MUSIC_FOLDER_URI] = uriString.trim() }
+    }
+
+    suspend fun setPermissionsOnboardingShown(shown: Boolean) {
+        context.launcherDataStore.edit { prefs -> prefs[Keys.PERMISSIONS_ONBOARDING_SHOWN] = shown }
+    }
+
+    suspend fun setRouteProvider(provider: RouteProviderOption) {
+        context.launcherDataStore.edit { prefs -> prefs[Keys.ROUTE_PROVIDER] = provider.id }
+    }
+
+    suspend fun setWeatherProvider(provider: WeatherProviderOption) {
+        context.launcherDataStore.edit { prefs -> prefs[Keys.WEATHER_PROVIDER] = provider.id }
+    }
+
     suspend fun setActiveTrip(trip: ActiveTrip) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.ACTIVE_TRIP] = trip.name
@@ -704,6 +753,11 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.SHOW_MEDIA_NEXT] = parsed.showMediaNext
             prefs[Keys.SHOW_MEDIA_REPEAT] = parsed.showMediaRepeat
             prefs[Keys.SHOW_MEDIA_EQ] = parsed.showMediaEqButton
+            prefs[Keys.LOCAL_FADE_ON_PLAY_PAUSE] = parsed.localFadeOnPlayPause
+            prefs[Keys.LOCAL_CROSSFADE_SECONDS] =
+                com.example.media.LocalMusicConstants.normalizeCrossfadeSeconds(parsed.localCrossfadeSeconds)
+            prefs[Keys.ROUTE_PROVIDER] = parsed.routeProvider.id
+            prefs[Keys.WEATHER_PROVIDER] = parsed.weatherProvider.id
             prefs[Keys.HIDDEN_DRAWER_APPS] = encodePackageList(parsed.hiddenDrawerAppIds.toList())
         }
         return true
@@ -756,6 +810,10 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.SHOW_MEDIA_NEXT] = true
             prefs[Keys.SHOW_MEDIA_REPEAT] = true
             prefs[Keys.SHOW_MEDIA_EQ] = true
+            prefs[Keys.LOCAL_FADE_ON_PLAY_PAUSE] = d.localFadeOnPlayPause
+            prefs[Keys.LOCAL_CROSSFADE_SECONDS] = d.localCrossfadeSeconds
+            prefs[Keys.ROUTE_PROVIDER] = d.routeProvider.id
+            prefs[Keys.WEATHER_PROVIDER] = d.weatherProvider.id
             prefs[Keys.HIDDEN_DRAWER_APPS] = ""
         }
     }
@@ -923,6 +981,10 @@ class LauncherPreferences(private val context: Context) {
             put("showMediaNext", s.showMediaNext)
             put("showMediaRepeat", s.showMediaRepeat)
             put("showMediaEqButton", s.showMediaEqButton)
+            put("localFadeOnPlayPause", s.localFadeOnPlayPause)
+            put("localCrossfadeSeconds", s.localCrossfadeSeconds)
+            put("routeProvider", s.routeProvider.id)
+            put("weatherProvider", s.weatherProvider.id)
         }.toString(2)
 
         fun decodeSettingsJson(rawJson: String): LauncherSettings? {
@@ -983,6 +1045,12 @@ class LauncherPreferences(private val context: Context) {
                     showMediaNext = obj.optBoolean("showMediaNext", true),
                     showMediaRepeat = obj.optBoolean("showMediaRepeat", true),
                     showMediaEqButton = obj.optBoolean("showMediaEqButton", true),
+                    localFadeOnPlayPause = obj.optBoolean("localFadeOnPlayPause", d.localFadeOnPlayPause),
+                    localCrossfadeSeconds = com.example.media.LocalMusicConstants.normalizeCrossfadeSeconds(
+                        obj.optInt("localCrossfadeSeconds", d.localCrossfadeSeconds),
+                    ),
+                    routeProvider = RouteProviderOption.fromId(obj.optString("routeProvider")),
+                    weatherProvider = WeatherProviderOption.fromId(obj.optString("weatherProvider")),
                 )
             }.getOrNull()
         }

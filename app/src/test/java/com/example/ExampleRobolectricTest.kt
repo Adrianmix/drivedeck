@@ -666,4 +666,59 @@ class ExampleRobolectricTest {
     assertEquals("±18 m", formatGpsSourceLabel("", 18f))
     assertEquals("", formatGpsSourceLabel("  ", Float.NaN))
   }
+
+  @Test
+  fun `service provider ping classification ordering and backup roundtrip`() {
+    val ok = com.example.system.ServiceEndpointPinger.classifyHttpProbe("OSRM_DE", 200, 145L)
+    assertTrue(ok.isReachable)
+    assertFalse(ok.isError)
+    assertEquals("145 ms", ok.statusLabel)
+
+    val methodNotAllowed = com.example.system.ServiceEndpointPinger.classifyHttpProbe("BROUTER", 405, 220L)
+    assertTrue(methodNotAllowed.isReachable)
+    assertEquals("220 ms", methodNotAllowed.statusLabel)
+
+    val blocked = com.example.system.ServiceEndpointPinger.classifyHttpProbe("OSRM_ORG", 403, 95L)
+    assertFalse(blocked.isReachable)
+    assertTrue(blocked.isError)
+    assertEquals("Blocked (403)", blocked.statusLabel)
+
+    val rateLimited = com.example.system.ServiceEndpointPinger.classifyHttpProbe("VALHALLA", 429, 180L)
+    assertFalse(rateLimited.isReachable)
+    assertTrue(rateLimited.isError)
+    assertEquals("Rate limit (429)", rateLimited.statusLabel)
+
+    val ordered = com.example.system.ServiceEndpointPinger.orderByHealthAndPing(
+      candidates = com.example.system.RouteProviderOption.concreteProviders,
+      idOf = { it.id },
+      pings = mapOf(
+        "OSRM_DE" to blocked,
+        "OSRM_ORG" to com.example.system.ServicePingResult("OSRM_ORG", true, 480L, 200, "480 ms"),
+        "VALHALLA" to com.example.system.ServicePingResult("VALHALLA", true, 160L, 200, "160 ms"),
+      ),
+    )
+    assertEquals(com.example.system.RouteProviderOption.VALHALLA, ordered[0])
+    assertEquals(com.example.system.RouteProviderOption.OSRM_ORG, ordered[1])
+    assertEquals(com.example.system.RouteProviderOption.BROUTER, ordered[2])
+    assertEquals(com.example.system.RouteProviderOption.OSRM_DE, ordered[3])
+
+    val defaultSettings = com.example.data.LauncherSettings()
+    assertEquals(com.example.system.RouteProviderOption.AUTO, defaultSettings.routeProvider)
+    assertEquals(com.example.system.WeatherProviderOption.AUTO, defaultSettings.weatherProvider)
+    assertEquals(
+      com.example.system.RouteProviderOption.AUTO,
+      com.example.system.RouteProviderOption.fromId("unknown"),
+    )
+
+    val custom = defaultSettings.copy(
+      routeProvider = com.example.system.RouteProviderOption.VALHALLA,
+      weatherProvider = com.example.system.WeatherProviderOption.OPEN_METEO,
+    )
+    val decoded = com.example.data.LauncherPreferences.decodeSettingsJson(
+      com.example.data.LauncherPreferences.encodeSettingsJson(custom),
+    )
+    assertNotNull(decoded)
+    assertEquals(com.example.system.RouteProviderOption.VALHALLA, decoded!!.routeProvider)
+    assertEquals(com.example.system.WeatherProviderOption.OPEN_METEO, decoded.weatherProvider)
+  }
 }

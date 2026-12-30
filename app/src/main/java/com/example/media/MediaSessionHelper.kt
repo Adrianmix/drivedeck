@@ -240,6 +240,8 @@ class MediaSessionHelper(
 
     fun setDefaultMusicAppPackage(packageName: String) {
         val cleaned = packageName.trim()
+            .takeUnless { it == LocalMusicConstants.LOCAL_SOURCE_PACKAGE }
+            .orEmpty()
         defaultMusicAppPackage = cleaned
         LegacyMediaNotificationRepository.setPreferredPackage(cleaned)
         if (cleaned.isNotBlank() && lastKnownPackage.isBlank()) {
@@ -946,6 +948,7 @@ class MediaSessionHelper(
     private fun refreshActiveSessions() {
         try {
             val controllers = mediaSessionManager.getActiveSessions(listenerComponent)
+                .filterNot { it.packageName == appContext.packageName }
             selectBestController(controllers)
         } catch (_: SecurityException) {
             latestControllers = emptyList()
@@ -1180,6 +1183,7 @@ class MediaSessionHelper(
         controllers: List<MediaController>,
         selectedPackage: String,
     ): List<MediaSessionSummary> = controllers
+        .filterNot { it.packageName == appContext.packageName }
         .distinctBy { it.packageName }
         .map { controller ->
             val pkg = controller.packageName.orEmpty()

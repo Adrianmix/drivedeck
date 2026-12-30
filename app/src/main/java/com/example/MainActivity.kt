@@ -23,10 +23,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
@@ -42,7 +42,9 @@ import com.example.apps.InstalledApp
 import com.example.data.ThemeMode
 import com.example.system.DevicePerformance
 import com.example.system.GpsStatus
+import com.example.media.MediaSessionHelper
 import com.example.ui.DriveDeckDashboard
+import com.example.ui.components.PermissionsStatusSnapshot
 import com.example.ui.theme.DriveDeckTheme
 import kotlinx.coroutines.launch
 
@@ -86,12 +88,17 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            var permissionsRevision by remember { mutableIntStateOf(0) }
+
             val lifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
                     when (event) {
                         Lifecycle.Event.ON_START -> launcherViewModel.onStart()
-                        Lifecycle.Event.ON_RESUME -> launcherViewModel.onResume()
+                        Lifecycle.Event.ON_RESUME -> {
+                            permissionsRevision++
+                            launcherViewModel.onResume()
+                        }
                         Lifecycle.Event.ON_STOP -> launcherViewModel.onStop()
                         else -> Unit
                     }
@@ -106,6 +113,7 @@ class MainActivity : ComponentActivity() {
             val permissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions(),
             ) {
+                permissionsRevision++
                 launcherViewModel.onPermissionsUpdated()
             }
 
@@ -113,19 +121,38 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.StartActivityForResult(),
             ) { }
 
-            var requestedInitialPermissions by rememberSaveable { mutableStateOf(false) }
-            LaunchedEffect(Unit) {
-                if (!requestedInitialPermissions) {
-                    requestedInitialPermissions = true
-                    val missing = missingRuntimePermissions(
-                        includeLocation = true,
-                        includeBluetooth = true,
-                        includeAudioVisualizer = false,
-                    )
-                    if (missing.isNotEmpty()) {
-                        permissionLauncher.launch(missing.toTypedArray())
-                    }
+            val permissionsStatus = remember(permissionsRevision) {
+                val hasLoc = ContextCompat.checkSelfPermission(
+                    this@MainActivity,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                ) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(
+                    this@MainActivity,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ) == PackageManager.PERMISSION_GRANTED
+                val hasMusic = ContextCompat.checkSelfPermission(
+                    this@MainActivity,
+                    com.example.media.LocalMusicScanner.requiredAudioPermission(),
+                ) == PackageManager.PERMISSION_GRANTED
+                val hasMic = ContextCompat.checkSelfPermission(
+                    this@MainActivity,
+                    Manifest.permission.RECORD_AUDIO,
+                ) == PackageManager.PERMISSION_GRANTED
+                val hasBt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.BLUETOOTH_CONNECT,
+                    ) == PackageManager.PERMISSION_GRANTED
+                } else {
+                    true
                 }
+                val hasNotif = MediaSessionHelper.hasNotificationListenerAccess(this@MainActivity)
+                PermissionsStatusSnapshot(
+                    hasLocation = hasLoc,
+                    hasMusicLibrary = hasMusic,
+                    hasAudioVisualizer = hasMic,
+                    hasBluetooth = hasBt,
+                    hasNotificationAccess = hasNotif,
+                )
             }
 
             val snackbarHostState = remember { SnackbarHostState() }
@@ -156,6 +183,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val musicFolderPickerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree(),
+            ) { uri ->
+                if (uri != null) {
+                    runCatching {
+                        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        contentResolver.takePersistableUriPermission(uri, flags)
+                    }
+                    launcherViewModel.setLocalMusicFolderUri(uri.toString())
+                    showMessage(getString(R.string.music_folder_added))
+                }
+            }
+
             val keepScreenOn = uiState.settings.keepScreenOn
             LaunchedEffect(keepScreenOn) {
                 if (keepScreenOn) {
@@ -180,6 +220,35 @@ class MainActivity : ComponentActivity() {
                     state = uiState,
                     audioSpectrumFlow = launcherViewModel.audioSpectrum,
                     mediaPositionMsFlow = launcherViewModel.mediaPositionMs,
+                    localMusicLibraryFlow = launcherViewModel.localMusicLibrary,
+                    localMusicPlaybackFlow = launcherViewModel.localMusicPlayback,
+                    onToggleMusicPanel = launcherViewModel::toggleMusicPanel,
+                    onOpenMusicPanel = launcherViewModel::openMusicPanel,
+                    onCloseMusicPanel = launcherViewModel::closeMusicPanel,
+                    onPlayLocalTrack = launcherViewModel::playLocalTrack,
+                    onPlayAllLocalTracks = launcherViewModel::playAllLocalTracks,
+                    onJumpToLocalQueueIndex = launcherViewModel::jumpToLocalQueueIndex,
+                    onRescanLocalMusic = { launcherViewModel.rescanLocalMusicLibrary() },
+                    onRequestLocalAudioPermission = {
+                        val missing = missingRuntimePermissions(
+                            includeLocation = false,
+                            includeBluetooth = false,
+                            includeLocalAudio = true,
+                        )
+                        if (missing.isNotEmpty()) {
+                            permissionLauncher.launch(missing.toTypedArray())
+                        } else {
+                            launcherViewModel.onPermissionsUpdated()
+                            launcherViewModel.rescanLocalMusicLibrary()
+                        }
+                    },
+                    onPickLocalMusicFolder = { musicFolderPickerLauncher.launch(null) },
+                    onClearLocalMusicFolder = {
+                        launcherViewModel.setLocalMusicFolderUri("")
+                        showMessage(getString(R.string.music_folder_removed))
+                    },
+                    onToggleLocalFadeOnPlayPause = launcherViewModel::setLocalFadeOnPlayPause,
+                    onSelectLocalCrossfadeSeconds = launcherViewModel::setLocalCrossfadeSeconds,
                     systemDiagnosticsFlow = launcherViewModel.systemDiagnostics,
                     mediaDiagnosticsFlow = launcherViewModel.mediaDiagnostics,
                     navigationNotificationFlow = launcherViewModel.navigationNotification,
@@ -456,6 +525,9 @@ class MainActivity : ComponentActivity() {
                         showMessage(getString(R.string.diagnostics_poweramp_requested))
                     },
                     onRunMediaDiagnostics = launcherViewModel::runMediaDiagnostics,
+                    onSelectRouteProvider = launcherViewModel::selectRouteProvider,
+                    onSelectWeatherProvider = launcherViewModel::selectWeatherProvider,
+                    onPingServices = launcherViewModel::pingAllServices,
                     onCopyDiagnosticsReport = { report ->
                         copyTextToClipboard("DriveDeck Diagnostics", report)
                         showMessage(getString(R.string.diagnostics_report_copied))
@@ -467,15 +539,23 @@ class MainActivity : ComponentActivity() {
                     onCycleRepeat = launcherViewModel::cycleRepeatMode,
                     onSelectMediaSession = launcherViewModel::selectMediaSession,
                     onOpenActivePlayer = {
-                        val intent = launcherViewModel.buildActivePlayerLaunchIntent()
-                        if (intent == null || !launchExternalIntent(intent)) {
-                            showMessage(getString(R.string.error_no_active_player))
+                        if (launcherViewModel.isLocalPlayerActive()) {
+                            launcherViewModel.openMusicPanel()
+                        } else {
+                            val intent = launcherViewModel.buildActivePlayerLaunchIntent()
+                            if (intent == null || !launchExternalIntent(intent)) {
+                                showMessage(getString(R.string.error_no_active_player))
+                            }
                         }
                     },
                     onOpenMusicPlayerPicker = launcherViewModel::openMusicPlayerPicker,
                     onCloseMusicPlayerPicker = launcherViewModel::closeMusicPlayerPicker,
                     onLaunchMusicPlayerApp = { app ->
-                        if (launchInstalledApp(app)) {
+                        if (app.packageName == com.example.media.LocalMusicConstants.LOCAL_SOURCE_PACKAGE) {
+                            launcherViewModel.selectMediaSession(app.packageName)
+                            launcherViewModel.closeMusicPlayerPicker()
+                            launcherViewModel.openMusicPanel()
+                        } else if (launchInstalledApp(app)) {
                             launcherViewModel.closeMusicPlayerPicker()
                         } else {
                             showMessage(getString(R.string.error_launch_app_failed, app.label))
@@ -486,8 +566,18 @@ class MainActivity : ComponentActivity() {
                     },
                     onOpenEqualizer = {
                         val eqApp = launcherViewModel.resolveEqAppOrOpenPicker()
-                        if (eqApp != null && !launchInstalledApp(eqApp)) {
-                            showMessage(getString(R.string.error_launch_app_failed, eqApp.label))
+                        if (eqApp != null) {
+                            val launchIntent = launcherViewModel.buildAppLaunchIntent(eqApp).apply {
+                                val sessionId = launcherViewModel.getLocalAudioSessionId()
+                                if (launcherViewModel.isLocalPlayerActive() && sessionId > 0) {
+                                    putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
+                                    putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+                                    putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+                                }
+                            }
+                            if (!launchExternalIntent(launchIntent)) {
+                                showMessage(getString(R.string.error_launch_app_failed, eqApp.label))
+                            }
                         }
                     },
                     onChangeEqApp = launcherViewModel::openEqAppPickerFromSettings,
@@ -501,6 +591,10 @@ class MainActivity : ComponentActivity() {
                         val eqIntent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
                             putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
                             putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+                            val sessionId = launcherViewModel.getLocalAudioSessionId()
+                            if (launcherViewModel.isLocalPlayerActive() && sessionId > 0) {
+                                putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
+                            }
                         }
                         if (!launchExternalIntent(eqIntent) &&
                             !launchExternalIntent(Intent(Settings.ACTION_SOUND_SETTINGS))
@@ -566,6 +660,34 @@ class MainActivity : ComponentActivity() {
                         copyTextToClipboard("GitHub Repository", getString(R.string.github_repo_url))
                         showMessage(getString(R.string.app_settings_github_copied))
                     },
+                    permissionsStatus = permissionsStatus,
+                    onGrantAllPermissions = {
+                        val missing = missingRuntimePermissions(
+                            includeLocation = true,
+                            includeBluetooth = true,
+                            includeAudioVisualizer = true,
+                            includeLocalAudio = true,
+                        )
+                        if (missing.isNotEmpty()) {
+                            permissionLauncher.launch(missing.toTypedArray())
+                        } else {
+                            permissionsRevision++
+                            launcherViewModel.onPermissionsUpdated()
+                        }
+                    },
+                    onRequestLocationPermission = {
+                        val missing = missingRuntimePermissions(
+                            includeLocation = true,
+                            includeBluetooth = false,
+                        )
+                        if (missing.isNotEmpty()) {
+                            permissionLauncher.launch(missing.toTypedArray())
+                        } else {
+                            permissionsRevision++
+                            launcherViewModel.onPermissionsUpdated()
+                        }
+                    },
+                    onDismissPermissionsOnboarding = launcherViewModel::dismissPermissionsOnboarding,
                 )
             }
         }
@@ -677,6 +799,7 @@ class MainActivity : ComponentActivity() {
         includeLocation: Boolean,
         includeBluetooth: Boolean,
         includeAudioVisualizer: Boolean = false,
+        includeLocalAudio: Boolean = false,
     ): List<String> = buildList {
         if (includeLocation) {
             add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -687,6 +810,9 @@ class MainActivity : ComponentActivity() {
         }
         if (includeAudioVisualizer) {
             add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (includeLocalAudio) {
+            add(com.example.media.LocalMusicScanner.requiredAudioPermission())
         }
     }.filter { permission ->
         ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED

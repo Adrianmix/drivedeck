@@ -86,7 +86,9 @@ import com.example.navigation.OsmTilePrefetchState
 import com.example.system.OfflineCityPack
 import com.example.system.OfflineDownloadState
 import com.example.system.OfflineWeatherCache
+import com.example.system.RouteProviderOption
 import com.example.system.SystemDiagnosticsState
+import com.example.system.WeatherProviderOption
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.TabularFigures
@@ -193,6 +195,8 @@ fun AppSettingsOverlay(
     showMediaNext: Boolean,
     showMediaRepeat: Boolean,
     showMediaEqButton: Boolean,
+    localFadeOnPlayPause: Boolean,
+    localCrossfadeSeconds: Int,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectPerformanceMode: (PerformanceMode) -> Unit,
     onSelectDashboardTheme: (DashboardTheme) -> Unit,
@@ -229,6 +233,10 @@ fun AppSettingsOverlay(
     onToggleShowMediaNext: (Boolean) -> Unit,
     onToggleShowMediaRepeat: (Boolean) -> Unit,
     onToggleShowMediaEqButton: (Boolean) -> Unit,
+    onToggleLocalFadeOnPlayPause: (Boolean) -> Unit,
+    onSelectLocalCrossfadeSeconds: (Int) -> Unit,
+    onOpenMusicPanel: () -> Unit,
+    onRescanLocalMusic: () -> Unit,
     onOpenJournal: () -> Unit,
     onOpenNightClock: () -> Unit,
     onCustomizeRailOrder: () -> Unit,
@@ -245,6 +253,9 @@ fun AppSettingsOverlay(
     onOpenBatterySettings: () -> Unit,
     onOpenSystemSettings: () -> Unit,
     onRunMediaDiagnostics: () -> Unit,
+    onSelectRouteProvider: (RouteProviderOption) -> Unit,
+    onSelectWeatherProvider: (WeatherProviderOption) -> Unit,
+    onPingServices: () -> Unit,
     onRequestPowerampAccess: () -> Unit,
     onClearMapCache: () -> Unit,
     onCopyDiagnosticsReport: (String) -> Unit,
@@ -484,6 +495,8 @@ fun AppSettingsOverlay(
                                     showMediaNext = showMediaNext,
                                     showMediaRepeat = showMediaRepeat,
                                     showMediaEqButton = showMediaEqButton,
+                                    localFadeOnPlayPause = localFadeOnPlayPause,
+                                    localCrossfadeSeconds = localCrossfadeSeconds,
                                     onSelectVisualizerStyle = onSelectVisualizerStyle,
                                     onToggleVisualizerIdleMode = onToggleVisualizerIdleMode,
                                     onChangeVisualizerIntensity = onChangeVisualizerIntensity,
@@ -501,6 +514,10 @@ fun AppSettingsOverlay(
                                     onToggleShowMediaNext = onToggleShowMediaNext,
                                     onToggleShowMediaRepeat = onToggleShowMediaRepeat,
                                     onToggleShowMediaEqButton = onToggleShowMediaEqButton,
+                                    onToggleLocalFadeOnPlayPause = onToggleLocalFadeOnPlayPause,
+                                    onSelectLocalCrossfadeSeconds = onSelectLocalCrossfadeSeconds,
+                                    onOpenMusicPanel = onOpenMusicPanel,
+                                    onRescanLocalMusic = onRescanLocalMusic,
                                     onOpenNotificationAccess = onOpenNotificationAccess,
                                     onRequestAudioPermission = onRequestAudioPermission,
                                 )
@@ -575,6 +592,9 @@ fun AppSettingsOverlay(
                                     onOpenDefaultLauncherSettings = onOpenDefaultLauncherSettings,
                                     onOpenBatterySettings = onOpenBatterySettings,
                                     onCopyReport = onCopyDiagnosticsReport,
+                                    onSelectRouteProvider = onSelectRouteProvider,
+                                    onSelectWeatherProvider = onSelectWeatherProvider,
+                                    onPingServices = onPingServices,
                                 )
                             }
 

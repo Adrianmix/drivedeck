@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -364,6 +365,7 @@ private fun railButtonIcon(id: RailButtonId): ImageVector = when (id) {
     RailButtonId.SETTINGS -> Icons.Rounded.Settings
     RailButtonId.HOME -> Icons.Rounded.Home
     RailButtonId.NAVIGATION -> Icons.Rounded.Navigation
+    RailButtonId.MUSIC -> Icons.Rounded.LibraryMusic
     RailButtonId.PHONE -> Icons.Rounded.Call
     RailButtonId.BLUETOOTH_PLAYER -> Icons.Rounded.BluetoothAudio
     RailButtonId.VOLUME -> Icons.AutoMirrored.Rounded.VolumeUp
@@ -377,6 +379,7 @@ private fun railButtonLabel(id: RailButtonId): String = stringResource(
         RailButtonId.SETTINGS -> R.string.rail_label_settings
         RailButtonId.HOME -> R.string.rail_label_home
         RailButtonId.NAVIGATION -> R.string.rail_label_navigation
+        RailButtonId.MUSIC -> R.string.rail_label_music
         RailButtonId.PHONE -> R.string.rail_label_phone
         RailButtonId.BLUETOOTH_PLAYER -> R.string.rail_label_bluetooth_player
         RailButtonId.VOLUME -> R.string.rail_label_volume

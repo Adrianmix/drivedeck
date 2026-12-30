@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LinearScale
@@ -65,6 +66,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -741,6 +743,8 @@ internal fun MediaSettingsSection(
     showMediaNext: Boolean,
     showMediaRepeat: Boolean,
     showMediaEqButton: Boolean,
+    localFadeOnPlayPause: Boolean,
+    localCrossfadeSeconds: Int,
     onSelectVisualizerStyle: (VisualizerStyle) -> Unit,
     onToggleVisualizerIdleMode: (Boolean) -> Unit,
     onChangeVisualizerIntensity: (Float) -> Unit,
@@ -758,6 +762,10 @@ internal fun MediaSettingsSection(
     onToggleShowMediaNext: (Boolean) -> Unit,
     onToggleShowMediaRepeat: (Boolean) -> Unit,
     onToggleShowMediaEqButton: (Boolean) -> Unit,
+    onToggleLocalFadeOnPlayPause: (Boolean) -> Unit,
+    onSelectLocalCrossfadeSeconds: (Int) -> Unit,
+    onOpenMusicPanel: () -> Unit,
+    onRescanLocalMusic: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
     onRequestAudioPermission: () -> Unit,
 ) {
@@ -1050,6 +1058,83 @@ internal fun MediaSettingsSection(
                         }
                     }
                 }
+            }
+        }
+
+        SettingsGroupCard(
+            title = stringResource(R.string.app_settings_local_player_section),
+            description = stringResource(R.string.app_settings_local_player_body),
+        ) {
+            SettingsRowItem(
+                icon = Icons.Rounded.LibraryMusic,
+                title = stringResource(R.string.music_panel_title),
+                subtitle = stringResource(R.string.app_settings_local_open_panel),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = onRescanLocalMusic,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_local_music_rescan_button"),
+                    ) {
+                        Text(stringResource(R.string.app_settings_local_rescan))
+                    }
+                    Button(
+                        onClick = onOpenMusicPanel,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_local_music_open_panel_button"),
+                    ) {
+                        Text(stringResource(R.string.app_settings_action_open))
+                    }
+                }
+            }
+            SettingsHairlineDivider()
+            SettingsRowItem(
+                icon = Icons.Rounded.GraphicEq,
+                title = stringResource(R.string.app_settings_local_fade_title),
+                subtitle = stringResource(R.string.app_settings_local_fade_body),
+            ) {
+                Switch(
+                    checked = localFadeOnPlayPause,
+                    onCheckedChange = onToggleLocalFadeOnPlayPause,
+                    colors = driveDeckSwitchColors(),
+                    modifier = Modifier.testTag("settings_local_fade_switch"),
+                )
+            }
+            SettingsHairlineDivider()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.app_settings_local_crossfade_title),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.app_settings_local_crossfade_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val offLabel = stringResource(R.string.app_settings_local_crossfade_off)
+                SettingsSegmentedControl(
+                    options = listOf(
+                        0 to offLabel,
+                        2 to stringResource(R.string.app_settings_local_crossfade_sec, 2),
+                        4 to stringResource(R.string.app_settings_local_crossfade_sec, 4),
+                        6 to stringResource(R.string.app_settings_local_crossfade_sec, 6),
+                    ),
+                    selected = localCrossfadeSeconds,
+                    onSelect = onSelectLocalCrossfadeSeconds,
+                    tagPrefix = "settings_local_crossfade",
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 

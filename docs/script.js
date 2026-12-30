@@ -184,7 +184,7 @@
   }
 
   copyBtn?.addEventListener("click", async () => {
-    const url = "https://github.com/Adrianmix/drivedesk";
+    const url = "https://github.com/Adrianmix/drivedeck";
     try {
       await navigator.clipboard.writeText(url);
       showToast("GitHub link copied");

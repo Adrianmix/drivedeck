@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.ln
@@ -48,8 +49,18 @@ class AudioVisualizerMonitor(context: Context) {
     )
     val state: StateFlow<AudioSpectrumState> = _state.asStateFlow()
 
+    private val workerExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "drivedeck-visualizer").apply { isDaemon = true }
+    }
+    @Volatile
+    private var isReleased = false
     private var visualizer: Visualizer? = null
+    private var attachedSessionId: Int = 0
+    @Volatile
+    private var preferredSessionId: Int = 0
+    @Volatile
     private var isStarted = false
+    @Volatile
     private var isPlaybackActive = false
     private var consecutiveFailures = 0
     private var lastFailureRealtimeMs = 0L
@@ -148,45 +159,98 @@ class AudioVisualizerMonitor(context: Context) {
 
     fun start() {
         isStarted = true
-        refreshState()
+        scheduleRefresh()
     }
 
     fun setPlaybackActive(playing: Boolean) {
         val changed = isPlaybackActive != playing
         isPlaybackActive = playing
-        if (playing && changed) {
-            // Audio focus or a new track just started; allow retrying a previously failed init.
-            consecutiveFailures = 0
-        }
-        refreshState()
+        scheduleRefresh(resetFailures = playing && changed)
     }
 
     fun onMediaSessionChanged() {
-        consecutiveFailures = 0
-        lastFailureRealtimeMs = 0L
-        refreshState()
+        scheduleRefresh(resetFailures = true, clearCooldown = true)
+    }
+
+    /**
+     * Attaches the visualizer directly to a specific playback session ID (e.g., DriveDeck's
+     * built-in ExoPlayer session) or resets to the global output mix (`0`) for external players.
+     */
+    fun setAudioSessionId(sessionId: Int) {
+        val normalized = if (sessionId > 0) sessionId else 0
+        if (preferredSessionId == normalized) return
+        preferredSessionId = normalized
+        scheduleRefresh(resetFailures = true, clearCooldown = true, reattachIfDifferent = true)
     }
 
     fun onPermissionUpdated() {
-        val grantedNow = hasAudioPermission()
-        if (grantedNow && !lastPermissionGranted) {
-            consecutiveFailures = 0
-            lastFailureRealtimeMs = 0L
-        }
-        lastPermissionGranted = grantedNow
-        refreshState()
+        scheduleRefresh(resetFailuresOnPermissionGrant = true)
     }
 
     fun stop() {
         isStarted = false
-        releaseVisualizer()
-        resetLevels()
+        if (isReleased) return
+        runCatching {
+            workerExecutor.execute {
+                releaseVisualizer()
+                resetLevels()
+            }
+        }
+    }
+
+    fun release() {
+        if (isReleased) return
+        isReleased = true
+        isStarted = false
+        runCatching {
+            workerExecutor.execute {
+                releaseVisualizer()
+                resetLevels()
+            }
+            workerExecutor.shutdown()
+        }
+    }
+
+    private fun scheduleRefresh(
+        resetFailures: Boolean = false,
+        clearCooldown: Boolean = false,
+        reattachIfDifferent: Boolean = false,
+        resetFailuresOnPermissionGrant: Boolean = false,
+    ) {
+        if (isReleased) return
+        runCatching {
+            workerExecutor.execute {
+                if (isReleased) return@execute
+                if (resetFailures) {
+                    consecutiveFailures = 0
+                }
+                if (clearCooldown) {
+                    lastFailureRealtimeMs = 0L
+                }
+                if (resetFailuresOnPermissionGrant) {
+                    val grantedNow = hasAudioPermission()
+                    if (grantedNow && !lastPermissionGranted) {
+                        consecutiveFailures = 0
+                        lastFailureRealtimeMs = 0L
+                    }
+                    lastPermissionGranted = grantedNow
+                }
+                if (reattachIfDifferent && visualizer != null && attachedSessionId != preferredSessionId) {
+                    releaseVisualizer()
+                }
+                refreshState()
+            }
+        }
     }
 
     private fun isAudioActive(): Boolean =
         isPlaybackActive || runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
 
     private fun refreshState() {
+        if (isReleased) {
+            releaseVisualizer()
+            return
+        }
         val granted = hasAudioPermission()
         lastPermissionGranted = granted
         if (!granted) {
@@ -254,28 +318,37 @@ class AudioVisualizerMonitor(context: Context) {
         val capRate = if (isLowRamDevice) 15_000 else 20_000
         val captureRate = (maxRate * 3 / 4).coerceIn(2_000, capRate)
 
-        for (captureSizeCandidate in candidates) {
-            var instance: Visualizer? = null
-            val ok = runCatching {
-                instance = Visualizer(0).apply {
-                    captureSize = captureSizeCandidate
-                    runCatching { scalingMode = Visualizer.SCALING_MODE_NORMALIZED }
-                    runCatching { measurementMode = Visualizer.MEASUREMENT_MODE_NONE }
-                    setDataCaptureListener(
-                        captureListener,
-                        captureRate,
-                        true,
-                        true,
-                    )
-                    enabled = true
+        val sessionCandidates = if (preferredSessionId > 0) {
+            listOf(preferredSessionId, 0)
+        } else {
+            listOf(0)
+        }
+
+        for (sessionId in sessionCandidates) {
+            for (captureSizeCandidate in candidates) {
+                var instance: Visualizer? = null
+                val ok = runCatching {
+                    instance = Visualizer(sessionId).apply {
+                        captureSize = captureSizeCandidate
+                        runCatching { scalingMode = Visualizer.SCALING_MODE_NORMALIZED }
+                        runCatching { measurementMode = Visualizer.MEASUREMENT_MODE_NONE }
+                        setDataCaptureListener(
+                            captureListener,
+                            captureRate,
+                            true,
+                            true,
+                        )
+                        enabled = true
+                    }
+                }.isSuccess
+                if (ok && instance != null) {
+                    attachedSessionId = sessionId
+                    return instance
                 }
-            }.isSuccess
-            if (ok && instance != null) {
-                return instance
-            }
-            runCatching {
-                instance?.enabled = false
-                instance?.release()
+                runCatching {
+                    instance?.enabled = false
+                    instance?.release()
+                }
             }
         }
         return null
@@ -289,6 +362,7 @@ class AudioVisualizerMonitor(context: Context) {
             }
         }
         visualizer = null
+        attachedSessionId = 0
     }
 
     private fun resetLevels(

@@ -4,6 +4,63 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.36] (versionCode 48) — 2026-12-30
+
+Makes the navigation pointer track smoothly without falling behind while driving, adds selectable routing and weather service providers with live ping diagnostics (defaulting to Auto fastest-reachable selection), and speeds up route failover when servers are blocked or rate-limited.
+
+### Added
+- **Selectable Routing & Weather Services with Live Pings (`App Settings → Diagnostics`):** Added a **Routing & Weather Services** card with a parallel **Ping** probe, live latency/status badges (`ms`, `Blocked`, `Rate limit`, `DNS failed`, `Timeout`), and tappable options defaulting to **Auto (Fastest)** for both **Routing** (`OSRM (.de)`, `OSRM (.org)`, `Valhalla (.de)`, `BRouter (.de)`) and **Weather** (`wttr.in`, `Open-Meteo`, `MET Norway`). Selections persist across restarts and backup/restore, and manual weather switches refresh immediately.
+- **Auto Provider Ranking by Health & Latency:** Updated `OsmMapRepository` and `WeatherTracker` to rank **Auto** candidates by reachability and lowest measured ping/RTT (remembering the last working provider) while respecting explicit manual locks.
+
+### Fixed
+- **Lagging Navigation Pointer & Slow Route Redraw:** Lowered GPS update intervals (`500 ms`, `250 ms` min, `0 ms` batch delay), added displacement-based bearing fallback when hardware omits heading, replaced the fixed `900 ms` pointer glide with a crisp adaptive duration (`140–380 ms`) matched to actual fix cadence, tightened heading/rotation animations (`220 ms`), and pre-projected route polylines in normalized unit-world space with viewport culling and pixel simplification inside `OsmMapCard`.
+- **Second-Destination Routing Failures:** Applied consistent cooldown tracking across all 4 routing engines (including Valhalla and BRouter), shortened network timeouts (`4.5s` connect / `8s` read) so blocked hosts fail over rapidly instead of stalling, and reset `lastRerouteAtMs` and `isRerouting` inside `clearRoute()`.
+
+## [3.35] (versionCode 47) — 2026-12-30
+
+Makes the built-in **DriveDeck Music** player the default choice inside the Music Player Picker and Default Apps settings, and ensures the Playlist overlay always opens on the opposite side of the player across every dashboard theme.
+
+### Changed
+- **Built-in Default in Music Player Picker:** Added **DriveDeck Music** (`LocalMusicConstants.LOCAL_SOURCE_PACKAGE`) at the top of the **Music Player Picker** as the default selection when no external player is set, synced **App Settings → System → Default Apps → Music** to display **DriveDeck Music**, and routed selecting/launching it directly into the built-in player and Music Panel without treating it as an external Android package.
+- **Playlist Always Opens Opposite the Player:** Updated dashboard layout placement in **Sport GT** (`PERFORMANCE`), **Riviera EV** (`EMERALD_EV`), **Titanium**, and narrow fallback layouts so opening the **Playlist** panel appears over the speedometer side rather than covering the media player card.
+
+## [3.34] (versionCode 46) — 2026-12-30
+
+Fixes the foreground service force-close crash during built-in music playback and eliminates main-thread visualizer stalls that could trigger an ANR dialog.
+
+### Fixed
+- **Foreground Service Crash (`ForegroundServiceDidNotStartInTimeException`):** Updated `LocalMusicPlaybackService` to create a silent media notification channel, promote immediately to foreground with `FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK` inside `onStartCommand()`, use a valid monochrome vector icon (`ic_music_notification`), override `onUpdateNotification()` to prevent duplicate notifications, safely stop itself if started without an active session, and wire notification-shade Previous / Play-Pause / Next controls directly to `LocalMusicController`.
+- **Main-Thread ANR / Freeze Risk:** Moved `AudioVisualizerMonitor`'s native `Visualizer` creation and release IPC calls onto a dedicated serial background thread (`drivedeck-visualizer`) with clean executor shutdown in `LauncherViewModel.onCleared()`.
+- **Lifecycle & Null-Safety Hardening:** Guarded all fade-in/fade-out/skip coroutines in `LocalMusicController` against released `ExoPlayer` instances, synced `isServiceRunning` across service stops/restarts, and replaced unsafe `!!` assertions in `WeatherTracker` with local non-null checks.
+
+## [3.33] (versionCode 45) — 2026-12-30
+
+Sets DriveDeck's built-in music player as the default audio source, adds a first-launch permissions setup modal with automatic music scan & first-track preload, replaces Queue with a populated Playlist view, and removes the duplicate DriveDeck player chip.
+
+### Added
+- **First-Launch Permissions Setup Modal:** Shows a car-friendly setup modal on the very first launch covering **Location & GPS**, **Music Library**, **Audio Visualizer**, **Bluetooth Status** (Android 12+), and **Notification Access**, with individual **Allow** / **Open** controls, live **Granted** status updates on resume, **Grant All**, **Later**, and **Start Driving** actions.
+- **Auto-Scan & Ready-to-Play Preload:** Once music library permission is granted, DriveDeck automatically scans local songs and stages the first track paused inside the player (with album art and duration loaded, without allocating `ExoPlayer` until Play is tapped).
+
+### Changed
+- **Built-in Player as Default:** DriveDeck Music is now selected by default so local songs are immediately ready without requiring a third-party app.
+- **Playlist Replaces Queue:** Renamed the **Queue** tab to **Playlist** in both the Music Panel and the dashboard Playlist overlay, automatically showing all scanned local songs when nothing is playing yet.
+
+### Fixed
+- **Duplicate DriveDeck Player Source Chip:** Filtered DriveDeck's own package name and `LocalMusicPlaybackService` session out of external `MediaSessionManager` results so **DriveDeck Music** only appears once in the player source switcher.
+
+## [3.32] (versionCode 44) — 2026-12-30
+
+Adds a built-in local music player with DSP/equalizer session support, smooth fades & optional crossfade, a dedicated Music Panel on the sidebar, and updates the GitHub repository URL to `drivedeck`.
+
+### Added
+- **Built-in Local Music Player (Media3 ExoPlayer):** Plays local audio files directly inside DriveDeck without requiring a third-party music app, with lazy player allocation, background `MediaSessionService` playback (steering-wheel controls, audio focus, becoming-noisy pause), and seamless switching alongside external apps (`Spotify`, `YouTube Music`, `Poweramp`, `jetAudio`, Bluetooth).
+- **DSP / Equalizer Session & Direct Visualizer Hook:** Keeps a single persistent `audioSessionId`, broadcasts `ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION` / `CLOSE`, passes `EXTRA_AUDIO_SESSION` when opening the **EQ** button, and attaches `AudioVisualizerMonitor` directly to the local player session for crisp live FFT capture (with automatic fallback to global mix `0`).
+- **Fade & Optional Crossfade:** Added **Fade on Play / Pause / Skip** (smooth cosine volume ramp) and configurable **Track Crossfade** (`Off` / `2s` / `4s` / `6s`, automatically bypassed in Performance Mode and Repeat-One) inside **App Settings → Media → Built-in Music Player**.
+- **Dedicated Music Panel & Sidebar Icon (`RailButtonId.MUSIC`):** Added a customizable **Music** icon to the sidebar/dock opening a car-friendly panel with **Songs**, **Albums**, **Artists**, **Folders**, and **Queue** tabs, live search, **Play All** / **Shuffle**, **Rescan**, runtime audio permission prompt, zero-permission **Pick Folder** (SAF) option, and a bottom mini now-playing bar.
+
+### Fixed
+- **GitHub Repository URL:** Updated all repository links from `github.com/Adrianmix/drivedesk` to `github.com/Adrianmix/drivedeck` across `strings.xml`, `docs/index.html`, and `docs/script.js`.
+
 ## [3.31] (versionCode 43) — 2026-12-28
 
 Improves OFF-state switch toggle contrast across all cockpit themes and updates the About GitHub repository URL.

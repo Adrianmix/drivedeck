@@ -84,8 +84,10 @@ import com.example.system.NetworkType
 import com.example.system.OfflineCityPack
 import com.example.system.OfflineDownloadState
 import com.example.system.OfflineWeatherCache
+import com.example.system.RouteProviderOption
 import com.example.system.ShamsiDate
 import com.example.system.SystemDiagnosticsState
+import com.example.system.WeatherProviderOption
 import com.example.system.WeatherTracker
 import kotlinx.coroutines.flow.StateFlow
 import com.example.ui.components.AppDrawerOverlay
@@ -93,13 +95,20 @@ import com.example.ui.components.AppSettingsOverlay
 import com.example.ui.components.BluetoothPlayerPickerOverlay
 import com.example.ui.components.DriveJournalOverlay
 import com.example.ui.components.EqAppPickerOverlay
+import com.example.media.LocalLibraryState
+import com.example.media.LocalMusicConstants
+import com.example.media.LocalMusicPlaybackState
+import com.example.media.LocalTrack
 import com.example.ui.components.MediaCard
 import com.example.ui.components.MediaSourcesCard
+import com.example.ui.components.MusicPanelOverlay
 import com.example.ui.components.MusicPlayerPickerOverlay
 import com.example.ui.components.NavigationAppPickerOverlay
 import com.example.ui.components.NavigationDockBar
 import com.example.ui.components.NavigationRailBar
 import com.example.ui.components.NightClockOverlay
+import com.example.ui.components.PermissionsOnboardingModal
+import com.example.ui.components.PermissionsStatusSnapshot
 import com.example.ui.components.PlayerMapPagerCard
 import com.example.ui.components.PlaylistOverlay
 import com.example.ui.components.QuickAppsPickerOverlay
@@ -161,6 +170,20 @@ fun DriveDeckDashboard(
     onToggleShowPhoneNotifications: (Boolean) -> Unit,
     onToggleAppDrawer: () -> Unit,
     onCloseAppDrawer: () -> Unit,
+    localMusicLibraryFlow: StateFlow<LocalLibraryState>,
+    localMusicPlaybackFlow: StateFlow<LocalMusicPlaybackState>,
+    onToggleMusicPanel: () -> Unit,
+    onOpenMusicPanel: () -> Unit,
+    onCloseMusicPanel: () -> Unit,
+    onPlayLocalTrack: (LocalTrack, List<LocalTrack>) -> Unit,
+    onPlayAllLocalTracks: (List<LocalTrack>, Boolean) -> Unit,
+    onJumpToLocalQueueIndex: (Int) -> Unit,
+    onRescanLocalMusic: () -> Unit,
+    onRequestLocalAudioPermission: () -> Unit,
+    onPickLocalMusicFolder: () -> Unit,
+    onClearLocalMusicFolder: () -> Unit,
+    onToggleLocalFadeOnPlayPause: (Boolean) -> Unit,
+    onSelectLocalCrossfadeSeconds: (Int) -> Unit,
     onAppSearchQueryChange: (String) -> Unit,
     onToggleDrawerAppHidden: (String) -> Unit,
     onLaunchApp: (InstalledApp) -> Unit,
@@ -233,6 +256,9 @@ fun DriveDeckDashboard(
     onEnsureBrowseLoaded: () -> Unit,
     onRequestPowerampAccess: () -> Unit,
     onRunMediaDiagnostics: () -> Unit,
+    onSelectRouteProvider: (RouteProviderOption) -> Unit,
+    onSelectWeatherProvider: (WeatherProviderOption) -> Unit,
+    onPingServices: () -> Unit,
     onCopyDiagnosticsReport: (String) -> Unit,
     onRefreshQueue: () -> Unit,
     onPlayAllQueue: () -> Unit,
@@ -275,6 +301,10 @@ fun DriveDeckDashboard(
     onResetRailOrder: () -> Unit,
     onOpenGitHubRepo: () -> Unit,
     onCopyGitHubRepo: () -> Unit,
+    permissionsStatus: PermissionsStatusSnapshot,
+    onGrantAllPermissions: () -> Unit,
+    onRequestLocationPermission: () -> Unit,
+    onDismissPermissionsOnboarding: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var isVolumeOpen by remember { mutableStateOf(false) }
@@ -348,6 +378,10 @@ fun DriveDeckDashboard(
             val onRailToggleApps: () -> Unit = {
                 isVolumeOpen = false
                 onToggleAppDrawer()
+            }
+            val onRailToggleMusic: () -> Unit = {
+                isVolumeOpen = false
+                onToggleMusicPanel()
             }
             val onRailToggleSettings: () -> Unit = {
                 isVolumeOpen = false
@@ -556,6 +590,7 @@ fun DriveDeckDashboard(
                     buttonOrder = railButtonOrder,
                     hiddenButtons = hiddenRailButtons,
                     isAppDrawerOpen = state.isAppDrawerOpen,
+                    isMusicPanelOpen = state.isMusicPanelOpen,
                     isSettingsActive = state.isAppSettingsOpen,
                     isNightClockOpen = state.isNightClockOpen,
                     isVolumeOpen = isVolumeOpen,
@@ -565,6 +600,7 @@ fun DriveDeckDashboard(
                     isMuted = state.systemStatus.isMuted,
                     onOpenNightClock = onRailOpenNightClock,
                     onToggleAppDrawer = onRailToggleApps,
+                    onToggleMusicPanel = onRailToggleMusic,
                     onToggleSettingsMenu = onRailToggleSettings,
                     onReturnHome = onRailReturnHome,
                     onOpenNavigation = onRailOpenNav,
@@ -633,32 +669,30 @@ fun DriveDeckDashboard(
                                             .fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(cardGap),
                                     ) {
-                                        speedometerCardContent(
-                                            Modifier
+                                        Box(
+                                            modifier = Modifier
                                                 .weight(0.46f)
                                                 .fillMaxHeight(),
-                                        )
-                                        Box(
+                                        ) {
+                                            speedometerCardContent(Modifier.fillMaxSize())
+                                            playlistPanel(true)
+                                        }
+                                        Column(
                                             modifier = Modifier
                                                 .weight(0.54f)
                                                 .fillMaxHeight(),
+                                            verticalArrangement = Arrangement.spacedBy(cardGap),
                                         ) {
-                                            Column(
-                                                modifier = Modifier.fillMaxSize(),
-                                                verticalArrangement = Arrangement.spacedBy(cardGap),
-                                            ) {
-                                                mediaCardContent(
-                                                    Modifier
-                                                        .weight(0.62f)
-                                                        .fillMaxWidth(),
-                                                )
-                                                quickAppsCardContent(
-                                                    Modifier
-                                                        .weight(0.38f)
-                                                        .fillMaxWidth(),
-                                                )
-                                            }
-                                            playlistPanel(false)
+                                            mediaCardContent(
+                                                Modifier
+                                                    .weight(0.62f)
+                                                    .fillMaxWidth(),
+                                            )
+                                            quickAppsCardContent(
+                                                Modifier
+                                                    .weight(0.38f)
+                                                    .fillMaxWidth(),
+                                            )
                                         }
                                     }
                                 }
@@ -671,33 +705,31 @@ fun DriveDeckDashboard(
                                             .fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(cardGap),
                                     ) {
-                                        Box(
+                                        Column(
                                             modifier = Modifier
                                                 .weight(0.56f)
                                                 .fillMaxHeight(),
+                                            verticalArrangement = Arrangement.spacedBy(cardGap),
                                         ) {
-                                            Column(
-                                                modifier = Modifier.fillMaxSize(),
-                                                verticalArrangement = Arrangement.spacedBy(cardGap),
-                                            ) {
-                                                quickAppsCardContent(
-                                                    Modifier
-                                                        .weight(0.36f)
-                                                        .fillMaxWidth(),
-                                                )
-                                                mediaCardContent(
-                                                    Modifier
-                                                        .weight(0.64f)
-                                                        .fillMaxWidth(),
-                                                )
-                                            }
-                                            playlistPanel(true)
+                                            quickAppsCardContent(
+                                                Modifier
+                                                    .weight(0.36f)
+                                                    .fillMaxWidth(),
+                                            )
+                                            mediaCardContent(
+                                                Modifier
+                                                    .weight(0.64f)
+                                                    .fillMaxWidth(),
+                                            )
                                         }
-                                        speedometerCardContent(
-                                            Modifier
+                                        Box(
+                                            modifier = Modifier
                                                 .weight(0.44f)
                                                 .fillMaxHeight(),
-                                        )
+                                        ) {
+                                            speedometerCardContent(Modifier.fillMaxSize())
+                                            playlistPanel(false)
+                                        }
                                     }
                                 }
 
@@ -751,19 +783,19 @@ fun DriveDeckDashboard(
                                                 .fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(cardGap),
                                         ) {
-                                            speedometerCardContent(
-                                                Modifier
-                                                    .weight(0.38f)
-                                                    .fillMaxHeight(),
-                                            )
                                             Box(
                                                 modifier = Modifier
-                                                    .weight(0.62f)
+                                                    .weight(0.38f)
                                                     .fillMaxHeight(),
                                             ) {
-                                                mediaCardContent(Modifier.fillMaxSize())
-                                                playlistPanel(false)
+                                                speedometerCardContent(Modifier.fillMaxSize())
+                                                playlistPanel(true)
                                             }
+                                            mediaCardContent(
+                                                Modifier
+                                                    .weight(0.62f)
+                                                    .fillMaxHeight(),
+                                            )
                                         }
                                         quickAppsCardContent(
                                             Modifier
@@ -858,32 +890,30 @@ fun DriveDeckDashboard(
                                 verticalArrangement = Arrangement.spacedBy(cardGap),
                             ) {
                                 if (dashboardTheme == DashboardTheme.PERFORMANCE || dashboardTheme == DashboardTheme.TITANIUM) {
-                                    speedometerCardContent(
-                                        Modifier
-                                            .weight(0.32f)
-                                            .fillMaxWidth(),
-                                    )
                                     Box(
                                         modifier = Modifier
-                                            .weight(0.68f)
+                                            .weight(if (state.isPlaylistOpen) 0.50f else 0.32f)
                                             .fillMaxWidth(),
                                     ) {
-                                        Column(
-                                            modifier = Modifier.fillMaxSize(),
-                                            verticalArrangement = Arrangement.spacedBy(cardGap),
-                                        ) {
-                                            mediaCardContent(
-                                                Modifier
-                                                    .weight(0.62f)
-                                                    .fillMaxWidth(),
-                                            )
-                                            quickAppsCardContent(
-                                                Modifier
-                                                    .weight(0.38f)
-                                                    .fillMaxWidth(),
-                                            )
-                                        }
+                                        speedometerCardContent(Modifier.fillMaxSize())
                                         playlistPanel(false)
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(if (state.isPlaylistOpen) 0.50f else 0.68f)
+                                            .fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(cardGap),
+                                    ) {
+                                        mediaCardContent(
+                                            Modifier
+                                                .weight(0.62f)
+                                                .fillMaxWidth(),
+                                        )
+                                        quickAppsCardContent(
+                                            Modifier
+                                                .weight(0.38f)
+                                                .fillMaxWidth(),
+                                        )
                                     }
                                 } else {
                                     mediaCardContent(
@@ -934,6 +964,33 @@ fun DriveDeckDashboard(
                             onAppClick = onLaunchApp,
                             onToggleAppHidden = onToggleDrawerAppHidden,
                             onDismiss = onCloseAppDrawer,
+                        )
+                    }
+
+                    // Built-in local Music Panel overlay
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.isMusicPanelOpen,
+                        enter = overlayEnter,
+                        exit = overlayExit,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        val localLibrary by localMusicLibraryFlow.collectAsStateWithLifecycle()
+                        val localPlayback by localMusicPlaybackFlow.collectAsStateWithLifecycle()
+                        MusicPanelOverlay(
+                            library = localLibrary,
+                            playback = localPlayback,
+                            showEqButton = state.settings.showMediaEqButton,
+                            onPlayTrack = onPlayLocalTrack,
+                            onPlayAll = onPlayAllLocalTracks,
+                            onJumpToQueueIndex = onJumpToLocalQueueIndex,
+                            onTogglePlayPause = onTogglePlayPause,
+                            onSkipNext = onSkipNext,
+                            onOpenEqualizer = onOpenEqualizer,
+                            onRescanLibrary = onRescanLocalMusic,
+                            onRequestAudioPermission = onRequestLocalAudioPermission,
+                            onPickMusicFolder = onPickLocalMusicFolder,
+                            onClearCustomFolder = onClearLocalMusicFolder,
+                            onDismiss = onCloseMusicPanel,
                         )
                     }
 
@@ -1042,6 +1099,15 @@ fun DriveDeckDashboard(
                             onToggleShowMediaNext = onToggleShowMediaNext,
                             onToggleShowMediaRepeat = onToggleShowMediaRepeat,
                             onToggleShowMediaEqButton = onToggleShowMediaEqButton,
+                            localFadeOnPlayPause = state.settings.localFadeOnPlayPause,
+                            localCrossfadeSeconds = state.settings.localCrossfadeSeconds,
+                            onToggleLocalFadeOnPlayPause = onToggleLocalFadeOnPlayPause,
+                            onSelectLocalCrossfadeSeconds = onSelectLocalCrossfadeSeconds,
+                            onOpenMusicPanel = {
+                                onCloseAppSettings()
+                                onOpenMusicPanel()
+                            },
+                            onRescanLocalMusic = onRescanLocalMusic,
                             onOpenJournal = {
                                 onCloseAppSettings()
                                 onOpenJournal()
@@ -1064,6 +1130,9 @@ fun DriveDeckDashboard(
                             onOpenBatterySettings = onOpenBatterySettings,
                             onOpenSystemSettings = onOpenSystemSettings,
                             onRunMediaDiagnostics = onRunMediaDiagnostics,
+                            onSelectRouteProvider = onSelectRouteProvider,
+                            onSelectWeatherProvider = onSelectWeatherProvider,
+                            onPingServices = onPingServices,
                             onRequestPowerampAccess = onRequestPowerampAccess,
                             onClearMapCache = onClearOsmTileCache,
                             onCopyDiagnosticsReport = onCopyDiagnosticsReport,
@@ -1348,6 +1417,7 @@ fun DriveDeckDashboard(
                             buttonOrder = railButtonOrder,
                             hiddenButtons = hiddenRailButtons,
                             isAppDrawerOpen = state.isAppDrawerOpen,
+                            isMusicPanelOpen = state.isMusicPanelOpen,
                             isSettingsActive = state.isAppSettingsOpen,
                             isNightClockOpen = state.isNightClockOpen,
                             isVolumeOpen = isVolumeOpen,
@@ -1357,6 +1427,7 @@ fun DriveDeckDashboard(
                             isMuted = state.systemStatus.isMuted,
                             onOpenNightClock = onRailOpenNightClock,
                             onToggleAppDrawer = onRailToggleApps,
+                            onToggleMusicPanel = onRailToggleMusic,
                             onToggleSettingsMenu = onRailToggleSettings,
                             onReturnHome = onRailReturnHome,
                             onOpenNavigation = onRailOpenNav,
@@ -1386,6 +1457,7 @@ fun DriveDeckDashboard(
                             buttonOrder = railButtonOrder,
                             hiddenButtons = hiddenRailButtons,
                             isAppDrawerOpen = state.isAppDrawerOpen,
+                            isMusicPanelOpen = state.isMusicPanelOpen,
                             isSettingsActive = state.isAppSettingsOpen,
                             isNightClockOpen = state.isNightClockOpen,
                             isVolumeOpen = isVolumeOpen,
@@ -1395,6 +1467,7 @@ fun DriveDeckDashboard(
                             isMuted = state.systemStatus.isMuted,
                             onOpenNightClock = onRailOpenNightClock,
                             onToggleAppDrawer = onRailToggleApps,
+                            onToggleMusicPanel = onRailToggleMusic,
                             onToggleSettingsMenu = onRailToggleSettings,
                             onReturnHome = onRailReturnHome,
                             onOpenNavigation = onRailOpenNav,
@@ -1459,6 +1532,25 @@ fun DriveDeckDashboard(
                 mediaArtist = state.media.artist,
                 isMediaPlaying = state.media.isPlaying,
                 onDismiss = onCloseNightClock,
+            )
+        }
+
+        // First-launch permissions setup modal
+        androidx.compose.animation.AnimatedVisibility(
+            visible = state.showPermissionsOnboarding,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(150)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            PermissionsOnboardingModal(
+                status = permissionsStatus,
+                onGrantAllRuntime = onGrantAllPermissions,
+                onRequestLocation = onRequestLocationPermission,
+                onRequestMusicLibrary = onRequestLocalAudioPermission,
+                onRequestAudioVisualizer = onRequestAudioPermission,
+                onRequestBluetooth = onRequestBluetoothPermission,
+                onOpenNotificationAccess = onOpenNotificationAccess,
+                onSkipOrDone = onDismissPermissionsOnboarding,
             )
         }
 

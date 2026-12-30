@@ -37,11 +37,20 @@ import com.example.media.AudioSpectrumState
 import com.example.media.AudioVisualizerMonitor
 import com.example.media.HeadUnitNotificationListenerService
 import com.example.media.LegacyMediaNotificationRepository
+import com.example.media.LocalLibraryState
+import com.example.media.LocalMusicConstants
+import com.example.media.LocalMusicController
+import com.example.media.LocalMusicPlaybackState
+import com.example.media.LocalMusicScanner
+import com.example.media.LocalTrack
 import com.example.media.MediaBrowsePage
 import com.example.media.MediaBrowserItemState
 import com.example.media.MediaDiagnosticsState
 import com.example.media.MediaPlaybackState
+import com.example.media.MediaQueueItemState
+import com.example.media.MediaQueueSource
 import com.example.media.MediaSessionHelper
+import com.example.media.MediaSessionSummary
 import com.example.media.MediaTrackHistoryItem
 import com.example.navigation.GeoPoint
 import com.example.navigation.NavigationNotificationRepository
@@ -65,10 +74,14 @@ import com.example.system.OfflineAreaUtils
 import com.example.system.OfflineCityPack
 import com.example.system.OfflineDownloadState
 import com.example.system.OfflineWeatherCache
+import com.example.system.RouteProviderOption
+import com.example.system.ServiceEndpointPinger
+import com.example.system.ServiceHealthState
 import com.example.system.SpeedometerTracker
 import com.example.system.SystemDiagnosticsState
 import com.example.system.SystemStatusMonitor
 import com.example.system.SystemStatusState
+import com.example.system.WeatherProviderOption
 import com.example.system.WeatherState
 import com.example.system.WeatherTracker
 import kotlinx.coroutines.Dispatchers
@@ -88,6 +101,7 @@ import kotlinx.coroutines.launch
 
 data class OverlayUiState(
     val isAppDrawerOpen: Boolean = false,
+    val isMusicPanelOpen: Boolean = false,
     val appSearchQuery: String = "",
     val isPlaylistOpen: Boolean = false,
     val isQuickAppsPickerOpen: Boolean = false,
@@ -102,6 +116,7 @@ data class OverlayUiState(
     val launchNavAfterPick: Boolean = false,
     val launchEqAfterPick: Boolean = false,
     val launchBtPlayerAfterPick: Boolean = false,
+    val showPermissionsOnboarding: Boolean = false,
 )
 
 data class LauncherUiState(
@@ -120,6 +135,7 @@ data class LauncherUiState(
     val selectedBluetoothPlayerApp: InstalledApp? = null,
     val isLoadingApps: Boolean = true,
     val isAppDrawerOpen: Boolean = false,
+    val isMusicPanelOpen: Boolean = false,
     val appSearchQuery: String = "",
     val isPlaylistOpen: Boolean = false,
     val isQuickAppsPickerOpen: Boolean = false,
@@ -131,6 +147,7 @@ data class LauncherUiState(
     val isMusicPlayerPickerOpen: Boolean = false,
     val isEqAppPickerOpen: Boolean = false,
     val isBluetoothPlayerPickerOpen: Boolean = false,
+    val showPermissionsOnboarding: Boolean = false,
 )
 
 private data class AppsUiSnapshot(
@@ -169,6 +186,29 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val mediaSessionHelper = MediaSessionHelper(application, viewModelScope)
     private val audioVisualizerMonitor = AudioVisualizerMonitor(application)
     private val installedAppsRepository = InstalledAppsRepository(application, viewModelScope)
+    private val localMusicScanner = LocalMusicScanner(application)
+    private val _localMusicLibrary = MutableStateFlow(
+        LocalLibraryState(hasAudioPermission = localMusicScanner.hasAudioPermission()),
+    )
+    val localMusicLibrary: StateFlow<LocalLibraryState> = _localMusicLibrary.asStateFlow()
+    private val useLocalPlayerSource = MutableStateFlow(true)
+    private val localMusicController: LocalMusicController = LocalMusicController(
+        context = application,
+        scope = viewModelScope,
+        scanner = localMusicScanner,
+        onAudioSessionIdChanged = { sessionId ->
+            if (useLocalPlayerSource.value) {
+                audioVisualizerMonitor.setAudioSessionId(sessionId)
+            }
+        },
+        onLocalPlaybackStarted = {
+            useLocalPlayerSource.value = true
+            audioVisualizerMonitor.setAudioSessionId(getLocalAudioSessionId())
+            audioVisualizerMonitor.setPlaybackActive(true)
+        },
+    )
+    val localMusicPlayback: StateFlow<LocalMusicPlaybackState> = localMusicController.state
+    private var localScanJob: Job? = null
 
     private val overlayState = MutableStateFlow(OverlayUiState())
     private var lastPersistedOdometerMeters: Double = 0.0
@@ -191,6 +231,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     init {
         mediaSessionHelper.onSessionChanged = { audioVisualizerMonitor.onMediaSessionChanged() }
+        osmMapRepository.onRouteProbeUpdated = { probe ->
+            _serviceHealth.update { current ->
+                val updated = current.routePings + (probe.providerId to probe)
+                osmMapRepository.updateMeasuredRoutePings(updated)
+                current.copy(routePings = updated)
+            }
+            _systemDiagnostics.update { it.copy(serviceHealth = _serviceHealth.value) }
+        }
+        weatherTracker.onWeatherProbeUpdated = { probe ->
+            _serviceHealth.update { current ->
+                val updated = current.weatherPings + (probe.providerId to probe)
+                weatherTracker.updateMeasuredPings(updated)
+                current.copy(weatherPings = updated)
+            }
+            _systemDiagnostics.update { it.copy(serviceHealth = _serviceHealth.value) }
+        }
         viewModelScope.launch {
             val initial = preferences.settingsFlow.first()
             speedometerTracker.hydratePersistedStats(
@@ -208,10 +264,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             com.example.system.BootPrefs.setLaunchOnBoot(getApplication(), initial.launchOnBoot)
             mediaSessionHelper.setDefaultMusicAppPackage(initial.defaultMusicAppPackage)
             mediaSessionHelper.setAutoWakePlayer(initial.autoWakePlayer)
+            osmMapRepository.setPreferredRouteProvider(initial.routeProvider)
+            weatherTracker.setPreferredProvider(initial.weatherProvider)
             isMapModuleEnabled = initial.showMapModule
             speedLimitAlertSoundEnabled = initial.speedLimitAlertSound
             currentSpeedLimitValue = initial.speedLimitValue
             currentSpeedUnit = initial.speedUnit
+            val perfMode = com.example.system.DevicePerformance.resolvePerformanceMode(
+                mode = initial.performanceMode,
+                isLowRamDevice = com.example.system.DevicePerformance.isLowRamDevice(getApplication()),
+            )
+            localMusicController.updateAudioOptions(
+                fadeOnPlayPause = initial.localFadeOnPlayPause,
+                crossfadeSeconds = initial.localCrossfadeSeconds,
+                isPerformanceMode = perfMode,
+            )
+            if (!initial.permissionsOnboardingShown) {
+                overlayState.update { it.copy(showPermissionsOnboarding = true) }
+            }
+            if (localMusicScanner.hasAudioPermission() || initial.localMusicFolderUri.isNotBlank()) {
+                rescanLocalMusicLibrary(initial.localMusicFolderUri)
+            }
         }
         viewModelScope.launch {
             preferences.settingsFlow
@@ -221,6 +294,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     speedLimitAlertSoundEnabled = sound
                     currentSpeedLimitValue = limit
                     currentSpeedUnit = unit
+                }
+        }
+        viewModelScope.launch {
+            preferences.settingsFlow
+                .map { it.routeProvider to it.weatherProvider }
+                .distinctUntilChanged()
+                .collect { (routeProvider, weatherProvider) ->
+                    osmMapRepository.setPreferredRouteProvider(routeProvider)
+                    weatherTracker.setPreferredProvider(weatherProvider)
+                    _systemDiagnostics.update {
+                        it.copy(
+                            selectedRouteProvider = routeProvider,
+                            selectedWeatherProvider = weatherProvider,
+                        )
+                    }
                 }
         }
         viewModelScope.launch {
@@ -276,11 +364,31 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
         }
         viewModelScope.launch {
-            mediaSessionHelper.state
-                .map { it.isPlaying }
-                .distinctUntilChanged()
+            combine(
+                mediaSessionHelper.state.map { it.isPlaying }.distinctUntilChanged(),
+                localMusicController.state.map { it.isPlaying }.distinctUntilChanged(),
+                useLocalPlayerSource,
+            ) { externalPlaying, localPlaying, usingLocal ->
+                if (usingLocal) localPlaying else (externalPlaying || localPlaying)
+            }.distinctUntilChanged()
                 .collect { playing ->
                     audioVisualizerMonitor.setPlaybackActive(playing)
+                }
+        }
+        viewModelScope.launch {
+            preferences.settingsFlow
+                .map { Triple(it.localFadeOnPlayPause, it.localCrossfadeSeconds, it.performanceMode) }
+                .distinctUntilChanged()
+                .collect { (fade, crossfade, perf) ->
+                    val resolvedPerf = com.example.system.DevicePerformance.resolvePerformanceMode(
+                        mode = perf,
+                        isLowRamDevice = com.example.system.DevicePerformance.isLowRamDevice(getApplication()),
+                    )
+                    localMusicController.updateAudioOptions(
+                        fadeOnPlayPause = fade,
+                        crossfadeSeconds = crossfade,
+                        isPerformanceMode = resolvedPerf,
+                    )
                 }
         }
         viewModelScope.launch {
@@ -335,8 +443,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     val audioSpectrum: StateFlow<AudioSpectrumState> = audioVisualizerMonitor.state
-    val mediaPositionMs: StateFlow<Long> = mediaSessionHelper.positionMs
+    val mediaPositionMs: StateFlow<Long> = combine(
+        mediaSessionHelper.positionMs,
+        localMusicController.positionMs,
+        useLocalPlayerSource,
+        localMusicController.state.map { it.hasLoadedTrack }.distinctUntilChanged(),
+        _localMusicLibrary.map { it.tracks.isNotEmpty() }.distinctUntilChanged(),
+    ) { externalPos, localPos, usingLocal, hasLocal, hasLibrary ->
+        if (usingLocal && (hasLocal || hasLibrary)) localPos else externalPos
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = 0L,
+    )
     val mediaDiagnostics: StateFlow<MediaDiagnosticsState> = mediaSessionHelper.diagnostics
+    private val _serviceHealth = MutableStateFlow(ServiceHealthState())
+    private var servicePingJob: Job? = null
     private val _systemDiagnostics = MutableStateFlow(SystemDiagnosticsState())
     val systemDiagnostics: StateFlow<SystemDiagnosticsState> = _systemDiagnostics.asStateFlow()
     val navigationNotification: StateFlow<NavigationNotificationState> = NavigationNotificationRepository.state
@@ -372,10 +494,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 .takeIf { it.isNotBlank() }
                 ?.let { pkg -> appsByPackage[pkg]?.firstOrNull() },
             selectedDefaultMusicApp = settings.defaultMusicAppPackage
-                .takeIf { it.isNotBlank() }
-                ?.let { pkg -> appsByPackage[pkg]?.firstOrNull() },
+                .takeIf { it.isNotBlank() && it != LocalMusicConstants.LOCAL_SOURCE_PACKAGE }
+                ?.let { pkg -> appsByPackage[pkg]?.firstOrNull() }
+                ?: BUILT_IN_MUSIC_APP,
             selectedEqApp = resolveAppByKey(settings.eqAppId, apps.apps),
             selectedBluetoothPlayerApp = resolveAppByKey(settings.bluetoothPlayerAppId, apps.apps),
+        )
+    }
+
+    private val mergedMediaState = combine(
+        mediaSessionHelper.state,
+        localMusicController.state,
+        useLocalPlayerSource,
+        _localMusicLibrary,
+    ) { external, local, usingLocal, localLibrary ->
+        mergeMediaState(
+            external = external,
+            local = local,
+            usingLocal = usingLocal,
+            localLibrary = localLibrary,
         )
     }
 
@@ -383,7 +520,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         systemStatusMonitor.state,
         speedometerTracker.state,
         weatherTracker.state,
-        mediaSessionHelper.state,
+        mergedMediaState,
     ) { system, location, weather, media ->
         HardwareSnapshot(
             system = system,
@@ -416,6 +553,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             selectedBluetoothPlayerApp = resolvedApps.selectedBluetoothPlayerApp,
             isLoadingApps = resolvedApps.isLoading,
             isAppDrawerOpen = overlay.isAppDrawerOpen,
+            isMusicPanelOpen = overlay.isMusicPanelOpen,
             appSearchQuery = overlay.appSearchQuery,
             isPlaylistOpen = overlay.isPlaylistOpen,
             isQuickAppsPickerOpen = overlay.isQuickAppsPickerOpen,
@@ -427,6 +565,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             isMusicPlayerPickerOpen = overlay.isMusicPlayerPickerOpen,
             isEqAppPickerOpen = overlay.isEqAppPickerOpen,
             isBluetoothPlayerPickerOpen = overlay.isBluetoothPlayerPickerOpen,
+            showPermissionsOnboarding = overlay.showPermissionsOnboarding,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -466,9 +605,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         startupAutoPlayJob = viewModelScope.launch {
             val initialSettings = preferences.settingsFlow.first()
             if (!initialSettings.autoPlayOnStart) return@launch
-            if (!mediaSessionHelper.state.value.isPlaying &&
-                initialSettings.defaultMusicAppPackage.isNotBlank()
+            val isBuiltInDefault = initialSettings.defaultMusicAppPackage.isBlank() ||
+                initialSettings.defaultMusicAppPackage == LocalMusicConstants.LOCAL_SOURCE_PACKAGE
+            if (useLocalPlayerSource.value &&
+                isBuiltInDefault &&
+                (_localMusicLibrary.value.tracks.isNotEmpty() || localMusicScanner.hasAudioPermission())
             ) {
+                val tracks = _localMusicLibrary.value.tracks
+                if (tracks.isNotEmpty()) {
+                    localMusicController.preloadLibraryIfIdle(tracks)
+                    localMusicController.togglePlayPause()
+                }
+                return@launch
+            }
+            if (!mediaSessionHelper.state.value.isPlaying && !isBuiltInDefault) {
                 mediaSessionHelper.selectSession(initialSettings.defaultMusicAppPackage)
             }
             if (!mediaSessionHelper.state.value.isPlaying) {
@@ -517,6 +667,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         speedometerTracker.start()
         val loc = speedometerTracker.state.value
         weatherTracker.onLocationUpdated(loc.latitude, loc.longitude, force = false)
+        val hasAudio = localMusicScanner.hasAudioPermission()
+        _localMusicLibrary.update { it.copy(hasAudioPermission = hasAudio) }
+        if (hasAudio && !_localMusicLibrary.value.isScanning &&
+            (_localMusicLibrary.value.tracks.isEmpty() || _localMusicLibrary.value.lastScanMs == 0L)
+        ) {
+            rescanLocalMusicLibrary()
+        }
+        refreshSystemDiagnostics()
+    }
+
+    fun dismissPermissionsOnboarding() {
+        overlayState.update { it.copy(showPermissionsOnboarding = false) }
+        viewModelScope.launch {
+            preferences.setPermissionsOnboardingShown(true)
+        }
     }
 
     fun refreshWeather() {
@@ -598,6 +763,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun onTrimMemory(isCritical: Boolean) {
         osmMapRepository.trimMemory(isCritical)
         mediaSessionHelper.trimMemory(isCritical)
+        localMusicController.onTrimMemory()
     }
 
     fun setKeepScreenOn(enabled: Boolean) {
@@ -932,6 +1098,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isJournalOpen = true,
                 isNightClockOpen = false,
                 isAppDrawerOpen = false,
+                isMusicPanelOpen = false,
                 isPlaylistOpen = false,
                 isQuickAppsPickerOpen = false,
                 isNavAppPickerOpen = false,
@@ -953,6 +1120,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isNightClockOpen = true,
                 isJournalOpen = false,
                 isAppDrawerOpen = false,
+                isMusicPanelOpen = false,
                 isAppSettingsOpen = false,
                 isPlaylistOpen = false,
                 isQuickAppsPickerOpen = false,
@@ -1181,6 +1349,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             it.copy(
                 isAppSettingsOpen = true,
                 isAppDrawerOpen = false,
+                isMusicPanelOpen = false,
                 isPlaylistOpen = false,
                 isQuickAppsPickerOpen = false,
                 isNavAppPickerOpen = false,
@@ -1218,7 +1387,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleDefaultMusicApp(packageName: String) {
         val current = uiState.value.settings.defaultMusicAppPackage
-        val updated = if (current == packageName) "" else packageName
+        val updated = when {
+            packageName == LocalMusicConstants.LOCAL_SOURCE_PACKAGE -> ""
+            current == packageName -> ""
+            else -> packageName
+        }
+        if (updated.isEmpty()) {
+            useLocalPlayerSource.value = true
+        }
         viewModelScope.launch {
             preferences.setDefaultMusicAppPackage(updated)
         }
@@ -1454,6 +1630,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val opening = !current.isAppDrawerOpen
             current.copy(
                 isAppDrawerOpen = opening,
+                isMusicPanelOpen = false,
                 appSearchQuery = if (opening) "" else current.appSearchQuery,
                 isPlaylistOpen = false,
                 isQuickAppsPickerOpen = false,
@@ -1471,6 +1648,138 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun toggleMusicPanel() {
+        val opening = !overlayState.value.isMusicPanelOpen
+        overlayState.update { current ->
+            current.copy(
+                isMusicPanelOpen = opening,
+                isAppDrawerOpen = false,
+                isPlaylistOpen = false,
+                isQuickAppsPickerOpen = false,
+                isAppSettingsOpen = false,
+                isNavAppPickerOpen = false,
+                isRailOrderOpen = false,
+                isJournalOpen = false,
+                isNightClockOpen = false,
+                isMusicPlayerPickerOpen = false,
+                isEqAppPickerOpen = false,
+                isBluetoothPlayerPickerOpen = false,
+            )
+        }
+        if (opening) {
+            val hasPerm = localMusicScanner.hasAudioPermission()
+            _localMusicLibrary.update { it.copy(hasAudioPermission = hasPerm) }
+            if (_localMusicLibrary.value.tracks.isEmpty() && !_localMusicLibrary.value.isScanning &&
+                (hasPerm || uiState.value.settings.localMusicFolderUri.isNotBlank())
+            ) {
+                rescanLocalMusicLibrary()
+            }
+        }
+    }
+
+    fun openMusicPanel() {
+        overlayState.update { current ->
+            current.copy(
+                isMusicPanelOpen = true,
+                isAppDrawerOpen = false,
+                isPlaylistOpen = false,
+                isQuickAppsPickerOpen = false,
+                isAppSettingsOpen = false,
+                isNavAppPickerOpen = false,
+                isRailOrderOpen = false,
+                isJournalOpen = false,
+                isNightClockOpen = false,
+                isMusicPlayerPickerOpen = false,
+                isEqAppPickerOpen = false,
+                isBluetoothPlayerPickerOpen = false,
+            )
+        }
+        val hasPerm = localMusicScanner.hasAudioPermission()
+        _localMusicLibrary.update { it.copy(hasAudioPermission = hasPerm) }
+        if (_localMusicLibrary.value.tracks.isEmpty() && !_localMusicLibrary.value.isScanning &&
+            (hasPerm || uiState.value.settings.localMusicFolderUri.isNotBlank())
+        ) {
+            rescanLocalMusicLibrary()
+        }
+    }
+
+    fun closeMusicPanel() {
+        overlayState.update { it.copy(isMusicPanelOpen = false) }
+    }
+
+    fun rescanLocalMusicLibrary(folderUriOverride: String? = null) {
+        val folderUri = folderUriOverride ?: uiState.value.settings.localMusicFolderUri
+        localScanJob?.cancel()
+        _localMusicLibrary.update {
+            it.copy(
+                isScanning = true,
+                hasAudioPermission = localMusicScanner.hasAudioPermission(),
+                customFolderUri = folderUri,
+                errorMessage = "",
+            )
+        }
+        localScanJob = viewModelScope.launch {
+            val result = localMusicScanner.scan(folderUri)
+            _localMusicLibrary.value = LocalLibraryState(
+                tracks = result.tracks,
+                albums = result.grouped.albums,
+                artists = result.grouped.artists,
+                folders = result.grouped.folders,
+                isScanning = false,
+                hasAudioPermission = result.hasAudioPermission,
+                customFolderUri = folderUri,
+                customFolderName = result.customFolderName,
+                lastScanMs = System.currentTimeMillis(),
+                errorMessage = result.errorMessage,
+            )
+            if (result.tracks.isNotEmpty()) {
+                localMusicController.preloadLibraryIfIdle(result.tracks)
+            }
+        }
+    }
+
+    fun setLocalMusicFolderUri(uriString: String) {
+        viewModelScope.launch {
+            preferences.setLocalMusicFolderUri(uriString)
+            rescanLocalMusicLibrary(uriString)
+        }
+    }
+
+    fun setLocalFadeOnPlayPause(enabled: Boolean) {
+        viewModelScope.launch { preferences.setLocalFadeOnPlayPause(enabled) }
+    }
+
+    fun setLocalCrossfadeSeconds(seconds: Int) {
+        viewModelScope.launch { preferences.setLocalCrossfadeSeconds(seconds) }
+    }
+
+    fun playLocalTrack(track: LocalTrack, queue: List<LocalTrack>) {
+        useLocalPlayerSource.value = true
+        localMusicController.playTrack(track, queue)
+    }
+
+    fun playAllLocalTracks(tracks: List<LocalTrack>, shuffle: Boolean) {
+        if (tracks.isEmpty()) return
+        useLocalPlayerSource.value = true
+        localMusicController.playAll(tracks, shuffle)
+    }
+
+    fun jumpToLocalQueueIndex(index: Int) {
+        useLocalPlayerSource.value = true
+        localMusicController.jumpToQueueIndex(
+            index = index,
+            fallbackTracks = _localMusicLibrary.value.tracks,
+        )
+    }
+
+    fun getLocalAudioSessionId(): Int = localMusicController.getCurrentAudioSessionId()
+
+    fun isLocalPlayerActive(): Boolean =
+        useLocalPlayerSource.value && (
+            localMusicController.state.value.hasLoadedTrack ||
+                _localMusicLibrary.value.tracks.isNotEmpty()
+        )
+
     fun updateAppSearchQuery(query: String) {
         overlayState.update { it.copy(appSearchQuery = query) }
     }
@@ -1479,6 +1788,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         overlayState.update {
             it.copy(
                 isAppDrawerOpen = false,
+                isMusicPanelOpen = false,
                 appSearchQuery = "",
                 isPlaylistOpen = false,
                 isQuickAppsPickerOpen = false,
@@ -1504,23 +1814,59 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val pkg = mediaSessionHelper.state.value.sourcePackage
             .ifBlank { mediaSessionHelper.lastKnownPackage }
             .ifBlank { uiState.value.settings.defaultMusicAppPackage }
+            .takeIf { it != LocalMusicConstants.LOCAL_SOURCE_PACKAGE }
+            .orEmpty()
         return installedAppsRepository.buildLaunchIntentForPackage(pkg)
     }
 
     // Media transport & source controls
-    fun togglePlayPause() = mediaSessionHelper.togglePlayPause()
+    fun togglePlayPause() {
+        if (isLocalPlayerActive()) {
+            if (localMusicController.state.value.queue.isEmpty() && _localMusicLibrary.value.tracks.isNotEmpty()) {
+                localMusicController.playAll(_localMusicLibrary.value.tracks, shuffle = false)
+            } else {
+                localMusicController.togglePlayPause()
+            }
+        } else {
+            mediaSessionHelper.togglePlayPause()
+        }
+    }
 
-    fun skipToNext() = mediaSessionHelper.skipToNext()
+    fun skipToNext() {
+        if (isLocalPlayerActive()) localMusicController.skipNext()
+        else mediaSessionHelper.skipToNext()
+    }
 
-    fun skipToPrevious() = mediaSessionHelper.skipToPrevious()
+    fun skipToPrevious() {
+        if (isLocalPlayerActive()) localMusicController.skipPrevious()
+        else mediaSessionHelper.skipToPrevious()
+    }
 
-    fun rewind10s() = mediaSessionHelper.rewindBy()
+    fun rewind10s() {
+        if (isLocalPlayerActive()) localMusicController.seekBy(-10_000L)
+        else mediaSessionHelper.rewindBy()
+    }
 
-    fun forward10s() = mediaSessionHelper.fastForwardBy()
+    fun forward10s() {
+        if (isLocalPlayerActive()) localMusicController.seekBy(10_000L)
+        else mediaSessionHelper.fastForwardBy()
+    }
 
-    fun seekTo(positionMs: Long) = mediaSessionHelper.seekTo(positionMs)
+    fun seekTo(positionMs: Long) {
+        if (isLocalPlayerActive()) localMusicController.seekTo(positionMs)
+        else mediaSessionHelper.seekTo(positionMs)
+    }
 
-    fun skipToQueueItem(queueId: Long) = mediaSessionHelper.skipToQueueItem(queueId)
+    fun skipToQueueItem(queueId: Long) {
+        if (isLocalPlayerActive()) {
+            localMusicController.jumpToQueueIndex(
+                index = queueId.toInt(),
+                fallbackTracks = _localMusicLibrary.value.tracks,
+            )
+        } else {
+            mediaSessionHelper.skipToQueueItem(queueId)
+        }
+    }
 
     fun refreshMediaQueue() = mediaSessionHelper.refreshQueue()
 
@@ -1538,6 +1884,49 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun runMediaDiagnostics() {
         mediaSessionHelper.runMediaDiagnostics()
         refreshSystemDiagnostics()
+        pingAllServices()
+    }
+
+    fun selectRouteProvider(provider: RouteProviderOption) {
+        osmMapRepository.setPreferredRouteProvider(provider)
+        _systemDiagnostics.update { it.copy(selectedRouteProvider = provider) }
+        viewModelScope.launch {
+            preferences.setRouteProvider(provider)
+        }
+    }
+
+    fun selectWeatherProvider(provider: WeatherProviderOption) {
+        weatherTracker.setPreferredProvider(provider)
+        _systemDiagnostics.update { it.copy(selectedWeatherProvider = provider) }
+        viewModelScope.launch {
+            preferences.setWeatherProvider(provider)
+        }
+        val loc = speedometerTracker.state.value
+        weatherTracker.onLocationUpdated(loc.latitude, loc.longitude, force = true, bypassCooldown = true)
+    }
+
+    fun pingAllServices() {
+        if (servicePingJob?.isActive == true) return
+        _serviceHealth.update { it.copy(isPinging = true) }
+        _systemDiagnostics.update { it.copy(serviceHealth = _serviceHealth.value) }
+        servicePingJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val (routePings, weatherPings) = ServiceEndpointPinger.pingAll()
+                osmMapRepository.updateMeasuredRoutePings(routePings)
+                weatherTracker.updateMeasuredPings(weatherPings)
+                val updatedHealth = ServiceHealthState(
+                    isPinging = false,
+                    lastCheckedMs = System.currentTimeMillis(),
+                    routePings = routePings,
+                    weatherPings = weatherPings,
+                )
+                _serviceHealth.value = updatedHealth
+                _systemDiagnostics.update { it.copy(serviceHealth = updatedHealth) }
+            } finally {
+                _serviceHealth.update { it.copy(isPinging = false) }
+                _systemDiagnostics.update { it.copy(serviceHealth = _serviceHealth.value) }
+            }
+        }
     }
 
     fun refreshSystemDiagnostics() {
@@ -1675,6 +2064,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 mapTileCacheBytes = tileStats.totalBytes,
                 mapMemoryTileLimit = tileStats.memoryLimit,
                 mapLastRouteDiagnostic = tileStats.lastRouteDiagnostic,
+                selectedRouteProvider = settings.routeProvider,
+                selectedWeatherProvider = settings.weatherProvider,
+                activeRouteProvider = osmMapRepository.activeRouteProviderLabel.value,
+                serviceHealth = _serviceHealth.value,
                 offlineCityCount = offlineAreaRepository.cityPacks.value.size,
                 offlineWeatherHours = weatherCacheHours,
                 autoCachedStreetCount = offlineAreaRepository.autoCachedCount.value,
@@ -1686,15 +2079,123 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun playTrackHistoryItem(item: MediaTrackHistoryItem): Boolean =
         mediaSessionHelper.playHistoryItem(item)
 
-    fun playAllFromQueue() = mediaSessionHelper.playAllFromQueue()
+    fun playAllFromQueue() {
+        if (isLocalPlayerActive()) {
+            val q = localMusicController.state.value.queue.ifEmpty { _localMusicLibrary.value.tracks }
+            if (q.isNotEmpty()) localMusicController.playAll(q, shuffle = false)
+        } else {
+            mediaSessionHelper.playAllFromQueue()
+        }
+    }
 
-    fun shuffleAndPlayQueue() = mediaSessionHelper.shuffleAndPlayQueue()
+    fun shuffleAndPlayQueue() {
+        if (isLocalPlayerActive()) {
+            val q = localMusicController.state.value.queue.ifEmpty { _localMusicLibrary.value.tracks }
+            if (q.isNotEmpty()) localMusicController.playAll(q, shuffle = true)
+        } else {
+            mediaSessionHelper.shuffleAndPlayQueue()
+        }
+    }
 
-    fun toggleShuffle() = mediaSessionHelper.toggleShuffle()
+    fun toggleShuffle() {
+        if (isLocalPlayerActive()) localMusicController.toggleShuffle()
+        else mediaSessionHelper.toggleShuffle()
+    }
 
-    fun cycleRepeatMode() = mediaSessionHelper.cycleRepeatMode()
+    fun cycleRepeatMode() {
+        if (isLocalPlayerActive()) localMusicController.cycleRepeatMode()
+        else mediaSessionHelper.cycleRepeatMode()
+    }
 
-    fun selectMediaSession(packageName: String) = mediaSessionHelper.selectSession(packageName)
+    fun selectMediaSession(packageName: String) {
+        if (packageName == LocalMusicConstants.LOCAL_SOURCE_PACKAGE) {
+            useLocalPlayerSource.value = true
+            audioVisualizerMonitor.setAudioSessionId(getLocalAudioSessionId())
+        } else {
+            useLocalPlayerSource.value = false
+            audioVisualizerMonitor.setAudioSessionId(0)
+            mediaSessionHelper.selectSession(packageName)
+        }
+    }
+
+    private fun mergeMediaState(
+        external: MediaPlaybackState,
+        local: LocalMusicPlaybackState,
+        usingLocal: Boolean,
+        localLibrary: LocalLibraryState,
+    ): MediaPlaybackState {
+        val appPackage = getApplication<Application>().packageName
+        val filteredExternalSessions = external.activeSessions
+            .filterNot {
+                it.packageName == appPackage ||
+                    it.packageName == LocalMusicConstants.LOCAL_SOURCE_PACKAGE
+            }
+            .distinctBy { it.packageName }
+        val hasLocalContent = local.hasLoadedTrack || localLibrary.tracks.isNotEmpty()
+        val localChip = if (hasLocalContent) {
+            MediaSessionSummary(
+                packageName = LocalMusicConstants.LOCAL_SOURCE_PACKAGE,
+                appName = LocalMusicConstants.LOCAL_SOURCE_APP_NAME,
+                appIcon = null,
+                isPlaying = local.isPlaying,
+                isSelected = usingLocal,
+            )
+        } else {
+            null
+        }
+        val combinedSessions = buildList {
+            if (localChip != null) add(localChip)
+            addAll(
+                filteredExternalSessions.map { s ->
+                    if (usingLocal && hasLocalContent) s.copy(isSelected = false) else s
+                },
+            )
+        }
+        if (usingLocal && hasLocalContent) {
+            val displayQueue = local.queue.ifEmpty { localLibrary.tracks }
+            val activeIdx = if (local.currentIndex in displayQueue.indices) local.currentIndex else 0
+            val track = local.currentTrack ?: displayQueue.getOrNull(activeIdx)
+            val queueItems = displayQueue.mapIndexed { idx, item ->
+                MediaQueueItemState(
+                    queueId = idx.toLong(),
+                    title = item.title,
+                    subtitle = item.artist,
+                    isActive = idx == activeIdx,
+                    mediaId = item.id,
+                )
+            }
+            val effectiveDuration = if (local.durationMs > 0L) {
+                local.durationMs
+            } else {
+                track?.durationMs?.coerceAtLeast(0L) ?: 0L
+            }
+            return MediaPlaybackState(
+                hasNotificationAccess = external.hasNotificationAccess,
+                hasActiveSession = true,
+                title = track?.title.orEmpty(),
+                artist = track?.artist.orEmpty(),
+                album = track?.album.orEmpty(),
+                sourcePackage = LocalMusicConstants.LOCAL_SOURCE_PACKAGE,
+                sourceAppName = LocalMusicConstants.LOCAL_SOURCE_APP_NAME,
+                sourceAppIcon = null,
+                albumArt = local.albumArt,
+                artAccentColorArgb = local.artAccentColorArgb,
+                isPlaying = local.isPlaying,
+                isBuffering = local.isBuffering,
+                positionMs = local.positionMs,
+                durationMs = effectiveDuration,
+                isShuffleEnabled = local.isShuffleEnabled,
+                repeatMode = local.repeatMode,
+                canSeek = local.canSeek,
+                activeSessions = combinedSessions,
+                queue = queueItems,
+                activeQueueItemId = activeIdx.takeIf { it in displayQueue.indices }?.toLong(),
+                trackHistory = external.trackHistory,
+                queueSource = MediaQueueSource.MEDIA_SESSION,
+            )
+        }
+        return external.copy(activeSessions = combinedSessions)
+    }
 
     fun buildPackageLaunchIntent(packageName: String): Intent? =
         installedAppsRepository.buildLaunchIntentForPackage(packageName)
@@ -1704,7 +2205,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         startupAutoPlayJob = null
         autoSaveStationaryJob?.cancel()
         autoSaveStationaryJob = null
+        localScanJob?.cancel()
+        localScanJob = null
+        localMusicController.release()
         onStop()
+        audioVisualizerMonitor.release()
         super.onCleared()
     }
 
@@ -1717,6 +2222,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         private const val STARTUP_AUTO_PLAY_MAX_ATTEMPTS = 8
         private const val STARTUP_AUTO_PLAY_RETRY_MS = 1_500L
         private const val SPEED_CHIME_COOLDOWN_MS = 20_000L
+
+        val BUILT_IN_MUSIC_APP = InstalledApp(
+            label = LocalMusicConstants.LOCAL_SOURCE_APP_NAME,
+            packageName = LocalMusicConstants.LOCAL_SOURCE_PACKAGE,
+            activityName = "local",
+            icon = null,
+            isMediaApp = true,
+        )
 
         /**
          * Resolves pinned Quick Apps from saved keys. Supports exact `"package/activity"` IDs

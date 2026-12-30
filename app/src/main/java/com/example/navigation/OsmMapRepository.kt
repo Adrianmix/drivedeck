@@ -10,6 +10,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.example.BuildConfig
 import com.example.system.AppNetworkConstants
 import com.example.system.DevicePerformance
+import com.example.system.RouteProviderOption
+import com.example.system.ServiceEndpointPinger
+import com.example.system.ServicePingResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -85,6 +88,29 @@ class OsmMapRepository(
 
     @Volatile
     private var lastRerouteAtMs: Long = 0L
+
+    @Volatile
+    private var selectedRouteProvider: RouteProviderOption = RouteProviderOption.AUTO
+
+    @Volatile
+    private var lastWorkingRouteProvider: RouteProviderOption? = null
+
+    @Volatile
+    private var measuredRoutePings: Map<String, ServicePingResult> = emptyMap()
+
+    @Volatile
+    var onRouteProbeUpdated: ((ServicePingResult) -> Unit)? = null
+
+    private val _activeRouteProviderLabel = MutableStateFlow("")
+    val activeRouteProviderLabel: StateFlow<String> = _activeRouteProviderLabel.asStateFlow()
+
+    fun setPreferredRouteProvider(provider: RouteProviderOption) {
+        selectedRouteProvider = provider
+    }
+
+    fun updateMeasuredRoutePings(pings: Map<String, ServicePingResult>) {
+        measuredRoutePings = pings
+    }
 
     private var searchJob: Job? = null
     private var routeJob: Job? = null
@@ -307,10 +333,12 @@ class OsmMapRepository(
 
     fun clearRoute() {
         routeJob?.cancel()
+        lastRerouteAtMs = 0L
         _uiState.update {
             it.copy(
                 activeRoute = null,
                 isRouting = false,
+                isRerouting = false,
                 routeError = "",
                 nextStepIndex = 0,
                 remainingDistanceMeters = 0.0,
@@ -438,146 +466,220 @@ class OsmMapRepository(
                     attemptNotes.add("$label: $detail")
                 }
 
-                // 1) Try OSRM car routing mirrors, prioritized by recent health (never permanently skipped).
-                val orderedOsrm = routeCooldown.prioritize(OSRM_ENDPOINTS) { it }
-                for (base in orderedOsrm) {
-                    val label = if (base.contains("openstreetmap.de")) "OSRM(.de)" else "OSRM(.org)"
-                    val url = "$base$coords?overview=full&geometries=geojson&steps=true&alternatives=false"
-                    val res = fetchUrl(url)
-                    if (res.statusCode in 200..299 && res.body != null) {
-                        val parsed = OsmMapMath.parseOsrmRoute(res.body, destinationName, to)
-                        if (parsed != null) {
-                            routeCooldown.recordSuccess(base)
-                            lastRouteDiagnostic = "OK via $label"
-                            return@withContext RouteFetchOutcome.Success(parsed)
-                        }
-                        if (OsmMapMath.isNoRouteResponse(res.body)) {
-                            sawNoRoute = true
-                            attemptNotes.add("$label: NoRoute")
-                        } else {
-                            noteFailure(label, res.statusCode, null, parsedNull = true)
-                        }
-                    } else {
-                        if (OsmMapMath.isNoRouteResponse(res.body)) {
-                            sawNoRoute = true
-                            attemptNotes.add("$label: NoRoute")
-                        } else {
-                            val cdMs = if (res.statusCode == 429) {
-                                EndpointCooldownTracker.RATE_LIMIT_COOLDOWN_MS
-                            } else {
-                                EndpointCooldownTracker.DEFAULT_COOLDOWN_MS
-                            }
-                            routeCooldown.recordFailure(base, cdMs)
-                            noteFailure(label, res.statusCode, res.errorReason)
-                        }
-                        if (res.statusCode != null) lastHttpStatus = res.statusCode
-                        if (res.errorReason != null) lastFailureReason = res.errorReason
-                        Log.w(TAG, "OSRM route failed ($base): status=${res.statusCode} err=${res.errorReason}")
+                fun emitPing(option: RouteProviderOption, ok: Boolean, rttMs: Long, status: Int?, reason: String?) {
+                    val detail = when {
+                        ok -> "${rttMs} ms"
+                        status == 403 || status == 451 -> "Blocked ($status)"
+                        status == 429 -> "Rate limit (429)"
+                        status != null -> "HTTP $status"
+                        !reason.isNullOrBlank() -> OsmMapMath.summarizeNetworkError(reason)
+                        else -> "Failed"
                     }
+                    val res = ServicePingResult(
+                        providerId = option.id,
+                        isReachable = ok,
+                        pingMs = if (ok || (reason != null && !detail.contains("Timed out", ignoreCase = true))) rttMs else null,
+                        httpCode = status,
+                        statusLabel = detail,
+                        isError = !ok,
+                    )
+                    onRouteProbeUpdated?.invoke(res)
                 }
 
-                // 2) Fallback to keyless FOSSGIS Valhalla engine (try POST first, then GET for proxy/VPN compatibility).
-                val valhallaJson = String.format(
-                    Locale.US,
-                    """{"locations":[{"lat":%.6f,"lon":%.6f},{"lat":%.6f,"lon":%.6f}],"costing":"auto","directions_options":{"units":"kilometers"}}""",
-                    from.lat,
-                    from.lon,
-                    to.lat,
-                    to.lon,
-                )
-                val valPostRes = fetchUrl(VALHALLA_ROUTE_URL, postJsonBody = valhallaJson)
-                if (valPostRes.statusCode in 200..299 && valPostRes.body != null) {
-                    val parsed = OsmMapMath.parseValhallaRoute(valPostRes.body, destinationName, to)
-                    if (parsed != null) {
-                        routeCooldown.recordSuccess(VALHALLA_ROUTE_URL)
-                        lastRouteDiagnostic = "OK via Valhalla"
-                        return@withContext RouteFetchOutcome.Success(parsed)
-                    }
-                    if (OsmMapMath.isNoRouteResponse(valPostRes.body)) {
-                        sawNoRoute = true
-                        attemptNotes.add("Valhalla: NoRoute")
-                    } else {
-                        noteFailure("Valhalla(POST)", valPostRes.statusCode, null, parsedNull = true)
-                    }
-                } else if (OsmMapMath.isNoRouteResponse(valPostRes.body)) {
-                    sawNoRoute = true
-                    attemptNotes.add("Valhalla: NoRoute")
+                val preferred = selectedRouteProvider
+                val orderedProviders: List<RouteProviderOption> = if (preferred != RouteProviderOption.AUTO) {
+                    listOf(preferred)
                 } else {
-                    if (valPostRes.statusCode != null) lastHttpStatus = valPostRes.statusCode
-                    if (valPostRes.errorReason != null) lastFailureReason = valPostRes.errorReason
-                    noteFailure("Valhalla(POST)", valPostRes.statusCode, valPostRes.errorReason)
-                    Log.w(TAG, "Valhalla POST failed: status=${valPostRes.statusCode} err=${valPostRes.errorReason}")
+                    val allConcrete = RouteProviderOption.concreteProviders
+                    val byHealthAndPing = ServiceEndpointPinger.orderByHealthAndPing(
+                        candidates = allConcrete,
+                        idOf = { it.id },
+                        pings = measuredRoutePings,
+                        lastWorkingId = lastWorkingRouteProvider?.id,
+                    )
+                    routeCooldown.prioritize(byHealthAndPing) { it.id }
+                }
 
-                    // Some mobile carriers/proxies reject HTTP POST bodies; retry via GET query param.
-                    val encodedValhalla = runCatching {
-                        URLEncoder.encode(valhallaJson, Charsets.UTF_8.name())
-                    }.getOrNull()
-                    if (encodedValhalla != null) {
-                        val valGetRes = fetchUrl("$VALHALLA_ROUTE_URL?json=$encodedValhalla")
-                        if (valGetRes.statusCode in 200..299 && valGetRes.body != null) {
-                            val parsed = OsmMapMath.parseValhallaRoute(valGetRes.body, destinationName, to)
-                            if (parsed != null) {
-                                routeCooldown.recordSuccess(VALHALLA_ROUTE_URL)
-                                lastRouteDiagnostic = "OK via Valhalla(GET)"
-                                return@withContext RouteFetchOutcome.Success(parsed)
-                            }
-                            if (OsmMapMath.isNoRouteResponse(valGetRes.body)) {
+                for (provider in orderedProviders) {
+                    when (provider) {
+                        RouteProviderOption.OSRM_DE, RouteProviderOption.OSRM_ORG -> {
+                            val base = if (provider == RouteProviderOption.OSRM_DE) OSRM_DE_URL else OSRM_ORG_URL
+                            val url = "$base$coords?overview=full&geometries=geojson&steps=true&alternatives=false"
+                            val startNs = System.nanoTime()
+                            val res = fetchUrl(url)
+                            val rttMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+                            if (res.statusCode in 200..299 && res.body != null) {
+                                val parsed = OsmMapMath.parseOsrmRoute(res.body, destinationName, to)
+                                if (parsed != null) {
+                                    routeCooldown.recordSuccess(provider.id)
+                                    lastWorkingRouteProvider = provider
+                                    _activeRouteProviderLabel.value = provider.label
+                                    lastRouteDiagnostic = "OK via ${provider.label} (${rttMs} ms)"
+                                    emitPing(provider, ok = true, rttMs = rttMs, status = res.statusCode, reason = null)
+                                    return@withContext RouteFetchOutcome.Success(parsed)
+                                }
+                                if (OsmMapMath.isNoRouteResponse(res.body)) {
+                                    sawNoRoute = true
+                                    attemptNotes.add("${provider.label}: NoRoute")
+                                } else {
+                                    noteFailure(provider.label, res.statusCode, null, parsedNull = true)
+                                }
+                            } else if (OsmMapMath.isNoRouteResponse(res.body)) {
                                 sawNoRoute = true
-                                attemptNotes.add("Valhalla(GET): NoRoute")
+                                attemptNotes.add("${provider.label}: NoRoute")
                             } else {
-                                noteFailure("Valhalla(GET)", valGetRes.statusCode, null, parsedNull = true)
-                            }
-                        } else if (OsmMapMath.isNoRouteResponse(valGetRes.body)) {
-                            sawNoRoute = true
-                            attemptNotes.add("Valhalla(GET): NoRoute")
-                        } else {
-                            if (valGetRes.statusCode != null) lastHttpStatus = valGetRes.statusCode
-                            if (valGetRes.errorReason != null) lastFailureReason = valGetRes.errorReason
-                            noteFailure("Valhalla(GET)", valGetRes.statusCode, valGetRes.errorReason)
-                            routeCooldown.recordFailure(
-                                VALHALLA_ROUTE_URL,
-                                if (valGetRes.statusCode == 429) {
+                                val cdMs = if (res.statusCode == 429) {
                                     EndpointCooldownTracker.RATE_LIMIT_COOLDOWN_MS
                                 } else {
                                     EndpointCooldownTracker.DEFAULT_COOLDOWN_MS
-                                },
-                            )
+                                }
+                                routeCooldown.recordFailure(provider.id, cdMs)
+                                noteFailure(provider.label, res.statusCode, res.errorReason)
+                                emitPing(provider, ok = false, rttMs = rttMs, status = res.statusCode, reason = res.errorReason)
+                                if (res.statusCode != null) lastHttpStatus = res.statusCode
+                                if (res.errorReason != null) lastFailureReason = res.errorReason
+                                Log.w(TAG, "${provider.label} failed: status=${res.statusCode} err=${res.errorReason}")
+                            }
                         }
-                    }
-                }
 
-                // 3) Independent host & engine fallback: BRouter (brouter.de, GeoJSON GET, keyless).
-                val brouterLonLats = String.format(
-                    Locale.US,
-                    "%.6f,%.6f|%.6f,%.6f",
-                    from.lon,
-                    from.lat,
-                    to.lon,
-                    to.lat,
-                )
-                val brouterUrl = "$BROUTER_ROUTE_URL?lonlats=$brouterLonLats&profile=car-fast&alternativeidx=0&format=geojson&timode=3"
-                val brRes = fetchUrl(brouterUrl)
-                if (brRes.statusCode in 200..299 && brRes.body != null) {
-                    val parsed = OsmMapMath.parseBrouterRoute(brRes.body, destinationName, to)
-                    if (parsed != null) {
-                        routeCooldown.recordSuccess(BROUTER_ROUTE_URL)
-                        lastRouteDiagnostic = "OK via BRouter"
-                        return@withContext RouteFetchOutcome.Success(parsed)
+                        RouteProviderOption.VALHALLA -> {
+                            val valhallaJson = String.format(
+                                Locale.US,
+                                """{"locations":[{"lat":%.6f,"lon":%.6f},{"lat":%.6f,"lon":%.6f}],"costing":"auto","directions_options":{"units":"kilometers"}}""",
+                                from.lat,
+                                from.lon,
+                                to.lat,
+                                to.lon,
+                            )
+                            val startPostNs = System.nanoTime()
+                            val valPostRes = fetchUrl(VALHALLA_ROUTE_URL, postJsonBody = valhallaJson)
+                            val postRttMs = ((System.nanoTime() - startPostNs) / 1_000_000L).coerceAtLeast(1L)
+                            if (valPostRes.statusCode in 200..299 && valPostRes.body != null) {
+                                val parsed = OsmMapMath.parseValhallaRoute(valPostRes.body, destinationName, to)
+                                if (parsed != null) {
+                                    routeCooldown.recordSuccess(provider.id)
+                                    lastWorkingRouteProvider = provider
+                                    _activeRouteProviderLabel.value = provider.label
+                                    lastRouteDiagnostic = "OK via Valhalla (${postRttMs} ms)"
+                                    emitPing(provider, ok = true, rttMs = postRttMs, status = valPostRes.statusCode, reason = null)
+                                    return@withContext RouteFetchOutcome.Success(parsed)
+                                }
+                                if (OsmMapMath.isNoRouteResponse(valPostRes.body)) {
+                                    sawNoRoute = true
+                                    attemptNotes.add("Valhalla: NoRoute")
+                                    continue
+                                } else {
+                                    noteFailure("Valhalla(POST)", valPostRes.statusCode, null, parsedNull = true)
+                                }
+                            } else if (OsmMapMath.isNoRouteResponse(valPostRes.body)) {
+                                sawNoRoute = true
+                                attemptNotes.add("Valhalla: NoRoute")
+                                continue
+                            } else {
+                                if (valPostRes.statusCode != null) lastHttpStatus = valPostRes.statusCode
+                                if (valPostRes.errorReason != null) lastFailureReason = valPostRes.errorReason
+                                noteFailure("Valhalla(POST)", valPostRes.statusCode, valPostRes.errorReason)
+                                Log.w(TAG, "Valhalla POST failed: status=${valPostRes.statusCode} err=${valPostRes.errorReason}")
+                            }
+
+                            // Some carriers/proxies block POST bodies; retry via GET query param.
+                            val encodedValhalla = runCatching {
+                                URLEncoder.encode(valhallaJson, Charsets.UTF_8.name())
+                            }.getOrNull()
+                            if (encodedValhalla != null) {
+                                val startGetNs = System.nanoTime()
+                                val valGetRes = fetchUrl("$VALHALLA_ROUTE_URL?json=$encodedValhalla")
+                                val getRttMs = ((System.nanoTime() - startGetNs) / 1_000_000L).coerceAtLeast(1L)
+                                if (valGetRes.statusCode in 200..299 && valGetRes.body != null) {
+                                    val parsed = OsmMapMath.parseValhallaRoute(valGetRes.body, destinationName, to)
+                                    if (parsed != null) {
+                                        routeCooldown.recordSuccess(provider.id)
+                                        lastWorkingRouteProvider = provider
+                                        _activeRouteProviderLabel.value = provider.label
+                                        lastRouteDiagnostic = "OK via Valhalla(GET) (${getRttMs} ms)"
+                                        emitPing(provider, ok = true, rttMs = getRttMs, status = valGetRes.statusCode, reason = null)
+                                        return@withContext RouteFetchOutcome.Success(parsed)
+                                    }
+                                    if (OsmMapMath.isNoRouteResponse(valGetRes.body)) {
+                                        sawNoRoute = true
+                                        attemptNotes.add("Valhalla(GET): NoRoute")
+                                    } else {
+                                        noteFailure("Valhalla(GET)", valGetRes.statusCode, null, parsedNull = true)
+                                    }
+                                } else if (OsmMapMath.isNoRouteResponse(valGetRes.body)) {
+                                    sawNoRoute = true
+                                    attemptNotes.add("Valhalla(GET): NoRoute")
+                                } else {
+                                    if (valGetRes.statusCode != null) lastHttpStatus = valGetRes.statusCode
+                                    if (valGetRes.errorReason != null) lastFailureReason = valGetRes.errorReason
+                                    noteFailure("Valhalla(GET)", valGetRes.statusCode, valGetRes.errorReason)
+                                    routeCooldown.recordFailure(
+                                        provider.id,
+                                        if (valGetRes.statusCode == 429) {
+                                            EndpointCooldownTracker.RATE_LIMIT_COOLDOWN_MS
+                                        } else {
+                                            EndpointCooldownTracker.DEFAULT_COOLDOWN_MS
+                                        },
+                                    )
+                                    emitPing(provider, ok = false, rttMs = getRttMs, status = valGetRes.statusCode, reason = valGetRes.errorReason)
+                                }
+                            } else {
+                                routeCooldown.recordFailure(provider.id, EndpointCooldownTracker.DEFAULT_COOLDOWN_MS)
+                                emitPing(provider, ok = false, rttMs = postRttMs, status = valPostRes.statusCode, reason = valPostRes.errorReason)
+                            }
+                        }
+
+                        RouteProviderOption.BROUTER -> {
+                            val brouterLonLats = String.format(
+                                Locale.US,
+                                "%.6f,%.6f|%.6f,%.6f",
+                                from.lon,
+                                from.lat,
+                                to.lon,
+                                to.lat,
+                            )
+                            val brouterUrl = "$BROUTER_ROUTE_URL?lonlats=$brouterLonLats&profile=car-fast&alternativeidx=0&format=geojson&timode=3"
+                            val startNs = System.nanoTime()
+                            val brRes = fetchUrl(brouterUrl)
+                            val rttMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+                            if (brRes.statusCode in 200..299 && brRes.body != null) {
+                                val parsed = OsmMapMath.parseBrouterRoute(brRes.body, destinationName, to)
+                                if (parsed != null) {
+                                    routeCooldown.recordSuccess(provider.id)
+                                    lastWorkingRouteProvider = provider
+                                    _activeRouteProviderLabel.value = provider.label
+                                    lastRouteDiagnostic = "OK via BRouter (${rttMs} ms)"
+                                    emitPing(provider, ok = true, rttMs = rttMs, status = brRes.statusCode, reason = null)
+                                    return@withContext RouteFetchOutcome.Success(parsed)
+                                }
+                                if (OsmMapMath.isNoRouteResponse(brRes.body)) {
+                                    sawNoRoute = true
+                                    attemptNotes.add("BRouter: NoRoute")
+                                } else {
+                                    noteFailure("BRouter", brRes.statusCode, null, parsedNull = true)
+                                }
+                            } else if (OsmMapMath.isNoRouteResponse(brRes.body)) {
+                                sawNoRoute = true
+                                attemptNotes.add("BRouter: NoRoute")
+                            } else {
+                                routeCooldown.recordFailure(
+                                    provider.id,
+                                    if (brRes.statusCode == 429) {
+                                        EndpointCooldownTracker.RATE_LIMIT_COOLDOWN_MS
+                                    } else {
+                                        EndpointCooldownTracker.DEFAULT_COOLDOWN_MS
+                                    },
+                                )
+                                if (brRes.statusCode != null) lastHttpStatus = brRes.statusCode
+                                if (brRes.errorReason != null) lastFailureReason = brRes.errorReason
+                                noteFailure("BRouter", brRes.statusCode, brRes.errorReason)
+                                emitPing(provider, ok = false, rttMs = rttMs, status = brRes.statusCode, reason = brRes.errorReason)
+                                Log.w(TAG, "BRouter route failed: status=${brRes.statusCode} err=${brRes.errorReason}")
+                            }
+                        }
+
+                        RouteProviderOption.AUTO -> Unit
                     }
-                    if (OsmMapMath.isNoRouteResponse(brRes.body)) {
-                        sawNoRoute = true
-                        attemptNotes.add("BRouter: NoRoute")
-                    } else {
-                        noteFailure("BRouter", brRes.statusCode, null, parsedNull = true)
-                    }
-                } else if (OsmMapMath.isNoRouteResponse(brRes.body)) {
-                    sawNoRoute = true
-                    attemptNotes.add("BRouter: NoRoute")
-                } else {
-                    if (brRes.statusCode != null) lastHttpStatus = brRes.statusCode
-                    if (brRes.errorReason != null) lastFailureReason = brRes.errorReason
-                    noteFailure("BRouter", brRes.statusCode, brRes.errorReason)
-                    Log.w(TAG, "BRouter route failed: status=${brRes.statusCode} err=${brRes.errorReason}")
                 }
 
                 val summaryDiag = attemptNotes.joinToString(" · ")
@@ -588,6 +690,7 @@ class OsmMapRepository(
                     lastHttpStatus = lastHttpStatus,
                     lastReason = lastFailureReason,
                     diagnosticSummary = summaryDiag,
+                    manualProviderLabel = if (preferred != RouteProviderOption.AUTO) preferred.label else null,
                 )
             }
             when (outcome) {
@@ -609,9 +712,16 @@ class OsmMapRepository(
                 }
                 is RouteFetchOutcome.Failure -> {
                     val causeLabel = OsmMapMath.summarizeNetworkError(outcome.lastReason)
+                    val manual = outcome.manualProviderLabel
                     val msg = when {
                         outcome.sawNoRoute ->
                             "No driving route found between these points."
+                        manual != null && outcome.lastHttpStatus != null ->
+                            "$manual unavailable (HTTP ${outcome.lastHttpStatus}). Switch to Auto in Diagnostics."
+                        manual != null && causeLabel.isNotBlank() ->
+                            "$manual failed ($causeLabel). Switch to Auto in Diagnostics."
+                        manual != null ->
+                            "$manual could not load directions. Switch to Auto in Diagnostics."
                         outcome.lastHttpStatus == 429 ->
                             "Routing servers busy (HTTP 429). Please retry shortly."
                         outcome.lastHttpStatus != null && outcome.lastHttpStatus !in 200..299 ->
@@ -802,6 +912,7 @@ class OsmMapRepository(
             val lastHttpStatus: Int?,
             val lastReason: String?,
             val diagnosticSummary: String = "",
+            val manualProviderLabel: String? = null,
         ) : RouteFetchOutcome()
     }
 
@@ -866,10 +977,10 @@ class OsmMapRepository(
         private const val LOW_RAM_DISK_TILE_LIMIT = 240
         private const val LOW_RAM_DISK_TILE_KEEP = 180
         private const val TAG = "OsmMapRepository"
-        private const val TILE_CONNECT_TIMEOUT_MS = 5_000
-        private const val TILE_READ_TIMEOUT_MS = 8_000
-        private const val API_TIMEOUT_MS = 7_000
-        private const val API_READ_TIMEOUT_MS = 12_000
+        private const val TILE_CONNECT_TIMEOUT_MS = 4_500
+        private const val TILE_READ_TIMEOUT_MS = 7_500
+        private const val API_TIMEOUT_MS = 4_500
+        private const val API_READ_TIMEOUT_MS = 8_000
         private const val AUTO_REROUTE_THRESHOLD_M = 85.0
         private const val AUTO_REROUTE_COOLDOWN_MS = 18_000L
 
@@ -878,10 +989,8 @@ class OsmMapRepository(
             "OSM France (a)" to "https://a.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png",
             "OSM France (b)" to "https://b.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png",
         )
-        private val OSRM_ENDPOINTS = listOf(
-            "https://routing.openstreetmap.de/routed-car/route/v1/driving/",
-            "https://router.project-osrm.org/route/v1/driving/",
-        )
+        private const val OSRM_DE_URL = "https://routing.openstreetmap.de/routed-car/route/v1/driving/"
+        private const val OSRM_ORG_URL = "https://router.project-osrm.org/route/v1/driving/"
         private const val VALHALLA_ROUTE_URL = "https://valhalla1.openstreetmap.de/route"
         private const val BROUTER_ROUTE_URL = "https://brouter.de/brouter"
     }

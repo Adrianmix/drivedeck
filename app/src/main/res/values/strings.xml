@@ -566,7 +566,7 @@
     <string name="app_settings_visualizer_color_manual">Manual</string>
 
     <!-- v3.3 Playlist Browser, Poweramp API & Diagnostics Tab -->
-    <string name="playlist_tab_queue">Queue</string>
+    <string name="playlist_tab_queue">Playlist</string>
     <string name="playlist_tab_browse">Browse</string>
     <string name="playlist_item_count">%1$d items</string>
     <string name="playlist_item_count_single">1 item</string>
@@ -760,6 +760,15 @@
     <string name="diagnostics_label_last_player">Last known player</string>
     <string name="diagnostics_label_notif_fallback">Notification fallback</string>
     <string name="diagnostics_label_broadcast_fallback">Legacy broadcast fallback</string>
+    <string name="diagnostics_section_services">Routing &amp; Weather Services</string>
+    <string name="diagnostics_services_hint">Default is Auto (picks the fastest reachable server). Tap any service below to lock it manually or tap Ping to test reachability on your network.</string>
+    <string name="diagnostics_services_route_title">Routing Provider</string>
+    <string name="diagnostics_services_weather_title">Weather Provider</string>
+    <string name="diagnostics_ping_all">Ping</string>
+    <string name="diagnostics_pinging">Pinging…</string>
+    <string name="diagnostics_service_untested">Untested</string>
+    <string name="diagnostics_service_auto_active">Using %1$s</string>
+    <string name="diagnostics_service_auto_subtitle">Picks the fastest working server</string>
 
     <string name="app_settings_changelog_v3_15_date">2026-12-27</string>
     <string name="app_settings_changelog_v3_15_item_1">Fixed map road and river colors in dark mode, light mode, and all 5 cockpit themes by switching to CARTO Dark Matter / Voyager tiles with a proper pixel-level OSM dark remapper (keeping minor roads crisp and rivers blue)</string>
@@ -892,7 +901,7 @@
     <string name="app_settings_open_source_section">Open Source</string>
     <string name="app_settings_open_source_title">GitHub Repository</string>
     <string name="app_settings_open_source_body">DriveDeck is an open-source project. View source code, releases, and changelogs on GitHub.</string>
-    <string name="github_repo_url">https://github.com/Adrianmix/drivedesk</string>
+    <string name="github_repo_url">https://github.com/Adrianmix/drivedeck</string>
     <string name="app_settings_github_copied">GitHub link copied</string>
     <string name="cd_copy_github_url">Copy GitHub repository link</string>
 
@@ -900,4 +909,72 @@
     <string name="app_settings_changelog_v3_28_item_1">Added keyless BRouter (brouter.de) as an independent 3rd routing engine, Valhalla GET fallback for restrictive proxies/carriers, exact per-endpoint routing failure diagnostics, and clearer error messages instead of generic VPN alerts</string>
     <string name="app_settings_changelog_v3_28_item_2">Improved Poweramp reliability after pausing by adding stopped-package/foreground broadcast flags, PlayerService wake fallback, and automatic resume verification when a paused MediaSession goes stale or disappears</string>
     <string name="app_settings_changelog_v3_28_item_3">Upgraded album artwork sharpness for jetAudio and other players (512 px / 320 px low-RAM cap, largest-bitmap selection across compat/platform/notification BigPictureStyle extras, async content-URI upgrade, and no same-track art downgrades)</string>
+
+    <!-- v3.32 Built-in Local Music Player, Music Panel & GitHub URL Fix -->
+    <string name="rail_label_music">Music</string>
+    <string name="cd_open_music_panel">Open Music Panel</string>
+    <string name="cd_close_music_panel">Close Music Panel</string>
+    <string name="cd_music_panel_back">Back</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="music_panel_title">Music</string>
+    <string name="music_panel_scanning">Scanning local audio library…</string>
+    <string name="music_panel_empty_subtitle">No local tracks loaded</string>
+    <string name="music_panel_track_count">%1$d songs</string>
+    <string name="music_panel_artist_subtitle">%1$d albums • %2$d songs</string>
+    <string name="music_panel_pick_folder">Pick music folder</string>
+    <string name="music_panel_pick_folder_short">Folder</string>
+    <string name="music_panel_rescan">Rescan library</string>
+    <string name="music_panel_permission_title">Access Local Music</string>
+    <string name="music_panel_permission_body">Allow audio access to scan your device, or pick a specific music folder without broad permission.</string>
+    <string name="music_panel_allow_access">Allow</string>
+    <string name="music_panel_custom_folder_chip">Folder: %1$s</string>
+    <string name="music_panel_remove_folder">Remove</string>
+    <string name="music_panel_search_hint">Search songs, albums, artists, folders…</string>
+    <string name="music_panel_play_all">Play All</string>
+    <string name="music_panel_shuffle">Shuffle</string>
+    <string name="music_tab_songs">Songs</string>
+    <string name="music_tab_albums">Albums</string>
+    <string name="music_tab_artists">Artists</string>
+    <string name="music_tab_folders">Folders</string>
+    <string name="music_tab_queue">Queue</string>
+    <string name="music_tab_queue_count">Queue (%1$d)</string>
+    <string name="music_panel_no_matches">No matching items found.</string>
+    <string name="music_panel_queue_empty">Queue is empty. Tap any song to start playing.</string>
+    <string name="music_panel_no_tracks_found">No audio files found yet. Tap Rescan or pick a music folder.</string>
+    <string name="music_folder_added">Music folder added — scanning tracks</string>
+    <string name="music_folder_removed">Custom music folder removed</string>
+    <string name="app_settings_local_player_section">Built-in Music Player</string>
+    <string name="app_settings_local_player_body">Play local audio files directly inside DriveDeck with DSP/equalizer session support, direct visualizer capture, and smooth transitions.</string>
+    <string name="app_settings_local_fade_title">Fade on Play / Pause / Skip</string>
+    <string name="app_settings_local_fade_body">Smoothly ramp volume when starting, pausing, or changing tracks</string>
+    <string name="app_settings_local_crossfade_title">Track Crossfade</string>
+    <string name="app_settings_local_crossfade_body">Blend the end of one song into the next (automatically paused in Performance Mode)</string>
+    <string name="app_settings_local_crossfade_off">Off</string>
+    <string name="app_settings_local_crossfade_sec">%1$ds</string>
+    <string name="app_settings_local_open_panel">Open Music Panel</string>
+    <string name="app_settings_local_rescan">Rescan</string>
+
+    <!-- v3.33 Default Built-in Player, Playlist View & First-Launch Permissions Modal -->
+    <string name="music_tab_playlist">Playlist</string>
+    <string name="music_tab_playlist_count">Playlist (%1$d)</string>
+    <string name="music_panel_playlist_empty">No songs found yet. Tap Rescan or pick a music folder.</string>
+    <string name="permissions_modal_title">Set Up DriveDeck</string>
+    <string name="permissions_modal_subtitle">Allow these permissions once so GPS speed, local music, visualizer, Bluetooth, and media controls work seamlessly.</string>
+    <string name="perm_location_title">Location &amp; GPS</string>
+    <string name="perm_location_desc">Live speedometer, trip computer, local weather, and map navigation</string>
+    <string name="perm_music_title">Music Library</string>
+    <string name="perm_music_desc">Automatically find local songs on your device and queue them ready to play</string>
+    <string name="perm_mic_title">Audio Visualizer</string>
+    <string name="perm_mic_desc">Real-time music waveform and glow around album artwork</string>
+    <string name="perm_bluetooth_title">Bluetooth Status</string>
+    <string name="perm_bluetooth_desc">Show connected car audio device name and status in the top bar</string>
+    <string name="perm_notifications_title">Notification Access</string>
+    <string name="perm_notifications_desc">Sync Spotify, YouTube Music, and live turn-by-turn navigation cards</string>
+    <string name="permissions_modal_start_driving">Start Driving</string>
+    <string name="permissions_modal_later">Later</string>
+    <string name="permissions_modal_grant_all">Grant All</string>
+    <string name="permissions_status_granted">Granted</string>
+    <string name="notification_channel_music_name">Built-in Music Playback</string>
+    <string name="notification_channel_music_desc">Shows playback controls while DriveDeck Music plays in the background</string>
+    <string name="notification_music_playing_sub">DriveDeck Music</string>
 </resources>

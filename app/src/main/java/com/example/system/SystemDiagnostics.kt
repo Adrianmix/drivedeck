@@ -51,6 +51,10 @@ data class SystemDiagnosticsState(
     val mapTileCacheBytes: Long = 0L,
     val mapMemoryTileLimit: Int = 0,
     val mapLastRouteDiagnostic: String = "",
+    val selectedRouteProvider: RouteProviderOption = RouteProviderOption.AUTO,
+    val selectedWeatherProvider: WeatherProviderOption = WeatherProviderOption.AUTO,
+    val activeRouteProvider: String = "",
+    val serviceHealth: ServiceHealthState = ServiceHealthState(),
     val offlineCityCount: Int = 0,
     val offlineWeatherHours: Int = 0,
     val autoCachedStreetCount: Int = 0,
@@ -130,6 +134,24 @@ internal fun formatFullDiagnosticsReport(
     }
     if (system.mapLastRouteDiagnostic.isNotBlank()) {
         appendLine("Last route check: ${system.mapLastRouteDiagnostic}")
+    }
+    appendLine("Routing service mode: ${system.selectedRouteProvider.label}${if (system.activeRouteProvider.isNotBlank()) " (active: ${system.activeRouteProvider})" else ""}")
+    appendLine("Weather service mode: ${system.selectedWeatherProvider.label}${if (system.weatherProvider.isNotBlank()) " (active: ${system.weatherProvider})" else ""}")
+    if (system.serviceHealth.routePings.isNotEmpty()) {
+        appendLine(
+            "Routing pings: " + RouteProviderOption.concreteProviders.joinToString(" | ") { opt ->
+                val p = system.serviceHealth.routePings[opt.id]
+                "${opt.label}=${p?.statusLabel ?: "Untested"}"
+            },
+        )
+    }
+    if (system.serviceHealth.weatherPings.isNotEmpty()) {
+        appendLine(
+            "Weather pings: " + WeatherProviderOption.concreteProviders.joinToString(" | ") { opt ->
+                val p = system.serviceHealth.weatherPings[opt.id]
+                "${opt.label}=${p?.statusLabel ?: "Untested"}"
+            },
+        )
     }
     appendLine("Offline city packs: ${system.offlineCityCount}")
     appendLine("Offline weather cache: ${system.offlineWeatherHours}h remaining")
