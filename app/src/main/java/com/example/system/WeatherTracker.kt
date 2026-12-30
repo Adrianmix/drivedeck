@@ -1,8 +1,10 @@
 package com.example.system
 
 import android.content.Context
+import android.location.Address
 import android.location.Geocoder
 import android.os.Build
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,6 +15,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -212,70 +215,132 @@ class WeatherTracker(
         val shouldResolvePlace = current.cityName.isBlank() || current.streetName.isBlank() || movedFar || force
 
         _state.update { it.copy(isLoading = true, hasError = false) }
-        fetchJob = scope.launch {
-            val result = fetchCurrentWeatherWithFallback(latitude, longitude, now)
-            val resolvedPlace = if (shouldResolvePlace) {
-                lastStreetLookupMs = System.currentTimeMillis()
-                lastStreetLat = latitude
-                lastStreetLon = longitude
-                resolveAddress(latitude, longitude)
-            } else {
-                AddressPlace(cityName = current.cityName, streetName = current.streetName)
+        val job = scope.launch {
+            val result = try {
+                fetchCurrentWeatherWithFallback(latitude, longitude, now)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
             }
-            val finalCity = resolvedPlace.cityName
-                .ifBlank { result?.fallbackCity.orEmpty() }
-                .ifBlank { current.cityName }
-            val finalStreet = resolvedPlace.streetName
-                .ifBlank { finalCity }
-                .ifBlank { current.streetName }
-            val solar = computeSolarTimes(latitude, longitude, System.currentTimeMillis())
+            val nowDone = System.currentTimeMillis()
+            val solar = computeSolarTimes(latitude, longitude, nowDone)
+            var savedCity = ""
 
             if (result != null) {
+                savedCity = current.cityName.ifBlank { result.fallbackCity }
                 if (result.hourlyForecast.isNotEmpty()) {
                     offlineRepository?.saveWeatherForecast(
                         latitude = latitude,
                         longitude = longitude,
-                        cityName = finalCity,
+                        cityName = savedCity,
                         providerName = result.providerName,
                         points = result.hourlyForecast,
-                        updatedAtMs = System.currentTimeMillis(),
+                        updatedAtMs = nowDone,
                     )
                 }
-                _state.value = WeatherState(
-                    temperatureCelsius = result.temperatureCelsius,
-                    condition = result.condition,
-                    isDay = result.isDay,
-                    cityName = finalCity,
-                    streetName = finalStreet,
-                    isLoading = false,
-                    hasError = false,
-                    lastUpdatedMs = System.currentTimeMillis(),
-                    lastLatitude = latitude,
-                    lastLongitude = longitude,
-                    sunriseMs = result.sunriseMs ?: solar?.sunriseMs,
-                    sunsetMs = result.sunsetMs ?: solar?.sunsetMs,
-                    activeProvider = result.providerName,
-                    isOfflineCache = false,
-                )
+                // Update weather UI immediately without waiting on reverse geocoding.
+                _state.update { existing ->
+                    WeatherState(
+                        temperatureCelsius = result.temperatureCelsius,
+                        condition = result.condition,
+                        isDay = result.isDay,
+                        cityName = existing.cityName.ifBlank { result.fallbackCity },
+                        streetName = existing.streetName,
+                        isLoading = false,
+                        hasError = false,
+                        lastUpdatedMs = nowDone,
+                        lastLatitude = latitude,
+                        lastLongitude = longitude,
+                        sunriseMs = result.sunriseMs ?: solar?.sunriseMs,
+                        sunsetMs = result.sunsetMs ?: solar?.sunsetMs,
+                        activeProvider = result.providerName,
+                        isOfflineCache = false,
+                    )
+                }
             } else {
-                val nowFallback = System.currentTimeMillis()
-                val cachedFallback = offlineRepository?.getOfflineWeatherForNow(latitude, longitude, nowFallback)
+                val cachedFallback = offlineRepository?.getOfflineWeatherForNow(latitude, longitude, nowDone)
                 val cachedPoint = cachedFallback?.second
                 val cachedCity = cachedFallback?.first?.cityName.orEmpty()
                 _state.update {
                     it.copy(
                         temperatureCelsius = cachedPoint?.temperatureCelsius ?: it.temperatureCelsius,
                         condition = cachedPoint?.condition ?: it.condition,
-                        cityName = finalCity.ifBlank { cachedCity },
-                        streetName = finalStreet,
+                        cityName = it.cityName.ifBlank { cachedCity },
+                        streetName = it.streetName,
                         isLoading = false,
                         hasError = cachedPoint == null && !it.hasData,
-                        lastUpdatedMs = nowFallback,
+                        lastUpdatedMs = nowDone,
                         sunriseMs = it.sunriseMs ?: solar?.sunriseMs,
                         sunsetMs = it.sunsetMs ?: solar?.sunsetMs,
-                        isDay = cachedPoint?.isDay ?: solar?.isDayAt(nowFallback) ?: it.isDay,
+                        isDay = cachedPoint?.isDay ?: solar?.isDayAt(nowDone) ?: it.isDay,
                         activeProvider = if (cachedPoint != null) "Offline Cache" else it.activeProvider,
                         isOfflineCache = cachedPoint != null || it.isOfflineCache,
+                    )
+                }
+            }
+
+            if (shouldResolvePlace) {
+                launchStreetLookup(
+                    latitude = latitude,
+                    longitude = longitude,
+                    forceCancelPrevious = force || bypassCooldown,
+                    fallbackCity = result?.fallbackCity.orEmpty(),
+                    weatherResult = result,
+                    previousSavedCity = savedCity,
+                    updatedAtMs = nowDone,
+                )
+            }
+        }
+        fetchJob = job
+    }
+
+    private fun launchStreetLookup(
+        latitude: Double,
+        longitude: Double,
+        forceCancelPrevious: Boolean,
+        fallbackCity: String = "",
+        weatherResult: ParsedWeather? = null,
+        previousSavedCity: String = "",
+        updatedAtMs: Long = System.currentTimeMillis(),
+    ) {
+        if (forceCancelPrevious) {
+            streetJob?.cancel()
+        } else if (streetJob?.isActive == true) {
+            return
+        }
+        lastStreetLookupMs = System.currentTimeMillis()
+        lastStreetLat = latitude
+        lastStreetLon = longitude
+        streetJob = scope.launch {
+            val place = try {
+                resolveAddress(latitude, longitude)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                AddressPlace()
+            }
+            val resolvedCity = place.cityName.ifBlank { fallbackCity }
+            val resolvedStreet = place.streetName.ifBlank { resolvedCity }
+            if (resolvedCity.isNotBlank() || resolvedStreet.isNotBlank()) {
+                _state.update { existing ->
+                    existing.copy(
+                        cityName = resolvedCity.ifBlank { existing.cityName },
+                        streetName = resolvedStreet.ifBlank { existing.streetName },
+                    )
+                }
+                if (weatherResult != null &&
+                    weatherResult.hourlyForecast.isNotEmpty() &&
+                    resolvedCity.isNotBlank() &&
+                    resolvedCity != previousSavedCity
+                ) {
+                    offlineRepository?.saveWeatherForecast(
+                        latitude = latitude,
+                        longitude = longitude,
+                        cityName = resolvedCity,
+                        providerName = weatherResult.providerName,
+                        points = weatherResult.hourlyForecast,
+                        updatedAtMs = updatedAtMs,
                     )
                 }
             }
@@ -303,6 +368,7 @@ class WeatherTracker(
         fetchJob = null
         streetJob?.cancel()
         streetJob = null
+        _state.update { if (it.isLoading) it.copy(isLoading = false) else it }
     }
 
     private suspend fun fetchCurrentWeatherWithFallback(
@@ -472,45 +538,47 @@ class WeatherTracker(
     private suspend fun resolveAddressWithGeocoder(latitude: Double, longitude: Double): AddressPlace {
         if (!Geocoder.isPresent()) return AddressPlace()
         val geocoder = Geocoder(appContext, Locale.getDefault())
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            suspendCancellableCoroutine { cont ->
-                runCatching {
-                    geocoder.getFromLocation(latitude, longitude, 1) { addresses ->
-                        val first = addresses.firstOrNull()
-                        val city = selectBestCityName(
-                            primary = first?.locality,
-                            secondary = first?.subAdminArea,
-                            tertiary = first?.adminArea,
-                        )
-                        val street = selectBestStreetName(
-                            thoroughfare = first?.thoroughfare,
-                            subLocality = first?.subLocality,
-                            locality = first?.locality,
-                        )
-                        if (cont.isActive) cont.resume(AddressPlace(cityName = city, streetName = street))
+        return withTimeoutOrNull(GEOCODER_TIMEOUT_MS) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                suspendCancellableCoroutine { cont ->
+                    val listener = object : Geocoder.GeocodeListener {
+                        override fun onGeocode(addresses: MutableList<Address>) {
+                            if (cont.isActive) cont.resume(extractAddressPlace(addresses.firstOrNull()))
+                        }
+
+                        override fun onError(errorMessage: String?) {
+                            if (cont.isActive) cont.resume(AddressPlace())
+                        }
                     }
-                }.onFailure {
-                    if (cont.isActive) cont.resume(AddressPlace())
+                    runCatching {
+                        geocoder.getFromLocation(latitude, longitude, 1, listener)
+                    }.onFailure {
+                        if (cont.isActive) cont.resume(AddressPlace())
+                    }
+                }
+            } else {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        extractAddressPlace(geocoder.getFromLocation(latitude, longitude, 1)?.firstOrNull())
+                    }.getOrDefault(AddressPlace())
                 }
             }
-        } else {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val first = geocoder.getFromLocation(latitude, longitude, 1)?.firstOrNull()
-                    val city = selectBestCityName(
-                        primary = first?.locality,
-                        secondary = first?.subAdminArea,
-                        tertiary = first?.adminArea,
-                    )
-                    val street = selectBestStreetName(
-                        thoroughfare = first?.thoroughfare,
-                        subLocality = first?.subLocality,
-                        locality = first?.locality,
-                    )
-                    AddressPlace(cityName = city, streetName = street)
-                }.getOrDefault(AddressPlace())
-            }
-        }
+        } ?: AddressPlace()
+    }
+
+    private fun extractAddressPlace(first: Address?): AddressPlace {
+        if (first == null) return AddressPlace()
+        val city = selectBestCityName(
+            primary = first.locality,
+            secondary = first.subAdminArea,
+            tertiary = first.adminArea,
+        )
+        val street = selectBestStreetName(
+            thoroughfare = first.thoroughfare,
+            subLocality = first.subLocality,
+            locality = first.locality,
+        )
+        return AddressPlace(cityName = city, streetName = street)
     }
 
     data class AddressPlace(
@@ -562,6 +630,7 @@ class WeatherTracker(
         const val STREET_REFRESH_DISTANCE_KM = 0.2
         const val STREET_LOOKUP_COOLDOWN_MS = 25 * 1000L
         private const val TIMEOUT_MS = 5_000
+        private const val GEOCODER_TIMEOUT_MS = 2_500L
         private const val EARTH_RADIUS_KM = 6371.0
 
         fun celsiusToFahrenheit(celsius: Double): Double = (celsius * 9.0 / 5.0) + 32.0

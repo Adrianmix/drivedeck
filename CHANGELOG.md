@@ -4,6 +4,16 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.37] (versionCode 49) — 2026-12-30
+
+Fixes weather staying stuck on **Loading…** and street names never resolving on Android 13+ devices when the platform `Geocoder` fails or stalls, and adds a Google Drive APK releases button to the project landing page.
+
+### Fixed
+- **Weather Stuck on Loading & Missing Street Names (`WeatherTracker`):** Implemented `Geocoder.GeocodeListener.onError` on Android 13+ (previously omitted, causing an infinite suspend when Android's built-in Geocoder errored on devices without Google services or where it is blocked), added a `2.5s` timeout around both API 33+ and legacy Geocoder lookups so fallbacks (**Nominatim → Photon → BigDataCloud → offline cache**) always run promptly, updated the weather UI immediately without waiting for reverse geocoding, and ensured `cancel()` resets `isLoading`.
+
+### Changed
+- **Landing Page Google Drive Releases Button (`docs/index.html`):** Added **Google Drive APKs** buttons pointing to the shared APK release folder alongside GitHub Releases and updated the page version badge to `v3.37 (Build 49)`.
+
 ## [3.36] (versionCode 48) — 2026-12-30
 
 Makes the navigation pointer track smoothly without falling behind while driving, adds selectable routing and weather service providers with live ping diagnostics (defaulting to Auto fastest-reachable selection), and speeds up route failover when servers are blocked or rate-limited.

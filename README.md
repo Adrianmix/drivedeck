@@ -60,13 +60,13 @@ DriveDeck is a lightweight, single-activity native Android multimedia Home launc
 | Property | Value |
 | --- | --- |
 | Application ID | `com.aistudio.drivedeck.vrmkpx` |
-| Version | `3.27` (`versionCode 39`) |
+| Version | `3.37` (`versionCode 49`) |
 | Minimum SDK | Android 8.0 (API 26) |
 | Target SDK | Android 14 (API 34) |
 | Compile SDK | API 36.1 |
 | Language / UI | Kotlin, Jetpack Compose, Material 3 |
 | Build Tools | AGP 9.1.1, Gradle 9.3.1, JDK 21 |
-| Output APK Naming | `DriveDeck-v3.27-debug.apk` / `DriveDeck-v3.27-release.apk` *(GitHub Actions; release uses R8 shrinking)* |
+| Output APK Naming | `DriveDeck-v3.37-debug.apk` / `DriveDeck-v3.37-release.apk` *(GitHub Actions; release uses R8 shrinking)* |
 | External API Keys | None required |
 
 ## Building on GitHub Actions
@@ -75,7 +75,7 @@ This repository includes `.github/workflows/android-build.yml`, which installs A
 
 - Every push to `main` (or `master`) builds a **debug** APK automatically.
 - You can also run a build anytime under **Actions → Build Android APK → Run workflow**, choose `debug` or `release`, and click **Run workflow**.
-- When the run finishes, scroll to **Artifacts** at the bottom of the workflow summary, download **`DriveDeck-debug`** (or **`DriveDeck-release`**), and extract `DriveDeck-v3.27-debug.apk` (or `DriveDeck-v3.27-release.apk`).
+- When the run finishes, scroll to **Artifacts** at the bottom of the workflow summary, download **`DriveDeck-debug`** (or **`DriveDeck-release`**), and extract `DriveDeck-v3.37-debug.apk` (or `DriveDeck-v3.37-release.apk`).
 
 Both `.github/workflows/android-build.yml` and `.github/workflows/release-apk.yml` resolve the debug signing key in priority order: **`DEBUG_KEYSTORE_BASE64` repository secret → committed `debug.keystore.base64` → cached CI keystore (`drivedeck-debug-keystore-v1`)**. That prevents build failures if `debug.keystore.base64` isn't synced to GitHub while keeping updates installable in place. For permanent signing that survives cache expiration, add the contents of `debug.keystore.base64` as a repository secret named **`DEBUG_KEYSTORE_BASE64`**. *(If you previously installed an APK signed with a different key, uninstall that one copy first to move onto the shared key.)*
 
@@ -92,7 +92,7 @@ To build a `release` APK via **Run workflow**, add these three repository secret
 ## Installing on Your Device or Car Head Unit
 
 1. Extract the `.apk` file from the downloaded artifact ZIP.
-2. Transfer `DriveDeck-v3.27-debug.apk` (or `DriveDeck-v3.27-release.apk`) to your Android phone or car head unit (Android 8.0+) and tap to install (enable **Install unknown apps** if prompted). *(Tip: use the R8-optimized **release** build for the fastest performance on low-RAM head units.)*
+2. Transfer `DriveDeck-v3.37-debug.apk` (or `DriveDeck-v3.37-release.apk`) to your Android phone or car head unit (Android 8.0+) and tap to install (enable **Install unknown apps** if prompted). *(Tip: use the R8-optimized **release** build for the fastest performance on low-RAM head units.)*
 3. On first launch, allow:
    - **Notification access** — to display album art, queue, media controls, and live navigation notification cards.
    - **Location** — for the live GPS speedometer, street lookup, local weather, and Wi-Fi SSID (required by Android).
