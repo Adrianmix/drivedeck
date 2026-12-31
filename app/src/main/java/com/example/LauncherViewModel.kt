@@ -639,6 +639,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         HeadUnitNotificationListenerService.refreshNavigationNotifications(getApplication())
         audioVisualizerMonitor.start()
         installedAppsRepository.start()
+        val hasAudio = localMusicScanner.hasAudioPermission()
+        _localMusicLibrary.update { it.copy(hasAudioPermission = hasAudio) }
+        val folderUri = uiState.value.settings.localMusicFolderUri
+        if ((hasAudio || folderUri.isNotBlank()) &&
+            !_localMusicLibrary.value.isScanning &&
+            _localMusicLibrary.value.tracks.isEmpty() &&
+            !localMusicController.state.value.hasLoadedTrack
+        ) {
+            rescanLocalMusicLibrary(folderUri)
+        }
         maybeOpenStartupNightClock()
         maybeTriggerStartupAutoPlay()
     }

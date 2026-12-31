@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.drivedeck.vrmkpx"
     minSdk = 26
     targetSdk = 34
-    versionCode = 52
-    versionName = "3.40"
+    versionCode = 54
+    versionName = "3.42"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -131,6 +131,7 @@ dependencies {
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)
   implementation(libs.play.services.location)
+  implementation(libs.zxing.core)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

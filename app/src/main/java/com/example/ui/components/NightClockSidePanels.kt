@@ -205,11 +205,6 @@ internal fun NightClockMediaSideBox(
             .alpha(contentAlpha)
             .clip(shape)
             .background(palette.dialSurface.copy(alpha = if (expanded) 0.94f else 0.72f))
-            .border(
-                width = if (expanded) 1.4.dp else 1.dp,
-                color = if (expanded) palette.accent.copy(alpha = 0.55f) else palette.dialStroke,
-                shape = shape,
-            )
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(bounded = true, color = palette.accent),
@@ -371,7 +366,6 @@ internal fun NightClockTurnByTurnSideBox(
     turnByTurn: NightClockTurnByTurn,
     palette: NightClockPalette,
     dimmedForMedia: Boolean,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val boxAlpha by animateFloatAsState(
@@ -383,7 +377,6 @@ internal fun NightClockTurnByTurnSideBox(
         containsPersianOrArabic(turnByTurn.secondaryText)
     }
     val shape = RoundedCornerShape(16.dp)
-    val interaction = remember { MutableInteractionSource() }
 
     Column(
         modifier = modifier
@@ -391,12 +384,6 @@ internal fun NightClockTurnByTurnSideBox(
             .alpha(boxAlpha)
             .clip(shape)
             .background(palette.dialSurface.copy(alpha = 0.76f))
-            .border(1.dp, palette.dialStroke, shape)
-            .clickable(
-                interactionSource = interaction,
-                indication = ripple(bounded = true, color = palette.accent),
-                onClick = onClick,
-            )
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("night_clock_nav_side_box"),
         verticalArrangement = Arrangement.spacedBy(6.dp),

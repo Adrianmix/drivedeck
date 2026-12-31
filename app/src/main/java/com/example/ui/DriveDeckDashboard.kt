@@ -524,6 +524,8 @@ fun DriveDeckDashboard(
                         if (state.isPlaylistOpen) onClosePlaylist() else onOpenPlaylist()
                     },
                     onOpenNotificationAccess = onOpenNotificationAccess,
+                    hasLocalAudioPermission = permissionsStatus.hasMusicLibrary,
+                    onRequestLocalAudioPermission = onRequestLocalAudioPermission,
                     showSeekBar = state.settings.showMediaSeekBar,
                     showShuffle = state.settings.showMediaShuffle,
                     showPrevious = state.settings.showMediaPrevious,
@@ -1599,10 +1601,7 @@ fun DriveDeckDashboard(
                 onTogglePlayPause = onTogglePlayPause,
                 onSkipPrevious = onSkipPrevious,
                 onSkipNext = onSkipNext,
-                onOpenNav = {
-                    onCloseNightClock()
-                    onOpenNavigation()
-                },
+                onOpenNav = {},
                 onDismiss = onCloseNightClock,
             )
         }
@@ -1669,6 +1668,8 @@ private fun ReactiveMediaCard(
     isPlaylistOpen: Boolean,
     onTogglePlaylist: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
+    hasLocalAudioPermission: Boolean = true,
+    onRequestLocalAudioPermission: () -> Unit = {},
     showSeekBar: Boolean,
     showShuffle: Boolean,
     showPrevious: Boolean,
@@ -1730,6 +1731,8 @@ private fun ReactiveMediaCard(
         isPlaylistOpen = isPlaylistOpen,
         onTogglePlaylist = onTogglePlaylist,
         onOpenNotificationAccess = onOpenNotificationAccess,
+        hasLocalAudioPermission = hasLocalAudioPermission,
+        onRequestLocalAudioPermission = onRequestLocalAudioPermission,
         showSeekBar = showSeekBar,
         showShuffle = showShuffle,
         showPrevious = showPrevious,

@@ -154,6 +154,8 @@ fun MediaCard(
     isPlaylistOpen: Boolean,
     onTogglePlaylist: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
+    hasLocalAudioPermission: Boolean = true,
+    onRequestLocalAudioPermission: () -> Unit = {},
     showSeekBar: Boolean = true,
     showShuffle: Boolean = true,
     showPrevious: Boolean = true,
@@ -220,16 +222,11 @@ fun MediaCard(
             isActive = isHomeVisible,
             modifier = Modifier.fillMaxSize(),
         )
-        if (!media.hasNotificationAccess) {
-            NotificationAccessPrompt(
-                onGrantClick = onOpenNotificationAccess,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            val inlinePlaylist = maxHeight < 270.dp
-            val inlineTimestamps = maxHeight < 340.dp
-            val spacious = maxHeight >= 400.dp && maxWidth >= 500.dp
-            val ultraCompact = maxHeight < 230.dp
+        val showPermissionBanner = !hasLocalAudioPermission || !media.hasNotificationAccess
+        val inlinePlaylist = maxHeight < 270.dp
+        val inlineTimestamps = maxHeight < 340.dp
+        val spacious = maxHeight >= 400.dp && maxWidth >= 500.dp
+        val ultraCompact = maxHeight < 230.dp
 
             val padH = when {
                 inlinePlaylist -> 14.dp
@@ -268,18 +265,20 @@ fun MediaCard(
             }
             val secondaryButtonSize = if (spacious) 52.dp else MIN_TRANSPORT_BUTTON_SIZE
 
-            // Reserve exact height for seekbar + tight timestamps so bottom dock hugs the card bottom
+            // Reserve exact height for seekbar + tight timestamps + optional bottom permission banner
             val seekSectionHeight = when {
                 !showSeekBar -> 0.dp
                 inlineTimestamps -> 48.dp
                 else -> 50.dp
             }
-            val gapCount = (if (showTopBar) 1 else 0) + (if (showSeekBar) 2 else 1)
+            val bannerHeight = if (showPermissionBanner) 48.dp else 0.dp
+            val gapCount = (if (showTopBar) 1 else 0) + (if (showSeekBar) 2 else 1) + (if (showPermissionBanner) 1 else 0)
             val remainingHeroHeight = (
                 usableHeight -
                     reservedTopBarH -
                     seekSectionHeight -
                     transportRowHeight -
+                    bannerHeight -
                     sectionGap * gapCount
                 ).coerceAtLeast(48.dp)
 
@@ -837,10 +836,22 @@ fun MediaCard(
                         }
                     }
                 }
+
+                if (showPermissionBanner) {
+                    val needsAudio = !hasLocalAudioPermission
+                    MediaPermissionBanner(
+                        message = stringResource(
+                            if (needsAudio) R.string.media_banner_audio_perm
+                            else R.string.media_banner_notif_perm,
+                        ),
+                        actionLabel = stringResource(R.string.media_banner_allow),
+                        onClick = if (needsAudio) onRequestLocalAudioPermission else onOpenNotificationAccess,
+                        testTag = if (needsAudio) "media_audio_perm_banner" else "media_notif_perm_banner",
+                    )
+                }
             }
         }
     }
-}
 
 @Composable
 private fun EqButton(
@@ -1543,99 +1554,62 @@ private fun MediaSeekBar(
 }
 
 @Composable
-private fun NotificationAccessPrompt(
-    onGrantClick: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun MediaPermissionBanner(
+    message: String,
+    actionLabel: String,
+    onClick: () -> Unit,
+    testTag: String,
 ) {
-    BoxWithConstraints(
-        modifier = modifier,
-        contentAlignment = Alignment.Center,
+    val autoColors = DriveDeckTheme.colors
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (autoColors.isDark) 0.36f else 0.55f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = true),
+                onClick = onClick,
+            )
+            .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val compact = maxHeight < 290.dp
-        val ultraCompact = maxHeight < 225.dp
-        val hideIcon = maxHeight < 200.dp
-
-        Column(
+        Icon(
+            imageVector = Icons.Rounded.LibraryMusic,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = message,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.Medium,
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    horizontal = if (ultraCompact) 16.dp else 28.dp,
-                    vertical = when {
-                        ultraCompact -> 8.dp
-                        compact -> 12.dp
-                        else -> 24.dp
-                    },
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+                .heightIn(min = 36.dp)
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.primary)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            if (!hideIcon) {
-                Box(
-                    modifier = Modifier
-                        .size(if (ultraCompact) 38.dp else if (compact) 46.dp else 64.dp)
-                        .clip(RoundedCornerShape(if (ultraCompact) 12.dp else 18.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LibraryMusic,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(if (ultraCompact) 20.dp else if (compact) 24.dp else 32.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.height(if (ultraCompact) 6.dp else if (compact) 10.dp else 16.dp))
-            }
             Text(
-                text = stringResource(R.string.media_permission_title),
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    fontFamily = DisplayFontFamily,
-                    fontSize = if (ultraCompact) 17.sp else if (compact) 20.sp else 24.sp,
+                text = actionLabel,
+                style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.SemiBold,
                 ),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onPrimary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(modifier = Modifier.height(if (ultraCompact) 3.dp else 6.dp))
-            Text(
-                text = stringResource(R.string.media_permission_body),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = if (ultraCompact) 11.5.sp else if (compact) 13.sp else 15.sp,
-                    lineHeight = if (ultraCompact) 15.sp else if (compact) 18.sp else 22.sp,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = if (ultraCompact) 2 else 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.height(if (ultraCompact) 8.dp else if (compact) 12.dp else 20.dp))
-            Button(
-                onClick = onGrantClick,
-                shape = RoundedCornerShape(26.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-                contentPadding = PaddingValues(
-                    horizontal = if (ultraCompact) 22.dp else 28.dp,
-                    vertical = 10.dp,
-                ),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("media_grant_access_button"),
-            ) {
-                Text(
-                    text = stringResource(R.string.media_permission_action),
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = if (ultraCompact) 14.sp else 15.sp,
-                    ),
-                    maxLines = 1,
-                )
-            }
         }
     }
 }

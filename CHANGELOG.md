@@ -4,6 +4,24 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.42] (versionCode 54) — 2026-12-30
+
+Redesigns **Settings → About** with a two-column landscape hero card, live GitHub release update checking, phone-scannable QR codes, quick links, copyable debug info, recent release highlights, and expandable open-source credits.
+
+### Added
+- **2-Column Hero & Live Status (`AppSettingsAboutSection`, `AboutDeviceInfo`):** Pairs the app icon, name, tagline, version/build pill, and inline **Check Updates** control with a live **Device & Status** panel showing model, Android version/API, display resolution, total RAM, active theme, speed units, and notification sync state.
+- **Live GitHub Update Checker (`AppUpdateChecker`):** Checks `https://api.github.com/repos/Adrianmix/drivedeck/releases/latest` on tap and displays up-to-date status, a new-version download button, or a concise error message.
+- **Phone-Scannable QR Code Modal (`AboutQrCodeDialog`, `QrCodeBitmap`):** Generates crisp offline QR codes (via ZXing Core) with tabs for **GitHub**, **Releases**, and **Website**.
+- **Quick Links, Release Notes & Credits (`AppSettingsAboutDialogs`):** Adds a responsive quick-links grid (**GitHub Repo**, **Releases**, **Report a Bug**, **Website**, **Scan QR Code**, **Copy Debug Info**), an expandable **What's New** release highlights card, expandable **Credits & Open-Source Licenses** rows, and a **Creator & Privacy** footer.
+
+## [3.41] (versionCode 53) — 2026-12-30
+
+Refines the **Night Clock** side cards and fade behavior, and keeps the built-in **DriveDeck Music** player visible and ready right from first launch with a compact bottom permission banner.
+
+### Changed
+- **Night Clock Side Cards (`NightClockSidePanels`, `NightClockOverlay`):** Removed the outer borders from both the left media box and right turn-by-turn box, disabled tap-to-open-map on the turn-by-turn card so it is display-only, and faded the top-right close button out together with the bottom return hint.
+- **Built-In Player Ready on First Launch (`MediaCard`, `LauncherViewModel`):** Always shows the player card on the main screen from the start instead of replacing it with the full-card notification access prompt, automatically scans and preloads local music on launch when permission is available, and displays a sleek compact permission banner at the bottom of the player for missing music or notification access.
+
 ## [3.40] (versionCode 52) — 2026-12-30
 
 Reimagines **Night Clock** with a spacious 3-zone landscape layout, swipeable live clock face picker, full per-element visibility toggles (from **Clock Only** to **All Visible**), custom brightness gestures, and night driving automations.

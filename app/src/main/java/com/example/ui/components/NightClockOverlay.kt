@@ -439,20 +439,22 @@ fun NightClockOverlay(
                 )
             } else {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Subtle ultra-dim corner close button so users can always dismiss cleanly
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .alpha(0.32f)
-                            .testTag("night_clock_close_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = exitCd,
-                            tint = palette.secondaryText,
-                            modifier = Modifier.size(20.dp),
-                        )
+                    // Subtle ultra-dim corner close button that fades smoothly with the bottom hint
+                    if (hintAlpha > 0.01f) {
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .alpha(hintAlpha * 0.65f)
+                                .testTag("night_clock_close_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = exitCd,
+                                tint = palette.secondaryText,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
 
                     // CENTER: Clock face + optional extras with smooth slide offset & pixel shift
@@ -820,13 +822,12 @@ fun NightClockOverlay(
                         )
                     }
 
-                    // RIGHT SIDE: Dimmed turn-by-turn navigation box
+                    // RIGHT SIDE: Dimmed turn-by-turn navigation box (display only)
                     if (showNavBox && turnByTurn != null) {
                         NightClockTurnByTurnSideBox(
                             turnByTurn = turnByTurn,
                             palette = palette,
                             dimmedForMedia = mediaExpanded && hasMedia,
-                            onClick = onOpenNav,
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
                                 .padding(end = 4.dp),
