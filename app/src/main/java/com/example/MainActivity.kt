@@ -302,6 +302,7 @@ class MainActivity : ComponentActivity() {
                     onSelectRailPosition = launcherViewModel::setRailPosition,
                     onSelectRailAlignment = launcherViewModel::setRailAlignment,
                     onSelectNightClockStyle = launcherViewModel::setNightClockStyle,
+                    onUpdateNightClockConfig = launcherViewModel::updateNightClockConfig,
                     onSelectSpeedometerStyle = launcherViewModel::setSpeedometerStyle,
                     onToggleOpenNightClockOnStart = launcherViewModel::setOpenNightClockOnStart,
                     onToggleShowShamsiDate = launcherViewModel::setShowShamsiDate,

@@ -35,14 +35,18 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,6 +59,7 @@ import com.example.data.ActiveTrip
 import com.example.data.DashboardTheme
 import com.example.data.JournalEntry
 import com.example.data.JournalTag
+import com.example.data.NightClockConfig
 import com.example.data.NightClockStyle
 import com.example.data.SpeedometerStyle
 import com.example.data.PerformanceMode
@@ -89,6 +94,7 @@ import com.example.system.ShamsiDate
 import com.example.system.SystemDiagnosticsState
 import com.example.system.WeatherProviderOption
 import com.example.system.WeatherTracker
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import com.example.ui.components.AppDrawerOverlay
 import com.example.ui.components.AppSettingsOverlay
@@ -107,6 +113,7 @@ import com.example.ui.components.NavigationAppPickerOverlay
 import com.example.ui.components.NavigationDockBar
 import com.example.ui.components.NavigationRailBar
 import com.example.ui.components.NightClockOverlay
+import com.example.ui.components.resolveNightClockTurnByTurn
 import com.example.ui.components.PermissionsOnboardingModal
 import com.example.ui.components.PermissionsStatusSnapshot
 import com.example.ui.components.PlayerMapPagerCard
@@ -163,6 +170,7 @@ fun DriveDeckDashboard(
     onSelectRailPosition: (RailPosition) -> Unit,
     onSelectRailAlignment: (RailAlignment) -> Unit,
     onSelectNightClockStyle: (NightClockStyle) -> Unit,
+    onUpdateNightClockConfig: (NightClockConfig) -> Unit = {},
     onSelectSpeedometerStyle: (SpeedometerStyle) -> Unit,
     onToggleOpenNightClockOnStart: (Boolean) -> Unit,
     onToggleShowShamsiDate: (Boolean) -> Unit,
@@ -323,11 +331,67 @@ fun DriveDeckDashboard(
         WindowInsets.systemBars.union(WindowInsets.displayCutout)
     }
 
+    val nightClockCfg = state.settings.nightClockConfig
+    var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var previousIsDay by remember { mutableStateOf<Boolean?>(null) }
+    var sunsetAutoOpened by remember { mutableStateOf(false) }
+
+    val anyOverlayOpen = state.isNightClockOpen ||
+        state.isAppSettingsOpen ||
+        state.isAppDrawerOpen ||
+        state.isMusicPanelOpen ||
+        state.isJournalOpen ||
+        state.showPermissionsOnboarding
+
+    // Idle auto-open timer (only fires when home dashboard is visible with no overlays open)
+    LaunchedEffect(nightClockCfg.idleAutoOpenMinutes, anyOverlayOpen) {
+        val idleMinutes = nightClockCfg.idleAutoOpenMinutes
+        if (idleMinutes <= 0 || anyOverlayOpen) return@LaunchedEffect
+        val thresholdMs = idleMinutes * 60_000L
+        while (true) {
+            val elapsed = System.currentTimeMillis() - lastInteractionMs
+            if (elapsed >= thresholdMs) {
+                onOpenNightClock()
+                break
+            }
+            val remaining = (thresholdMs - elapsed).coerceIn(1_000L, 15_000L)
+            delay(remaining)
+        }
+    }
+
+    // Sunset auto-open when daylight transitions to night
+    LaunchedEffect(nightClockCfg.autoOpenAtSunset, state.weather.isDay, state.isNightClockOpen) {
+        if (!nightClockCfg.autoOpenAtSunset) {
+            previousIsDay = state.weather.isDay
+            sunsetAutoOpened = false
+            return@LaunchedEffect
+        }
+        val wasDay = previousIsDay
+        val nowDay = state.weather.isDay
+        if (nowDay) {
+            sunsetAutoOpened = false
+        } else if (wasDay == true && !sunsetAutoOpened && !state.isNightClockOpen) {
+            sunsetAutoOpened = true
+            onOpenNightClock()
+        }
+        previousIsDay = nowDay
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(rootInsets),
+            .windowInsetsPadding(rootInsets)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.any { it.pressed }) {
+                            lastInteractionMs = System.currentTimeMillis()
+                        }
+                    }
+                }
+            },
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val availableHeight = maxHeight
@@ -1016,6 +1080,7 @@ fun DriveDeckDashboard(
                             railPosition = state.settings.railPosition,
                             railAlignment = state.settings.railAlignment,
                             nightClockStyle = state.settings.nightClockStyle,
+                            nightClockConfig = state.settings.nightClockConfig,
                             openNightClockOnStart = state.settings.openNightClockOnStart,
                             showShamsiDate = state.settings.showShamsiDate,
                             performanceMode = state.settings.performanceMode,
@@ -1071,6 +1136,7 @@ fun DriveDeckDashboard(
                             onSelectRailPosition = onSelectRailPosition,
                             onSelectRailAlignment = onSelectRailAlignment,
                             onSelectNightClockStyle = onSelectNightClockStyle,
+                            onUpdateNightClockConfig = onUpdateNightClockConfig,
                             onToggleOpenNightClockOnStart = onToggleOpenNightClockOnStart,
                             onToggleShowShamsiDate = onToggleShowShamsiDate,
                             onSelectPerformanceMode = onSelectPerformanceMode,
@@ -1523,17 +1589,20 @@ fun DriveDeckDashboard(
             exit = fadeOut(tween(180)),
             modifier = Modifier.fillMaxSize(),
         ) {
-            NightClockOverlay(
-                formattedTime = state.systemStatus.formattedTime,
-                formattedDate = state.systemStatus.formattedDate,
-                locationSpeed = state.locationSpeed,
-                weather = state.weather,
-                speedUnit = state.settings.speedUnit,
-                clockStyle = state.settings.nightClockStyle,
-                showShamsiDate = state.settings.showShamsiDate,
-                mediaTitle = state.media.title,
-                mediaArtist = state.media.artist,
-                isMediaPlaying = state.media.isPlaying,
+            ReactiveNightClockOverlay(
+                state = state,
+                mediaPositionMsFlow = mediaPositionMsFlow,
+                navigationNotificationFlow = navigationNotificationFlow,
+                osmMapStateFlow = osmMapStateFlow,
+                onSelectClockStyle = onSelectNightClockStyle,
+                onUpdateConfig = onUpdateNightClockConfig,
+                onTogglePlayPause = onTogglePlayPause,
+                onSkipPrevious = onSkipPrevious,
+                onSkipNext = onSkipNext,
+                onOpenNav = {
+                    onCloseNightClock()
+                    onOpenNavigation()
+                },
                 onDismiss = onCloseNightClock,
             )
         }
@@ -1749,5 +1818,60 @@ private fun ReactiveMediaSourcesCard(
         },
         onOpenNotificationAccess = onOpenNotificationAccess,
         modifier = modifier,
+    )
+}
+
+@Composable
+private fun ReactiveNightClockOverlay(
+    state: LauncherUiState,
+    mediaPositionMsFlow: StateFlow<Long>,
+    navigationNotificationFlow: StateFlow<NavigationNotificationState>,
+    osmMapStateFlow: StateFlow<OsmMapUiState>,
+    onSelectClockStyle: (NightClockStyle) -> Unit,
+    onUpdateConfig: (NightClockConfig) -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
+    onOpenNav: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val mediaPositionMs by mediaPositionMsFlow.collectAsStateWithLifecycle()
+    val navNotification by navigationNotificationFlow.collectAsStateWithLifecycle()
+    val osmMapState by osmMapStateFlow.collectAsStateWithLifecycle()
+    val turnByTurn = remember(osmMapState, navNotification) {
+        resolveNightClockTurnByTurn(osmMapState, navNotification)
+    }
+    NightClockOverlay(
+        formattedTime = state.systemStatus.formattedTime,
+        formattedDate = state.systemStatus.formattedDate,
+        locationSpeed = state.locationSpeed,
+        weather = state.weather,
+        systemStatus = state.systemStatus,
+        speedUnit = state.settings.speedUnit,
+        speedLimitValue = state.settings.speedLimitValue,
+        clockStyle = state.settings.nightClockStyle,
+        config = state.settings.nightClockConfig,
+        showShamsiDate = state.settings.showShamsiDate,
+        mediaTitle = state.media.title,
+        mediaArtist = state.media.artist,
+        mediaAlbumArt = state.media.albumArt,
+        isMediaPlaying = state.media.isPlaying,
+        mediaPositionMs = mediaPositionMs,
+        mediaDurationMs = state.media.durationMs,
+        turnByTurn = turnByTurn,
+        onSelectClockStyle = onSelectClockStyle,
+        onUpdateConfig = onUpdateConfig,
+        onTogglePlayPause = onTogglePlayPause,
+        onSkipPrevious = onSkipPrevious,
+        onSkipNext = onSkipNext,
+        onOpenNav = {
+            if (turnByTurn?.isBuiltIn == false && navNotification.contentIntent != null) {
+                runCatching { navNotification.contentIntent?.send() }
+                    .onFailure { onOpenNav() }
+            } else {
+                onOpenNav()
+            }
+        },
+        onDismiss = onDismiss,
     )
 }

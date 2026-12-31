@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.DashboardTheme
+import com.example.data.NightClockConfig
 import com.example.data.NightClockStyle
 import com.example.data.RailAlignment
 import com.example.data.RailPosition
@@ -147,10 +148,12 @@ internal fun resolveThemeCanvasColor(theme: DashboardTheme, darkTheme: Boolean):
 internal fun ThemesSettingsSection(
     dashboardTheme: DashboardTheme,
     nightClockStyle: NightClockStyle,
+    nightClockConfig: NightClockConfig,
     openNightClockOnStart: Boolean,
     compactHeight: Boolean,
     onSelectDashboardTheme: (DashboardTheme) -> Unit,
     onSelectNightClockStyle: (NightClockStyle) -> Unit,
+    onUpdateNightClockConfig: (NightClockConfig) -> Unit,
     onToggleOpenNightClockOnStart: (Boolean) -> Unit,
     onOpenNightClock: () -> Unit,
 ) {
@@ -260,18 +263,12 @@ internal fun ThemesSettingsSection(
 
             SettingsHairlineDivider()
 
-            SettingsRowItem(
-                icon = Icons.Rounded.PowerSettingsNew,
-                title = stringResource(R.string.app_settings_night_clock_on_start),
-                subtitle = stringResource(R.string.app_settings_night_clock_on_start_body),
-            ) {
-                Switch(
-                    checked = openNightClockOnStart,
-                    onCheckedChange = onToggleOpenNightClockOnStart,
-                    colors = driveDeckSwitchColors(),
-                    modifier = Modifier.testTag("settings_night_clock_on_start_switch"),
-                )
-            }
+            NightClockSettingsExtras(
+                config = nightClockConfig,
+                openNightClockOnStart = openNightClockOnStart,
+                onToggleOpenNightClockOnStart = onToggleOpenNightClockOnStart,
+                onUpdateConfig = onUpdateNightClockConfig,
+            )
         }
     }
 }

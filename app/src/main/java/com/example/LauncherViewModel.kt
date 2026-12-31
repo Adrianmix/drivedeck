@@ -26,6 +26,7 @@ import com.example.data.JournalEntry
 import com.example.data.JournalTag
 import com.example.data.LauncherPreferences
 import com.example.data.LauncherSettings
+import com.example.data.NightClockConfig
 import com.example.data.NightClockStyle
 import com.example.data.SpeedometerStyle
 import com.example.data.PerformanceMode
@@ -997,6 +998,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setOpenNightClockOnStart(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setOpenNightClockOnStart(enabled)
+        }
+    }
+
+    fun updateNightClockConfig(config: NightClockConfig) {
+        viewModelScope.launch {
+            preferences.setNightClockConfig(config)
         }
     }
 

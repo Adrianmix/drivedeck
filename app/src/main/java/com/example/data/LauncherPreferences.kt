@@ -94,6 +94,78 @@ enum class NightClockStyle {
     NIGHT_RED,
 }
 
+enum class NightClockTint {
+    DEFAULT,
+    NIGHT_RED,
+    AMBER,
+}
+
+data class NightClockConfig(
+    val showDate: Boolean = true,
+    val showSeconds: Boolean = false,
+    val showSpeed: Boolean = true,
+    val showSpeedLimitAlert: Boolean = true,
+    val showWeather: Boolean = true,
+    val showLocation: Boolean = true,
+    val showCompassHeading: Boolean = false,
+    val showTripInfo: Boolean = false,
+    val showStatusDots: Boolean = false,
+    val showMediaPanel: Boolean = true,
+    val showTurnByTurnPanel: Boolean = true,
+    val autoFadeHint: Boolean = true,
+    val hudMirror: Boolean = false,
+    val pixelShiftEnabled: Boolean = true,
+    val doubleTapToExit: Boolean = false,
+    val useCustomBrightness: Boolean = false,
+    val brightnessLevel: Float = 0.25f,
+    val tintMode: NightClockTint = NightClockTint.DEFAULT,
+    val idleAutoOpenMinutes: Int = 0,
+    val autoOpenAtSunset: Boolean = false,
+) {
+    companion object {
+        val IDLE_OPTIONS_MINUTES: List<Int> = listOf(0, 2, 5, 10)
+        const val MIN_BRIGHTNESS = 0.02f
+        const val MAX_BRIGHTNESS = 1.0f
+
+        fun clampBrightness(value: Float): Float = value.coerceIn(MIN_BRIGHTNESS, MAX_BRIGHTNESS)
+
+        fun normalizeIdleMinutes(minutes: Int): Int = when {
+            minutes <= 0 -> 0
+            minutes <= 2 -> 2
+            minutes <= 5 -> 5
+            else -> 10
+        }
+
+        fun clockOnly(base: NightClockConfig = NightClockConfig()): NightClockConfig = base.copy(
+            showDate = false,
+            showSeconds = false,
+            showSpeed = false,
+            showSpeedLimitAlert = false,
+            showWeather = false,
+            showLocation = false,
+            showCompassHeading = false,
+            showTripInfo = false,
+            showStatusDots = false,
+            showMediaPanel = false,
+            showTurnByTurnPanel = false,
+        )
+
+        fun allVisible(base: NightClockConfig = NightClockConfig()): NightClockConfig = base.copy(
+            showDate = true,
+            showSeconds = true,
+            showSpeed = true,
+            showSpeedLimitAlert = true,
+            showWeather = true,
+            showLocation = true,
+            showCompassHeading = true,
+            showTripInfo = true,
+            showStatusDots = true,
+            showMediaPanel = true,
+            showTurnByTurnPanel = true,
+        )
+    }
+}
+
 enum class RailPosition {
     LEFT,
     RIGHT,
@@ -159,6 +231,7 @@ data class LauncherSettings(
     val visualizerManualColorArgb: Long = LauncherPreferences.DEFAULT_VISUALIZER_MANUAL_COLOR_ARGB,
     val nightClockStyle: NightClockStyle = NightClockStyle.DIGITAL_CLEAN,
     val openNightClockOnStart: Boolean = false,
+    val nightClockConfig: NightClockConfig = NightClockConfig(),
     val showShamsiDate: Boolean = false,
     val autoSunsetTheme: Boolean = false,
     val autoShowNavCard: Boolean = true,
@@ -225,6 +298,7 @@ class LauncherPreferences(private val context: Context) {
         val VISUALIZER_MANUAL_COLOR = longPreferencesKey("visualizer_manual_color_argb")
         val NIGHT_CLOCK_STYLE = stringPreferencesKey("night_clock_style")
         val OPEN_NIGHT_CLOCK_ON_START = booleanPreferencesKey("open_night_clock_on_start")
+        val NIGHT_CLOCK_CONFIG_JSON = stringPreferencesKey("night_clock_config_json")
         val SHOW_SHAMSI_DATE = booleanPreferencesKey("show_shamsi_date")
         val HOME_SHAMSI_DATE = booleanPreferencesKey("home_shamsi_date")
         val AUTO_SUNSET_THEME = booleanPreferencesKey("auto_sunset_theme")
@@ -300,6 +374,7 @@ class LauncherPreferences(private val context: Context) {
             ?: DEFAULT_VISUALIZER_MANUAL_COLOR_ARGB
         val nightClockStyle = decodeNightClockStyle(prefs[Keys.NIGHT_CLOCK_STYLE])
         val openNightClockOnStart = prefs[Keys.OPEN_NIGHT_CLOCK_ON_START] ?: false
+        val nightClockConfig = decodeNightClockConfig(prefs[Keys.NIGHT_CLOCK_CONFIG_JSON])
         // Unified Shamsi date toggle; fall back to legacy home_shamsi_date if previously enabled.
         val showShamsiDate = prefs[Keys.SHOW_SHAMSI_DATE]
             ?: prefs[Keys.HOME_SHAMSI_DATE]
@@ -346,6 +421,7 @@ class LauncherPreferences(private val context: Context) {
             visualizerManualColorArgb = visualizerManualColor,
             nightClockStyle = nightClockStyle,
             openNightClockOnStart = openNightClockOnStart,
+            nightClockConfig = nightClockConfig,
             showShamsiDate = showShamsiDate,
             autoSunsetTheme = autoSunset,
             autoShowNavCard = autoShowNav,
@@ -533,6 +609,16 @@ class LauncherPreferences(private val context: Context) {
     suspend fun setOpenNightClockOnStart(enabled: Boolean) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.OPEN_NIGHT_CLOCK_ON_START] = enabled
+        }
+    }
+
+    suspend fun setNightClockConfig(config: NightClockConfig) {
+        val sanitized = config.copy(
+            brightnessLevel = NightClockConfig.clampBrightness(config.brightnessLevel),
+            idleAutoOpenMinutes = NightClockConfig.normalizeIdleMinutes(config.idleAutoOpenMinutes),
+        )
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.NIGHT_CLOCK_CONFIG_JSON] = encodeNightClockConfig(sanitized)
         }
     }
 
@@ -732,6 +818,7 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.VISUALIZER_MANUAL_COLOR] = parsed.visualizerManualColorArgb
             prefs[Keys.NIGHT_CLOCK_STYLE] = parsed.nightClockStyle.name
             prefs[Keys.OPEN_NIGHT_CLOCK_ON_START] = parsed.openNightClockOnStart
+            prefs[Keys.NIGHT_CLOCK_CONFIG_JSON] = encodeNightClockConfig(parsed.nightClockConfig)
             prefs[Keys.SHOW_SHAMSI_DATE] = parsed.showShamsiDate
             prefs[Keys.HOME_SHAMSI_DATE] = parsed.showShamsiDate
             prefs[Keys.AUTO_SUNSET_THEME] = parsed.autoSunsetTheme
@@ -788,6 +875,7 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.VISUALIZER_MANUAL_COLOR] = d.visualizerManualColorArgb
             prefs[Keys.NIGHT_CLOCK_STYLE] = d.nightClockStyle.name
             prefs[Keys.OPEN_NIGHT_CLOCK_ON_START] = d.openNightClockOnStart
+            prefs[Keys.NIGHT_CLOCK_CONFIG_JSON] = encodeNightClockConfig(d.nightClockConfig)
             prefs[Keys.SHOW_SHAMSI_DATE] = d.showShamsiDate
             prefs[Keys.HOME_SHAMSI_DATE] = d.showShamsiDate
             prefs[Keys.AUTO_SUNSET_THEME] = d.autoSunsetTheme
@@ -863,6 +951,68 @@ class LauncherPreferences(private val context: Context) {
             raw?.let { token ->
                 NightClockStyle.entries.firstOrNull { it.name == token.trim() }
             } ?: NightClockStyle.DIGITAL_CLEAN
+
+        fun decodeNightClockTint(raw: String?): NightClockTint =
+            raw?.let { token ->
+                NightClockTint.entries.firstOrNull { it.name == token.trim() }
+            } ?: NightClockTint.DEFAULT
+
+        fun encodeNightClockConfig(c: NightClockConfig): String = JSONObject().apply {
+            put("showDate", c.showDate)
+            put("showSeconds", c.showSeconds)
+            put("showSpeed", c.showSpeed)
+            put("showSpeedLimitAlert", c.showSpeedLimitAlert)
+            put("showWeather", c.showWeather)
+            put("showLocation", c.showLocation)
+            put("showCompassHeading", c.showCompassHeading)
+            put("showTripInfo", c.showTripInfo)
+            put("showStatusDots", c.showStatusDots)
+            put("showMediaPanel", c.showMediaPanel)
+            put("showTurnByTurnPanel", c.showTurnByTurnPanel)
+            put("autoFadeHint", c.autoFadeHint)
+            put("hudMirror", c.hudMirror)
+            put("pixelShiftEnabled", c.pixelShiftEnabled)
+            put("doubleTapToExit", c.doubleTapToExit)
+            put("useCustomBrightness", c.useCustomBrightness)
+            put("brightnessLevel", NightClockConfig.clampBrightness(c.brightnessLevel).toDouble())
+            put("tintMode", c.tintMode.name)
+            put("idleAutoOpenMinutes", NightClockConfig.normalizeIdleMinutes(c.idleAutoOpenMinutes))
+            put("autoOpenAtSunset", c.autoOpenAtSunset)
+        }.toString()
+
+        fun decodeNightClockConfig(raw: String?): NightClockConfig {
+            if (raw.isNullOrBlank()) return NightClockConfig()
+            val d = NightClockConfig()
+            return runCatching {
+                val obj = JSONObject(raw)
+                NightClockConfig(
+                    showDate = obj.optBoolean("showDate", d.showDate),
+                    showSeconds = obj.optBoolean("showSeconds", d.showSeconds),
+                    showSpeed = obj.optBoolean("showSpeed", d.showSpeed),
+                    showSpeedLimitAlert = obj.optBoolean("showSpeedLimitAlert", d.showSpeedLimitAlert),
+                    showWeather = obj.optBoolean("showWeather", d.showWeather),
+                    showLocation = obj.optBoolean("showLocation", d.showLocation),
+                    showCompassHeading = obj.optBoolean("showCompassHeading", d.showCompassHeading),
+                    showTripInfo = obj.optBoolean("showTripInfo", d.showTripInfo),
+                    showStatusDots = obj.optBoolean("showStatusDots", d.showStatusDots),
+                    showMediaPanel = obj.optBoolean("showMediaPanel", d.showMediaPanel),
+                    showTurnByTurnPanel = obj.optBoolean("showTurnByTurnPanel", d.showTurnByTurnPanel),
+                    autoFadeHint = obj.optBoolean("autoFadeHint", d.autoFadeHint),
+                    hudMirror = obj.optBoolean("hudMirror", d.hudMirror),
+                    pixelShiftEnabled = obj.optBoolean("pixelShiftEnabled", d.pixelShiftEnabled),
+                    doubleTapToExit = obj.optBoolean("doubleTapToExit", d.doubleTapToExit),
+                    useCustomBrightness = obj.optBoolean("useCustomBrightness", d.useCustomBrightness),
+                    brightnessLevel = NightClockConfig.clampBrightness(
+                        obj.optDouble("brightnessLevel", d.brightnessLevel.toDouble()).toFloat(),
+                    ),
+                    tintMode = decodeNightClockTint(obj.optString("tintMode")),
+                    idleAutoOpenMinutes = NightClockConfig.normalizeIdleMinutes(
+                        obj.optInt("idleAutoOpenMinutes", d.idleAutoOpenMinutes),
+                    ),
+                    autoOpenAtSunset = obj.optBoolean("autoOpenAtSunset", d.autoOpenAtSunset),
+                )
+            }.getOrDefault(d)
+        }
 
         fun decodeSpeedometerStyle(raw: String?): SpeedometerStyle =
             raw?.let { token ->
@@ -960,6 +1110,7 @@ class LauncherPreferences(private val context: Context) {
             put("visualizerManualColorArgb", s.visualizerManualColorArgb)
             put("nightClockStyle", s.nightClockStyle.name)
             put("openNightClockOnStart", s.openNightClockOnStart)
+            put("nightClockConfig", JSONObject(encodeNightClockConfig(s.nightClockConfig)))
             put("showShamsiDate", s.showShamsiDate)
             put("autoSunsetTheme", s.autoSunsetTheme)
             put("autoShowNavCard", s.autoShowNavCard)
@@ -1024,6 +1175,9 @@ class LauncherPreferences(private val context: Context) {
                         .takeIf { it != 0L } ?: d.visualizerManualColorArgb,
                     nightClockStyle = decodeNightClockStyle(obj.optString("nightClockStyle")),
                     openNightClockOnStart = obj.optBoolean("openNightClockOnStart", d.openNightClockOnStart),
+                    nightClockConfig = obj.optJSONObject("nightClockConfig")
+                        ?.let { decodeNightClockConfig(it.toString()) }
+                        ?: decodeNightClockConfig(obj.optString("nightClockConfig")),
                     showShamsiDate = obj.optBoolean("showShamsiDate", obj.optBoolean("homeShamsiDate", d.showShamsiDate)),
                     autoSunsetTheme = obj.optBoolean("autoSunsetTheme", d.autoSunsetTheme),
                     autoShowNavCard = obj.optBoolean("autoShowNavCard", d.autoShowNavCard),

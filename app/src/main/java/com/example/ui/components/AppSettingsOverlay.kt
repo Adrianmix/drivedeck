@@ -71,6 +71,7 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.apps.InstalledApp
 import com.example.data.DashboardTheme
+import com.example.data.NightClockConfig
 import com.example.data.NightClockStyle
 import com.example.data.SpeedometerStyle
 import com.example.data.PerformanceMode
@@ -146,6 +147,7 @@ fun AppSettingsOverlay(
     railPosition: RailPosition,
     railAlignment: RailAlignment,
     nightClockStyle: NightClockStyle,
+    nightClockConfig: NightClockConfig = NightClockConfig(),
     openNightClockOnStart: Boolean,
     showShamsiDate: Boolean,
     speedUnit: SpeedUnit,
@@ -203,6 +205,7 @@ fun AppSettingsOverlay(
     onSelectRailPosition: (RailPosition) -> Unit,
     onSelectRailAlignment: (RailAlignment) -> Unit,
     onSelectNightClockStyle: (NightClockStyle) -> Unit,
+    onUpdateNightClockConfig: (NightClockConfig) -> Unit = {},
     onToggleOpenNightClockOnStart: (Boolean) -> Unit,
     onToggleShowShamsiDate: (Boolean) -> Unit,
     onSelectSpeedUnit: (SpeedUnit) -> Unit,
@@ -441,10 +444,12 @@ fun AppSettingsOverlay(
                             SettingsCategory.THEMES -> ThemesSettingsSection(
                                 dashboardTheme = dashboardTheme,
                                 nightClockStyle = nightClockStyle,
+                                nightClockConfig = nightClockConfig,
                                 openNightClockOnStart = openNightClockOnStart,
                                 compactHeight = compactHeight,
                                 onSelectDashboardTheme = onSelectDashboardTheme,
                                 onSelectNightClockStyle = onSelectNightClockStyle,
+                                onUpdateNightClockConfig = onUpdateNightClockConfig,
                                 onToggleOpenNightClockOnStart = onToggleOpenNightClockOnStart,
                                 onOpenNightClock = onOpenNightClock,
                             )

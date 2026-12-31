@@ -34,7 +34,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
 import com.example.data.NightClockStyle
+import com.example.data.NightClockTint
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.TabularFigures
 import kotlin.math.PI
@@ -55,82 +64,139 @@ internal data class NightClockPalette(
     val dialStroke: Color,
 )
 
-internal fun nightClockPaletteFor(style: NightClockStyle): NightClockPalette = when (style) {
-    NightClockStyle.DIGITAL_CLEAN -> NightClockPalette(
-        background = Color(0xFF030407),
-        primaryText = Color(0xFF9EA7B8),
-        secondaryText = Color(0xFF5D6677),
-        accent = Color(0xFF4CA8D8),
-        dialSurface = Color(0xFF090C12),
-        dialStroke = Color(0xFF1E2633),
-    )
+internal fun nightClockPaletteFor(
+    style: NightClockStyle,
+    tintMode: NightClockTint = NightClockTint.DEFAULT,
+): NightClockPalette {
+    val base = when (style) {
+        NightClockStyle.DIGITAL_CLEAN -> NightClockPalette(
+            background = Color(0xFF030407),
+            primaryText = Color(0xFF9EA7B8),
+            secondaryText = Color(0xFF5D6677),
+            accent = Color(0xFF4CA8D8),
+            dialSurface = Color(0xFF090C12),
+            dialStroke = Color(0xFF1E2633),
+        )
 
-    NightClockStyle.ANALOG_CHRONO -> NightClockPalette(
-        background = Color(0xFF040507),
-        primaryText = Color(0xFFD6CEBE),
-        secondaryText = Color(0xFF7B766B),
-        accent = Color(0xFFD47B3E),
-        dialSurface = Color(0xFF0B0D12),
-        dialStroke = Color(0xFF282D36),
-    )
+        NightClockStyle.ANALOG_CHRONO -> NightClockPalette(
+            background = Color(0xFF040507),
+            primaryText = Color(0xFFD6CEBE),
+            secondaryText = Color(0xFF7B766B),
+            accent = Color(0xFFD47B3E),
+            dialSurface = Color(0xFF0B0D12),
+            dialStroke = Color(0xFF282D36),
+        )
 
-    NightClockStyle.ANALOG_MINIMAL -> NightClockPalette(
-        background = Color(0xFF020305),
-        primaryText = Color(0xFFACB6C6),
-        secondaryText = Color(0xFF586274),
-        accent = Color(0xFF6DA6C2),
-        dialSurface = Color(0xFF07090E),
-        dialStroke = Color(0xFF1B212D),
-    )
+        NightClockStyle.ANALOG_MINIMAL -> NightClockPalette(
+            background = Color(0xFF020305),
+            primaryText = Color(0xFFACB6C6),
+            secondaryText = Color(0xFF586274),
+            accent = Color(0xFF6DA6C2),
+            dialSurface = Color(0xFF07090E),
+            dialStroke = Color(0xFF1B212D),
+        )
 
-    NightClockStyle.FLIP_RETRO -> NightClockPalette(
-        background = Color(0xFF050403),
-        primaryText = Color(0xFFE0A458),
-        secondaryText = Color(0xFF836846),
-        accent = Color(0xFFC87D2F),
-        dialSurface = Color(0xFF12100E),
-        dialStroke = Color(0xFF2C251E),
-    )
+        NightClockStyle.FLIP_RETRO -> NightClockPalette(
+            background = Color(0xFF050403),
+            primaryText = Color(0xFFE0A458),
+            secondaryText = Color(0xFF836846),
+            accent = Color(0xFFC87D2F),
+            dialSurface = Color(0xFF12100E),
+            dialStroke = Color(0xFF2C251E),
+        )
 
-    NightClockStyle.DASH_HUD -> NightClockPalette(
-        background = Color(0xFF020406),
-        primaryText = Color(0xFF7FD9CE),
-        secondaryText = Color(0xFF4A7E78),
-        accent = Color(0xFF42B8AA),
-        dialSurface = Color(0xFF071012),
-        dialStroke = Color(0xFF153230),
-    )
+        NightClockStyle.DASH_HUD -> NightClockPalette(
+            background = Color(0xFF020406),
+            primaryText = Color(0xFF7FD9CE),
+            secondaryText = Color(0xFF4A7E78),
+            accent = Color(0xFF42B8AA),
+            dialSurface = Color(0xFF071012),
+            dialStroke = Color(0xFF153230),
+        )
 
-    NightClockStyle.NIGHT_RED -> NightClockPalette(
-        background = Color(0xFF050101),
-        primaryText = Color(0xFFC94B4B),
-        secondaryText = Color(0xFF7B3232),
-        accent = Color(0xFFD84343),
-        dialSurface = Color(0xFF130505),
-        dialStroke = Color(0xFF341414),
+        NightClockStyle.NIGHT_RED -> NightClockPalette(
+            background = Color(0xFF050101),
+            primaryText = Color(0xFFC94B4B),
+            secondaryText = Color(0xFF7B3232),
+            accent = Color(0xFFD84343),
+            dialSurface = Color(0xFF130505),
+            dialStroke = Color(0xFF341414),
+        )
+    }
+    return applyNightClockTint(base, tintMode)
+}
+
+internal fun applyNightClockTint(
+    base: NightClockPalette,
+    tintMode: NightClockTint,
+): NightClockPalette = when (tintMode) {
+    NightClockTint.DEFAULT -> base
+    NightClockTint.NIGHT_RED -> NightClockPalette(
+        background = Color(0xFF040000),
+        primaryText = Color(0xFFCC3B3B),
+        secondaryText = Color(0xFF7A2424),
+        accent = Color(0xFFE04545),
+        dialSurface = Color(0xFF120303),
+        dialStroke = Color(0xFF381010),
     )
+    NightClockTint.AMBER -> NightClockPalette(
+        background = Color(0xFF050300),
+        primaryText = Color(0xFFD99A4E),
+        secondaryText = Color(0xFF825B2E),
+        accent = Color(0xFFE5A447),
+        dialSurface = Color(0xFF130C04),
+        dialStroke = Color(0xFF382611),
+    )
+}
+
+internal fun computeNightClockPixelShiftDp(step: Int): Pair<Float, Float> {
+    val angleX = step * 0.65
+    val angleY = step * 0.43 + 0.8
+    val dx = (sin(angleX) * 9.0).toFloat()
+    val dy = (cos(angleY) * 6.0).toFloat()
+    return dx to dy
 }
 
 @Composable
 internal fun NightClockDigitalCleanFace(
     formattedTime: String,
     palette: NightClockPalette,
+    secondsText: String? = null,
     modifier: Modifier = Modifier,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Text(
-            text = formattedTime,
-            style = TextStyle(
-                fontFamily = DisplayFontFamily,
-                fontSize = 86.sp,
-                fontWeight = FontWeight.Light,
-                letterSpacing = (-2).sp,
-                fontFeatureSettings = TabularFigures,
-            ),
-            color = palette.primaryText,
-            maxLines = 1,
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = modifier.testTag("night_clock_time"),
-        )
+        ) {
+            Text(
+                text = formattedTime,
+                style = TextStyle(
+                    fontFamily = DisplayFontFamily,
+                    fontSize = 86.sp,
+                    fontWeight = FontWeight.Light,
+                    letterSpacing = (-2).sp,
+                    fontFeatureSettings = TabularFigures,
+                ),
+                color = palette.primaryText,
+                maxLines = 1,
+            )
+            if (!secondsText.isNullOrBlank()) {
+                Text(
+                    text = secondsText,
+                    style = TextStyle(
+                        fontFamily = DisplayFontFamily,
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Light,
+                        fontFeatureSettings = TabularFigures,
+                    ),
+                    color = palette.accent.copy(alpha = 0.8f),
+                    maxLines = 1,
+                    modifier = Modifier.padding(bottom = 14.dp),
+                )
+            }
+        }
     }
 }
 
@@ -323,11 +389,34 @@ private fun FlipTile(
     value: String,
     palette: NightClockPalette,
 ) {
+    var displayedValue by remember { mutableStateOf(value) }
+    val flipProgress = remember { Animatable(1f) }
+
+    LaunchedEffect(value) {
+        if (value != displayedValue) {
+            flipProgress.snapTo(0f)
+            flipProgress.animateTo(0.5f, animationSpec = tween(durationMillis = 150))
+            displayedValue = value
+            flipProgress.animateTo(1f, animationSpec = tween(durationMillis = 180))
+        }
+    }
+
+    val p = flipProgress.value
+    val rotationDeg = if (p < 0.5f) {
+        -90f * (p * 2f)
+    } else {
+        90f * ((1f - p) * 2f)
+    }
+
     val shape = RoundedCornerShape(18.dp)
     Box(
         modifier = Modifier
             .width(114.dp)
             .height(126.dp)
+            .graphicsLayer {
+                rotationX = rotationDeg
+                cameraDistance = 12f * density
+            }
             .clip(shape)
             .background(
                 Brush.verticalGradient(
@@ -341,7 +430,7 @@ private fun FlipTile(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = value,
+            text = displayedValue,
             style = TextStyle(
                 fontFamily = DisplayFontFamily,
                 fontSize = 68.sp,
@@ -374,83 +463,108 @@ internal fun NightClockDashHudFace(
     displaySpeed: Int,
     unitLabel: String,
     palette: NightClockPalette,
+    secondsText: String? = null,
+    showSpeedGauge: Boolean = true,
+    speedAlertColor: Color? = null,
     modifier: Modifier = Modifier,
 ) {
+    val effectiveAccent = speedAlertColor ?: palette.accent
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
             modifier = modifier.testTag("night_clock_time"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(28.dp),
         ) {
-            // Compact HUD speed arc gauge
-            Box(
-                modifier = Modifier.size(136.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                val progress = (displaySpeed / 160f).coerceIn(0f, 1f)
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val stroke = 7.dp.toPx()
-                    val inset = stroke / 2f + 4.dp.toPx()
-                    val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-                    val topLeft = Offset(inset, inset)
-                    drawArc(
-                        color = palette.dialStroke,
-                        startAngle = 140f,
-                        sweepAngle = 260f,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round),
-                    )
-                    if (progress > 0f) {
+            if (showSpeedGauge) {
+                // Compact HUD speed arc gauge
+                Box(
+                    modifier = Modifier.size(136.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val progress = (displaySpeed / 160f).coerceIn(0f, 1f)
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val stroke = 7.dp.toPx()
+                        val inset = stroke / 2f + 4.dp.toPx()
+                        val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+                        val topLeft = Offset(inset, inset)
                         drawArc(
-                            color = palette.accent,
+                            color = palette.dialStroke,
                             startAngle = 140f,
-                            sweepAngle = 260f * progress,
+                            sweepAngle = 260f,
                             useCenter = false,
                             topLeft = topLeft,
                             size = arcSize,
                             style = Stroke(width = stroke, cap = StrokeCap.Round),
                         )
+                        if (progress > 0f) {
+                            drawArc(
+                                color = effectiveAccent,
+                                startAngle = 140f,
+                                sweepAngle = 260f * progress,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = Stroke(width = stroke, cap = StrokeCap.Round),
+                            )
+                        }
                     }
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = displaySpeed.toString(),
-                        style = TextStyle(
-                            fontFamily = DisplayFontFamily,
-                            fontSize = 42.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFeatureSettings = TabularFigures,
-                        ),
-                        color = palette.primaryText,
-                    )
-                    Text(
-                        text = unitLabel,
-                        style = TextStyle(
-                            fontFamily = DisplayFontFamily,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 1.sp,
-                        ),
-                        color = palette.secondaryText,
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = displaySpeed.toString(),
+                            style = TextStyle(
+                                fontFamily = DisplayFontFamily,
+                                fontSize = 42.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = TabularFigures,
+                            ),
+                            color = speedAlertColor ?: palette.primaryText,
+                        )
+                        Text(
+                            text = unitLabel,
+                            style = TextStyle(
+                                fontFamily = DisplayFontFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 1.sp,
+                            ),
+                            color = palette.secondaryText,
+                        )
+                    }
                 }
             }
 
             Column(horizontalAlignment = Alignment.Start) {
-                Text(
-                    text = formattedTime,
-                    style = TextStyle(
-                        fontFamily = DisplayFontFamily,
-                        fontSize = 74.sp,
-                        fontWeight = FontWeight.Light,
-                        letterSpacing = (-2).sp,
-                        fontFeatureSettings = TabularFigures,
-                    ),
-                    color = palette.primaryText,
-                    maxLines = 1,
-                )
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = formattedTime,
+                        style = TextStyle(
+                            fontFamily = DisplayFontFamily,
+                            fontSize = 74.sp,
+                            fontWeight = FontWeight.Light,
+                            letterSpacing = (-2).sp,
+                            fontFeatureSettings = TabularFigures,
+                        ),
+                        color = palette.primaryText,
+                        maxLines = 1,
+                    )
+                    if (!secondsText.isNullOrBlank()) {
+                        Text(
+                            text = secondsText,
+                            style = TextStyle(
+                                fontFamily = DisplayFontFamily,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Light,
+                                fontFeatureSettings = TabularFigures,
+                            ),
+                            color = palette.accent.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            modifier = Modifier.padding(bottom = 12.dp),
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(2.dp))
                 Box(
                     modifier = Modifier
@@ -458,7 +572,7 @@ internal fun NightClockDashHudFace(
                         .height(2.dp)
                         .background(
                             Brush.horizontalGradient(
-                                colors = listOf(palette.accent.copy(alpha = 0.7f), Color.Transparent),
+                                colors = listOf(effectiveAccent.copy(alpha = 0.7f), Color.Transparent),
                             ),
                         ),
                 )
@@ -471,12 +585,13 @@ internal fun NightClockDashHudFace(
 internal fun NightClockNightRedFace(
     formattedTime: String,
     palette: NightClockPalette,
+    secondsText: String? = null,
     modifier: Modifier = Modifier,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(
             modifier = modifier
-                .size(width = 296.dp, height = 166.dp)
+                .size(width = if (secondsText.isNullOrBlank()) 296.dp else 336.dp, height = 166.dp)
                 .testTag("night_clock_time"),
             contentAlignment = Alignment.Center,
         ) {
@@ -506,18 +621,37 @@ internal fun NightClockNightRedFace(
                 drawLine(c, Offset(size.width - pad, size.height - pad), Offset(size.width - pad, size.height - pad - seg), strokeWidth = stroke, cap = StrokeCap.Round)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = formattedTime,
-                    style = TextStyle(
-                        fontFamily = DisplayFontFamily,
-                        fontSize = 72.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = (-1.5).sp,
-                        fontFeatureSettings = TabularFigures,
-                    ),
-                    color = palette.primaryText,
-                    maxLines = 1,
-                )
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = formattedTime,
+                        style = TextStyle(
+                            fontFamily = DisplayFontFamily,
+                            fontSize = 72.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = (-1.5).sp,
+                            fontFeatureSettings = TabularFigures,
+                        ),
+                        color = palette.primaryText,
+                        maxLines = 1,
+                    )
+                    if (!secondsText.isNullOrBlank()) {
+                        Text(
+                            text = secondsText,
+                            style = TextStyle(
+                                fontFamily = DisplayFontFamily,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Normal,
+                                fontFeatureSettings = TabularFigures,
+                            ),
+                            color = palette.accent.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            modifier = Modifier.padding(bottom = 12.dp),
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(4.dp))
                 Box(
                     modifier = Modifier

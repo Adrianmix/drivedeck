@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.drivedeck.vrmkpx"
     minSdk = 26
     targetSdk = 34
-    versionCode = 51
-    versionName = "3.39"
+    versionCode = 52
+    versionName = "3.40"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

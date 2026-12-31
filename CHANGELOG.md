@@ -4,6 +4,19 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.40] (versionCode 52) — 2026-12-30
+
+Reimagines **Night Clock** with a spacious 3-zone landscape layout, swipeable live clock face picker, full per-element visibility toggles (from **Clock Only** to **All Visible**), custom brightness gestures, and night driving automations.
+
+### Added
+- **3-Zone Side Layout (`NightClockOverlay`, `NightClockSidePanels`):** Keeps extras clean and uncluttered by placing a dimmed **Media Control Box** on the left (tap once to smoothly expand playback controls while the clock glides right; auto-dims back after 6 seconds) and a dimmed **Turn-by-Turn Navigation Box** on the right (supports built-in OSM routes and external navigation notifications).
+- **Hold-to-Switch Face Picker (`HorizontalPager`):** Press and hold on the clock to swipe through all 6 live clock faces, previewing each in real time with dot indicators and one-tap selection.
+- **Full Per-Element Toggles & Presets (`NightClockSettingsExtras`):** Added **Clock Only** and **All Visible** quick presets plus individual switches for Date, Seconds, Speed, Speed Limit Alert, Weather, Street/City, Compass Heading, Trip Info, Status Dots (GPS/BT/NET), Left Media Box, Right Turn-by-Turn Box, and Auto-Fade Hint.
+- **Display, Tint & Driving Extras:** Added global **Default / Night Red / Amber** color tint overrides for all styles, real scoped **Custom Night Brightness** with vertical swipe-to-dim and brightness pill, **Anti-Burn-In Pixel Shift**, **Windshield HUD Mirror**, **Double-Tap to Exit**, animated **Flip Retro** split-flap roll, pulsing speed limit alerts, **Auto-Open at Sunset**, and **Idle Auto-Open** timers (`Off / 2m / 5m / 10m`).
+
+### Changed
+- **Adaptive Clock Ticker & Auto-Scaling:** Scales clock faces smoothly for 7"–12" displays via `BoxWithConstraints` and ticks every second only when an analog face, seconds readout, or face picker is active (minute-aligned otherwise).
+
 ## [3.39] (versionCode 51) — 2026-12-30
 
 Makes the built-in **DriveDeck Music** player remember where you left off across restarts and play independently in the background, replaces the glitchy crossfade with a clip-free prebuffered blend (with no fade on manual skips), and fixes **Auto-Play on Start** for local music.
