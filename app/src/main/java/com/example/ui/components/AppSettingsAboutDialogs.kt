@@ -83,6 +83,15 @@ internal data class AboutCreditItem(
 
 internal val RECENT_RELEASE_HIGHLIGHTS: List<AboutReleaseHighlight> = listOf(
     AboutReleaseHighlight(
+        version = "3.43",
+        date = "2026-12-30",
+        bullets = listOf(
+            "Automatic startup update check with a toggle in Settings → About",
+            "Floating new-version banner on the dashboard when a newer release is published",
+            "In-app signed APK downloader with live progress bar, cancel/retry, and one-tap install",
+        ),
+    ),
+    AboutReleaseHighlight(
         version = "3.42",
         date = "2026-12-30",
         bullets = listOf(

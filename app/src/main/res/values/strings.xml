@@ -1086,4 +1086,22 @@
     <string name="music_panel_mini_idle_title">DriveDeck Music</string>
     <string name="music_panel_mini_idle_subtitle">Tap any song to play</string>
     <string name="music_panel_search_short">Search music…</string>
+
+    <!-- v3.43 Auto Update Checker, New Version Banner & In-App APK Downloader -->
+    <string name="update_banner_title">DriveDeck v%1$s available</string>
+    <string name="update_banner_sub_size">APK %1$s · Download inside the app</string>
+    <string name="update_banner_sub_default">Tap to download the latest update</string>
+    <string name="update_banner_downloading">Downloading v%1$s…</string>
+    <string name="update_banner_downloading_pct">Downloading v%1$s… %2$s</string>
+    <string name="update_banner_ready">v%1$s ready to install</string>
+    <string name="update_banner_ready_sub">Tap Install to update DriveDeck</string>
+    <string name="update_banner_failed">Download failed (v%1$s)</string>
+    <string name="update_banner_dismiss_cd">Dismiss update banner</string>
+    <string name="update_action_install">Install</string>
+    <string name="update_action_cancel">Cancel</string>
+    <string name="update_action_retry">Retry</string>
+    <string name="update_action_open">Open</string>
+    <string name="about_auto_check_updates">Auto-check updates</string>
+    <string name="about_install_permission_needed">Allow DriveDeck to install updates, then tap Install</string>
+    <string name="about_install_failed">Could not open Android installer</string>
 </resources>

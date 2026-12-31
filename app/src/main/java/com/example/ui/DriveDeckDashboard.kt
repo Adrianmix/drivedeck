@@ -87,6 +87,7 @@ import com.example.navigation.SavedPlacesState
 import com.example.system.LocationSpeedState
 import com.example.system.NetworkType
 import com.example.system.OfflineCityPack
+import com.example.system.AppUpdateManager
 import com.example.system.OfflineDownloadState
 import com.example.system.OfflineWeatherCache
 import com.example.system.RouteProviderOption
@@ -98,6 +99,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import com.example.ui.components.AppDrawerOverlay
 import com.example.ui.components.AppSettingsOverlay
+import com.example.ui.components.AppUpdateBanner
 import com.example.ui.components.BluetoothPlayerPickerOverlay
 import com.example.ui.components.DriveJournalOverlay
 import com.example.ui.components.EqAppPickerOverlay
@@ -1476,6 +1478,27 @@ fun DriveDeckDashboard(
                             modifier = Modifier
                                 .width(72.dp)
                                 .height(popoverHeight),
+                        )
+                    }
+
+                    // Floating new-version update banner with in-app APK download & install
+                    val appUpdateState by AppUpdateManager.state.collectAsStateWithLifecycle()
+                    val bannerContext = androidx.compose.ui.platform.LocalContext.current
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = appUpdateState.shouldShowBanner &&
+                            !state.isAppSettingsOpen &&
+                            !state.isNightClockOpen,
+                        enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { -it / 2 },
+                        exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 2 },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(horizontal = cardGap, vertical = cardGap),
+                    ) {
+                        AppUpdateBanner(
+                            updateState = appUpdateState,
+                            onActionClick = { AppUpdateManager.startDownloadOrInstall(bannerContext) },
+                            onCancelClick = { AppUpdateManager.cancelDownload() },
+                            onDismissClick = { AppUpdateManager.dismissBanner(bannerContext) },
                         )
                     }
                 }

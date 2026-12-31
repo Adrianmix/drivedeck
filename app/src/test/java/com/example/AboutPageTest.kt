@@ -71,4 +71,41 @@ class AboutPageTest {
         assertEquals(256, bitmap!!.width)
         assertEquals(256, bitmap.height)
     }
+
+    @Test
+    fun parseReleaseResponsePrefersSignedReleaseApkAsset() {
+        val json = """
+            {
+              "tag_name": "v3.44",
+              "html_url": "https://github.com/Adrianmix/drivedeck/releases/tag/v3.44",
+              "body": "Notes",
+              "assets": [
+                {
+                  "name": "DriveDeck-v3.44-debug.apk",
+                  "browser_download_url": "https://github.com/Adrianmix/drivedeck/releases/download/v3.44/DriveDeck-v3.44-debug.apk",
+                  "size": 10000000
+                },
+                {
+                  "name": "DriveDeck-v3.44.apk",
+                  "browser_download_url": "https://github.com/Adrianmix/drivedeck/releases/download/v3.44/DriveDeck-v3.44.apk",
+                  "size": 8450000
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = AppUpdateChecker.parseReleaseResponse(json, "3.43") as AppUpdateStatus.UpdateAvailable
+        assertEquals("DriveDeck-v3.44.apk", parsed.apkFileName)
+        assertEquals(8450000L, parsed.apkSizeBytes)
+        assertTrue(parsed.apkDownloadUrl!!.endsWith("/DriveDeck-v3.44.apk"))
+    }
+
+    @Test
+    fun httpsGitHubAllowlistRejectsUnsafeUrlsAndSanitizesNames() {
+        assertTrue(AppUpdateChecker.isAllowedGitHubHttpsUrl("https://github.com/Adrianmix/drivedeck/releases"))
+        assertTrue(AppUpdateChecker.isAllowedGitHubHttpsUrl("https://objects.githubusercontent.com/some/file.apk"))
+        assertTrue(!AppUpdateChecker.isAllowedGitHubHttpsUrl("http://github.com/Adrianmix/drivedeck"))
+        assertTrue(!AppUpdateChecker.isAllowedGitHubHttpsUrl("https://evil.example.com/DriveDeck.apk"))
+        assertEquals("DriveDeck-v3.44.apk", AppUpdateChecker.sanitizeApkFileName("../evil/DriveDeck-v3.44.apk"))
+        assertEquals("1.5 MB", AppUpdateChecker.formatBytes((1.5 * 1024 * 1024).toLong()))
+    }
 }

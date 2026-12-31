@@ -69,6 +69,7 @@ import com.example.navigation.OsmTilePrefetchState
 import com.example.navigation.PhoneNotificationState
 import com.example.navigation.SavedPlacesRepository
 import com.example.navigation.SavedPlacesState
+import com.example.system.AppUpdateManager
 import com.example.system.BluetoothStatus
 import com.example.system.DevicePerformance
 import com.example.system.GpsStatus
@@ -651,6 +652,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         maybeOpenStartupNightClock()
         maybeTriggerStartupAutoPlay()
+        AppUpdateManager.maybeAutoCheck(getApplication(), BuildConfig.VERSION_NAME)
     }
 
     private fun maybeOpenStartupNightClock() {

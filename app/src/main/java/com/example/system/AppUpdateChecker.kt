@@ -2,6 +2,7 @@ package com.example.system
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -14,9 +15,18 @@ sealed class AppUpdateStatus {
         val latestVersion: String,
         val releaseUrl: String,
         val releaseNotes: String,
+        val apkDownloadUrl: String? = null,
+        val apkFileName: String? = null,
+        val apkSizeBytes: Long = 0L,
     ) : AppUpdateStatus()
     data class Error(val message: String) : AppUpdateStatus()
 }
+
+internal data class ApkAssetInfo(
+    val downloadUrl: String,
+    val fileName: String,
+    val sizeBytes: Long,
+)
 
 /**
  * Checks the GitHub Releases API for a newer DriveDeck build without requiring any API key.
@@ -62,13 +72,20 @@ object AppUpdateChecker {
                 return AppUpdateStatus.Error("Invalid release response")
             }
             val cleanLatest = rawTag.removePrefix("v").removePrefix("V").trim()
-            val htmlUrl = obj.optString("html_url").ifBlank { DEFAULT_RELEASES_PAGE }
+            val htmlUrl = obj.optString("html_url")
+                .takeIf { isAllowedGitHubHttpsUrl(it) }
+                ?: DEFAULT_RELEASES_PAGE
             val notes = obj.optString("body").trim()
+            val apkAsset = findBestApkAsset(obj.optJSONArray("assets"))
+
             if (compareVersions(currentVersion, cleanLatest) < 0) {
                 AppUpdateStatus.UpdateAvailable(
                     latestVersion = cleanLatest,
                     releaseUrl = htmlUrl,
                     releaseNotes = notes,
+                    apkDownloadUrl = apkAsset?.downloadUrl,
+                    apkFileName = apkAsset?.fileName,
+                    apkSizeBytes = apkAsset?.sizeBytes ?: 0L,
                 )
             } else {
                 AppUpdateStatus.UpToDate(latestVersion = cleanLatest)
@@ -76,6 +93,47 @@ object AppUpdateChecker {
         } catch (_: Exception) {
             AppUpdateStatus.Error("Could not parse release info")
         }
+    }
+
+    internal fun findBestApkAsset(assets: JSONArray?): ApkAssetInfo? {
+        if (assets == null || assets.length() == 0) return null
+        val candidates = mutableListOf<ApkAssetInfo>()
+        for (i in 0 until assets.length()) {
+            val asset = assets.optJSONObject(i) ?: continue
+            val rawName = asset.optString("name").trim()
+            val downloadUrl = asset.optString("browser_download_url").trim()
+            if (!rawName.lowercase().endsWith(".apk")) continue
+            if (!isAllowedGitHubHttpsUrl(downloadUrl)) continue
+            candidates += ApkAssetInfo(
+                downloadUrl = downloadUrl,
+                fileName = sanitizeApkFileName(rawName),
+                sizeBytes = asset.optLong("size", 0L).coerceAtLeast(0L),
+            )
+        }
+        return candidates.firstOrNull { !it.fileName.lowercase().contains("debug") }
+            ?: candidates.firstOrNull()
+    }
+
+    internal fun sanitizeApkFileName(raw: String): String {
+        val base = raw.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('_')
+        return when {
+            base.isBlank() -> "DriveDeck-update.apk"
+            base.lowercase().endsWith(".apk") -> base
+            else -> "$base.apk"
+        }
+    }
+
+    internal fun isAllowedGitHubHttpsUrl(rawUrl: String): Boolean {
+        val parsed = runCatching { URL(rawUrl.trim()) }.getOrNull() ?: return false
+        if (!parsed.protocol.equals("https", ignoreCase = true)) return false
+        val host = parsed.host.lowercase()
+        return host == "github.com" ||
+            host == "api.github.com" ||
+            host == "objects.githubusercontent.com" ||
+            host.endsWith(".github.com") ||
+            host.endsWith(".githubusercontent.com")
     }
 
     /**
@@ -92,6 +150,13 @@ object AppUpdateChecker {
             if (av != bv) return av.compareTo(bv)
         }
         return 0
+    }
+
+    fun formatBytes(bytes: Long): String {
+        if (bytes <= 0L) return ""
+        val mb = bytes / (1024.0 * 1024.0)
+        return if (mb >= 1.0) String.format(java.util.Locale.US, "%.1f MB", mb)
+        else "${(bytes / 1024L).coerceAtLeast(1L)} KB"
     }
 
     private fun parseVersionParts(raw: String): List<Int> =

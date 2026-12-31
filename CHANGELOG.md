@@ -4,6 +4,18 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.43] (versionCode 55) — 2026-12-30
+
+Adds an automatic startup update checker with a floating new-version dashboard banner and built-in signed APK downloading and installation directly inside DriveDeck.
+
+### Added
+- **Auto Update Checker & Shared State (`AppUpdateManager`):** Automatically checks GitHub Releases (`releases/latest`) once every 12 hours shortly after startup (controllable via **Auto-check updates** inside **Settings → About**), sharing live check and download status across the dashboard and About page.
+- **Floating New-Version Banner (`AppUpdateBanner`):** Displays a compact dismissible top banner on the dashboard when a newer release is available (hidden during Night Clock and App Settings), with live progress bar, cancel/retry, and one-tap **Install**.
+- **In-App APK Downloader & Installer (`AppUpdateChecker`, `FileProvider`, `REQUEST_INSTALL_PACKAGES`):** Selects the signed release `.apk` asset from GitHub Releases, validates HTTPS GitHub hosts/redirects, streams to app-private `cacheDir/updates/`, and launches Android's package installer (prompting for unknown-sources install permission on Android 8.0+ if not yet granted).
+
+### Removed
+- **About Page Mini Status Pills:** Removed the 3 mini status tag chips under **Device & Status** for a cleaner readout.
+
 ## [3.42] (versionCode 54) — 2026-12-30
 
 Redesigns **Settings → About** with a two-column landscape hero card, live GitHub release update checking, phone-scannable QR codes, quick links, copyable debug info, recent release highlights, and expandable open-source credits.

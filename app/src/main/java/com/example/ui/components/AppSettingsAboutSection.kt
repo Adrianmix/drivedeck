@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.PrivacyTip
@@ -46,15 +47,17 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,11 +81,13 @@ import com.example.data.DashboardTheme
 import com.example.data.SpeedUnit
 import com.example.system.AboutDeviceInfo
 import com.example.system.AppUpdateChecker
+import com.example.system.AppUpdateDownloadState
+import com.example.system.AppUpdateManager
 import com.example.system.AppUpdateStatus
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
 import com.example.ui.theme.TabularFigures
-import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 private val LauncherIconBackdrop = Color(0xFF0D1117)
 
@@ -95,7 +100,6 @@ internal fun AboutSettingsSection(
     onCopyGitHubRepo: () -> Unit,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val autoColors = DriveDeckTheme.colors
     val primaryGlow = MaterialTheme.colorScheme.primary
     val heroShape = RoundedCornerShape(autoColors.cardSmallCornerRadius.coerceIn(14.dp, 22.dp))
@@ -109,7 +113,9 @@ internal fun AboutSettingsSection(
     val debugCopiedMsg = stringResource(R.string.about_debug_copied)
     val linkCopiedMsg = stringResource(R.string.about_link_copied)
 
-    var updateStatus by remember { mutableStateOf<AppUpdateStatus>(AppUpdateStatus.Idle) }
+    val updateState by AppUpdateManager.state.collectAsStateWithLifecycle()
+    val updateStatus = updateState.status
+    val downloadState = updateState.downloadState
     var showQrDialog by remember { mutableStateOf(false) }
     var qrInitialTab by remember { mutableStateOf(AboutQrLink.GITHUB) }
     var showOlderReleases by remember { mutableStateOf(false) }
@@ -125,12 +131,7 @@ internal fun AboutSettingsSection(
     }
 
     val runUpdateCheck: () -> Unit = {
-        if (updateStatus !is AppUpdateStatus.Checking) {
-            updateStatus = AppUpdateStatus.Checking
-            scope.launch {
-                updateStatus = AppUpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
-            }
-        }
+        AppUpdateManager.checkNow(context, BuildConfig.VERSION_NAME)
     }
 
     if (showQrDialog) {
@@ -250,34 +251,46 @@ internal fun AboutSettingsSection(
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
                     )
 
-                    // Inline Check for Updates button + live status pill
+                    // Inline Check / Download / Install button + live status
+                    val isChecking = updateStatus is AppUpdateStatus.Checking
+                    val isAvailable = updateStatus is AppUpdateStatus.UpdateAvailable
+                    val isDownloading = downloadState is AppUpdateDownloadState.Downloading
+                    val isReady = downloadState is AppUpdateDownloadState.ReadyToInstall
+                    val isDlError = downloadState is AppUpdateDownloadState.Error
+                    val primaryHighlight = isAvailable && !isDownloading
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        val isChecking = updateStatus is AppUpdateStatus.Checking
-                        val isAvailable = updateStatus is AppUpdateStatus.UpdateAvailable
                         val pillShape = RoundedCornerShape(12.dp)
+                        val buttonColor = when {
+                            isReady -> autoColors.statusSuccess
+                            isDownloading -> MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                            primaryHighlight -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
+                        }
+                        val borderColor = when {
+                            isReady -> autoColors.statusSuccess
+                            primaryHighlight -> MaterialTheme.colorScheme.primary
+                            else -> autoColors.cardBorder
+                        }
                         Row(
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .clip(pillShape)
-                                .background(
-                                    if (isAvailable) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                )
-                                .border(
-                                    1.dp,
-                                    if (isAvailable) MaterialTheme.colorScheme.primary else autoColors.cardBorder,
-                                    pillShape,
-                                )
+                                .background(buttonColor)
+                                .border(1.dp, borderColor, pillShape)
                                 .clickable(
                                     enabled = !isChecking,
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = ripple(bounded = true),
                                     onClick = {
-                                        val avail = updateStatus as? AppUpdateStatus.UpdateAvailable
-                                        if (avail != null) openUrl(avail.releaseUrl) else runUpdateCheck()
+                                        when {
+                                            isDownloading -> AppUpdateManager.cancelDownload()
+                                            isAvailable -> AppUpdateManager.startDownloadOrInstall(context)
+                                            else -> runUpdateCheck()
+                                        }
                                     },
                                 )
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -286,10 +299,16 @@ internal fun AboutSettingsSection(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             when {
-                                isChecking -> CircularProgressIndicator(
+                                isChecking || isDownloading -> CircularProgressIndicator(
                                     modifier = Modifier.size(16.dp),
                                     strokeWidth = 2.dp,
                                     color = MaterialTheme.colorScheme.primary,
+                                )
+                                isReady -> Icon(
+                                    imageVector = Icons.Rounded.InstallMobile,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(18.dp),
                                 )
                                 isAvailable -> Icon(
                                     imageVector = Icons.Rounded.Download,
@@ -305,13 +324,20 @@ internal fun AboutSettingsSection(
                                 )
                             }
                             Text(
-                                text = when (val st = updateStatus) {
-                                    is AppUpdateStatus.Checking -> stringResource(R.string.about_checking_updates)
-                                    is AppUpdateStatus.UpdateAvailable -> stringResource(R.string.about_download_update)
+                                text = when {
+                                    isChecking -> stringResource(R.string.about_checking_updates)
+                                    isDownloading -> stringResource(R.string.update_action_cancel)
+                                    isReady -> stringResource(R.string.update_action_install)
+                                    isDlError -> stringResource(R.string.update_action_retry)
+                                    isAvailable -> stringResource(R.string.about_download_update)
                                     else -> stringResource(R.string.about_check_updates)
                                 },
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (isAvailable) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                color = if (primaryHighlight || isReady) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
                                 maxLines = 1,
                             )
                         }
@@ -337,9 +363,32 @@ internal fun AboutSettingsSection(
                                 )
                             }
                             is AppUpdateStatus.UpdateAvailable -> Text(
-                                text = stringResource(R.string.about_update_available, st.latestVersion),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.primary,
+                                text = when (downloadState) {
+                                    is AppUpdateDownloadState.Downloading -> {
+                                        val pct = downloadState.progress?.let { " ${(it * 100f).roundToInt()}%" } ?: ""
+                                        stringResource(R.string.update_banner_downloading, downloadState.version) + pct
+                                    }
+                                    is AppUpdateDownloadState.ReadyToInstall ->
+                                        stringResource(R.string.update_banner_ready, downloadState.version)
+                                    is AppUpdateDownloadState.Error -> downloadState.message
+                                    is AppUpdateDownloadState.Idle -> {
+                                        val size = AppUpdateChecker.formatBytes(st.apkSizeBytes)
+                                        if (size.isNotBlank()) {
+                                            stringResource(R.string.about_update_available, st.latestVersion) + " ($size)"
+                                        } else {
+                                            stringResource(R.string.about_update_available, st.latestVersion)
+                                        }
+                                    }
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = TabularFigures,
+                                ),
+                                color = when (downloadState) {
+                                    is AppUpdateDownloadState.ReadyToInstall -> autoColors.statusSuccess
+                                    is AppUpdateDownloadState.Error -> autoColors.statusWarning
+                                    else -> MaterialTheme.colorScheme.primary
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -352,6 +401,61 @@ internal fun AboutSettingsSection(
                             )
                             else -> Unit
                         }
+                    }
+
+                    if (downloadState is AppUpdateDownloadState.Downloading) {
+                        if (downloadState.progress != null) {
+                            LinearProgressIndicator(
+                                progress = { downloadState.progress },
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(50)),
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(50)),
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = ripple(bounded = true),
+                                onClick = {
+                                    AppUpdateManager.setAutoCheckEnabled(
+                                        context,
+                                        !updateState.autoCheckEnabled,
+                                    )
+                                },
+                            )
+                            .padding(horizontal = 2.dp)
+                            .testTag("about_auto_check_toggle"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.about_auto_check_updates),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Switch(
+                            checked = updateState.autoCheckEnabled,
+                            onCheckedChange = { enabled ->
+                                AppUpdateManager.setAutoCheckEnabled(context, enabled)
+                            },
+                        )
                     }
                 }
             }
