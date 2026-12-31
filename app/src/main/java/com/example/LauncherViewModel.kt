@@ -44,6 +44,7 @@ import com.example.media.LocalLibraryState
 import com.example.media.LocalMusicConstants
 import com.example.media.LocalMusicController
 import com.example.media.LocalMusicPlaybackState
+import com.example.media.LocalMusicRuntime
 import com.example.media.LocalMusicScanner
 import com.example.media.LocalTrack
 import com.example.media.MediaBrowsePage
@@ -233,21 +234,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
     private val useLocalPlayerSource = MutableStateFlow(true)
-    private val localMusicController: LocalMusicController = LocalMusicController(
-        context = application,
-        scope = viewModelScope,
-        scanner = localMusicScanner,
-        onAudioSessionIdChanged = { sessionId ->
-            if (useLocalPlayerSource.value) {
-                audioVisualizerMonitor.setAudioSessionId(sessionId)
-            }
-        },
-        onLocalPlaybackStarted = {
-            useLocalPlayerSource.value = true
-            audioVisualizerMonitor.setAudioSessionId(getLocalAudioSessionId())
-            audioVisualizerMonitor.setPlaybackActive(true)
-        },
-    )
+    private val localMusicController: LocalMusicController = LocalMusicRuntime.get(application)
     val localMusicPlayback: StateFlow<LocalMusicPlaybackState> = localMusicController.state
     private var localScanJob: Job? = null
 
@@ -272,6 +259,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     init {
         registerUsbStorageReceiver()
+        localMusicController.attachUiCallbacks(
+            onAudioSessionIdChanged = { sessionId ->
+                if (useLocalPlayerSource.value) {
+                    audioVisualizerMonitor.setAudioSessionId(sessionId)
+                }
+            },
+            onLocalPlaybackStarted = {
+                useLocalPlayerSource.value = true
+                audioVisualizerMonitor.setAudioSessionId(getLocalAudioSessionId())
+                audioVisualizerMonitor.setPlaybackActive(true)
+            },
+        )
         mediaSessionHelper.onSessionChanged = { audioVisualizerMonitor.onMediaSessionChanged() }
         osmMapRepository.onRouteProbeUpdated = { probe ->
             _serviceHealth.update { current ->
@@ -401,7 +400,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         btStatus == BluetoothStatus.CONNECTED &&
                         uiState.value.settings.btAutoPlay
                     ) {
-                        mediaSessionHelper.play(allowActivityWake = false)
+                        val defaultPkg = uiState.value.settings.defaultMusicAppPackage
+                        val isBuiltInDefault = defaultPkg.isBlank() ||
+                            defaultPkg == LocalMusicConstants.LOCAL_SOURCE_PACKAGE
+                        if (isBuiltInDefault &&
+                            useLocalPlayerSource.value &&
+                            (localMusicController.state.value.hasLoadedTrack ||
+                                _localMusicLibrary.value.tracks.isNotEmpty() ||
+                                localMusicScanner.hasAudioPermission())
+                        ) {
+                            localMusicController.playCurrentOrResume(_localMusicLibrary.value.tracks)
+                        } else {
+                            mediaSessionHelper.play(allowActivityWake = false)
+                        }
                     }
                 }
         }
@@ -649,16 +660,48 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             if (!initialSettings.autoPlayOnStart) return@launch
             val isBuiltInDefault = initialSettings.defaultMusicAppPackage.isBlank() ||
                 initialSettings.defaultMusicAppPackage == LocalMusicConstants.LOCAL_SOURCE_PACKAGE
-            if (useLocalPlayerSource.value &&
-                isBuiltInDefault &&
-                (_localMusicLibrary.value.tracks.isNotEmpty() || localMusicScanner.hasAudioPermission())
-            ) {
-                val tracks = _localMusicLibrary.value.tracks
-                if (tracks.isNotEmpty()) {
-                    localMusicController.preloadLibraryIfIdle(tracks)
-                    localMusicController.togglePlayPause()
+            if (useLocalPlayerSource.value && isBuiltInDefault) {
+                if (localMusicController.state.value.isPlaying) return@launch
+                var requestedPlay = false
+                for (attempt in 0 until STARTUP_LOCAL_AUTO_PLAY_MAX_ATTEMPTS) {
+                    if (!preferences.settingsFlow.first().autoPlayOnStart) return@launch
+                    if (!useLocalPlayerSource.value) return@launch
+                    if (localMusicController.state.value.isPlaying) return@launch
+
+                    val currentTracks = _localMusicLibrary.value.tracks
+                    val hasLoaded = localMusicController.state.value.hasLoadedTrack
+                    if (hasLoaded || currentTracks.isNotEmpty()) {
+                        if (!hasLoaded) {
+                            localMusicController.preloadLibraryIfIdle(currentTracks)
+                        }
+                        if (!requestedPlay) {
+                            requestedPlay = true
+                            localMusicController.playCurrentOrResume(currentTracks)
+                        }
+                        // Allow ExoPlayer to prepare/buffer cleanly before re-checking.
+                        delay(STARTUP_LOCAL_AUTO_PLAY_RETRY_MS)
+                        if (localMusicController.state.value.isPlaying) return@launch
+                        if (localMusicController.state.value.isBuffering) continue
+                        localMusicController.playCurrentOrResume(currentTracks)
+                        continue
+                    }
+
+                    val canScan = localMusicScanner.hasAudioPermission() ||
+                        initialSettings.localMusicFolderUri.isNotBlank()
+                    if (!canScan) {
+                        // Fall back to external media session only if we cannot access local audio.
+                        break
+                    }
+                    if (!_localMusicLibrary.value.isScanning &&
+                        (attempt == 0 || attempt == 4 || attempt == 10)
+                    ) {
+                        rescanLocalMusicLibrary(initialSettings.localMusicFolderUri)
+                    }
+                    delay(STARTUP_LOCAL_AUTO_PLAY_RETRY_MS)
                 }
-                return@launch
+                if (localMusicController.state.value.isPlaying || localMusicController.state.value.hasLoadedTrack) {
+                    return@launch
+                }
             }
             if (!mediaSessionHelper.state.value.isPlaying && !isBuiltInDefault) {
                 mediaSessionHelper.selectSession(initialSettings.defaultMusicAppPackage)
@@ -692,6 +735,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         autoSaveStationaryJob = null
         autoSaveActiveTripIfEligible(autoRecorded = true)
         persistCurrentTripStats()
+        localMusicController.saveStateSnapshot()
         systemStatusMonitor.stop()
         speedometerTracker.stop()
         weatherTracker.cancel()
@@ -1945,7 +1989,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun togglePlayPause() {
         if (isLocalPlayerActive()) {
             if (localMusicController.state.value.queue.isEmpty() && _localMusicLibrary.value.tracks.isNotEmpty()) {
-                localMusicController.playAll(_localMusicLibrary.value.tracks, shuffle = false)
+                localMusicController.playCurrentOrResume(_localMusicLibrary.value.tracks)
             } else {
                 localMusicController.togglePlayPause()
             }
@@ -2335,7 +2379,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         autoSaveStationaryJob = null
         localScanJob?.cancel()
         localScanJob = null
-        localMusicController.release()
+        // Keep built-in playback alive independently in LocalMusicRuntime across Activity/ViewModel recreation.
+        localMusicController.saveStateSnapshot()
+        localMusicController.detachUiCallbacks()
         onStop()
         audioVisualizerMonitor.release()
         super.onCleared()
@@ -2349,6 +2395,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         private const val TRIP_PERSIST_INTERVAL_MS = 15_000L
         private const val STARTUP_AUTO_PLAY_MAX_ATTEMPTS = 8
         private const val STARTUP_AUTO_PLAY_RETRY_MS = 1_500L
+        private const val STARTUP_LOCAL_AUTO_PLAY_MAX_ATTEMPTS = 24
+        private const val STARTUP_LOCAL_AUTO_PLAY_RETRY_MS = 750L
         private const val SPEED_CHIME_COOLDOWN_MS = 20_000L
 
         val BUILT_IN_MUSIC_APP = InstalledApp(

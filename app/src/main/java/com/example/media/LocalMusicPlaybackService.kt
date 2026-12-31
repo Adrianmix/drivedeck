@@ -44,6 +44,12 @@ object LocalMusicSessionRegistry {
     @Volatile
     var onSkipPrevious: (() -> Unit)? = null
 
+    @Volatile
+    var onPauseAndSave: (() -> Unit)? = null
+
+    @Volatile
+    var onSaveSnapshot: (() -> Unit)? = null
+
     fun updateNowPlaying(title: String, artist: String, playing: Boolean) {
         currentTitle = title
         currentArtist = artist
@@ -54,6 +60,8 @@ object LocalMusicSessionRegistry {
         onTogglePlayPause = null
         onSkipNext = null
         onSkipPrevious = null
+        onPauseAndSave = null
+        onSaveSnapshot = null
     }
 }
 
@@ -87,6 +95,7 @@ class LocalMusicPlaybackService : MediaSessionService() {
             ACTION_NEXT -> LocalMusicSessionRegistry.onSkipNext?.invoke()
             ACTION_PREVIOUS -> LocalMusicSessionRegistry.onSkipPrevious?.invoke()
             ACTION_STOP -> {
+                LocalMusicSessionRegistry.onPauseAndSave?.invoke()
                 stopForegroundAndSelf()
                 return START_NOT_STICKY
             }
@@ -120,6 +129,7 @@ class LocalMusicPlaybackService : MediaSessionService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        LocalMusicSessionRegistry.onSaveSnapshot?.invoke()
         val player = LocalMusicSessionRegistry.activeSession?.player
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
             stopForegroundAndSelf()

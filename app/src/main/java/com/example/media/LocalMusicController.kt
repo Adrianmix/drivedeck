@@ -6,6 +6,7 @@ import android.media.audiofx.AudioEffect
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
@@ -19,6 +20,7 @@ import androidx.media3.session.MediaSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,26 +31,65 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToLong
 
 /**
+ * Process-scoped holder for [LocalMusicController] so built-in music playback keeps running
+ * independently across launcher panel switches, theme changes, Activity recreations, and
+ * switching to other apps.
+ */
+object LocalMusicRuntime {
+    @Volatile
+    private var instance: LocalMusicController? = null
+
+    fun get(context: Context): LocalMusicController {
+        val existing = instance
+        if (existing != null) return existing
+        return synchronized(this) {
+            instance ?: run {
+                val appContext = context.applicationContext
+                val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+                val controller = LocalMusicController(
+                    context = appContext,
+                    scope = scope,
+                    scanner = LocalMusicScanner(appContext),
+                    playbackStore = LocalMusicPlaybackStore(appContext),
+                )
+                instance = controller
+                controller
+            }
+        }
+    }
+}
+
+/**
  * Dedicated local music playback engine built on Media3 ExoPlayer.
  *
  * Key design choices for car head units:
- * - **Lazy player allocation:** ExoPlayer is only created when local playback actually starts.
- * - **DSP / Equalizer safe:** Uses a single persistent [primaryPlayer] audio session ID and
- *   broadcasts `ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION` / `CLOSE` so external EQ/DSP apps
- *   attach reliably without dropping out between tracks.
- * - **Smooth fades & optional crossfade:** Supports play/pause/skip volume ramps plus an optional
- *   2/4/6s crossfade using a short-lived transient fade-out player (automatically bypassed when
- *   Performance Mode is active to protect low-RAM head units).
+ * - **Independent process-scoped playback:** Owned by [LocalMusicRuntime] and backed by
+ *   [LocalMusicPlaybackService] so moving between panels, changing themes, or switching apps
+ *   never stops music or resets the queue.
+ * - **Persistent resume memory:** Remembers track ID/URI, queue order, playback position, shuffle,
+ *   and repeat mode via [LocalMusicPlaybackStore] across restarts and car power-offs.
+ * - **Glitch-free prebuffered crossfade:** Automatic end-of-track crossfades prebuffer the next
+ *   track on a standby player (`handleAudioFocus = false`, `volume = 0f`) and swap roles once
+ *   `STATE_READY` using monotonic elapsed-time cosine S-curves (`gainIn + gainOut == 1.0`, zero
+ *   clipping, zero re-seeking of the outgoing track).
+ * - **Exact fade rules:** Play/Pause uses smooth elapsed-time fades when enabled; manual track
+ *   skips (`skipNext`, `skipPrevious`, `jumpToQueueIndex`, `playTrack`) switch immediately with
+ *   no fade or crossfade.
  */
 class LocalMusicController(
     context: Context,
     private val scope: CoroutineScope,
     private val scanner: LocalMusicScanner,
-    private val onAudioSessionIdChanged: (Int) -> Unit = {},
-    private val onLocalPlaybackStarted: () -> Unit = {},
+    private val playbackStore: LocalMusicPlaybackStore = LocalMusicPlaybackStore(context),
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var onAudioSessionIdChanged: ((Int) -> Unit)? = null
+
+    @Volatile
+    private var onLocalPlaybackStarted: (() -> Unit)? = null
 
     private val _state = MutableStateFlow(LocalMusicPlaybackState())
     val state: StateFlow<LocalMusicPlaybackState> = _state.asStateFlow()
@@ -57,8 +98,11 @@ class LocalMusicController(
     val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
 
     private var primaryPlayer: ExoPlayer? = null
+    private var standbyPlayer: ExoPlayer? = null
+    private var standbyIndex: Int = -1
+    private var standbyTrackId: String? = null
+    private var standbyReady: Boolean = false
     private var mediaSession: MediaSession? = null
-    private var fadingOutPlayer: ExoPlayer? = null
 
     private var positionJob: Job? = null
     private var fadeJob: Job? = null
@@ -66,6 +110,7 @@ class LocalMusicController(
     private var artworkJob: Job? = null
     private var lastArtworkTrackId: String? = null
     private var lastBroadcastSessionId: Int = 0
+    private var lastPersistedRealtimeMs: Long = 0L
     private var isCrossfadeInFlight: Boolean = false
     private var serviceStarted: Boolean = false
 
@@ -80,6 +125,7 @@ class LocalMusicController(
 
     private var queueTracks: List<LocalTrack> = emptyList()
     private var currentIndex: Int = -1
+    private var pendingResumePositionMs: Long = 0L
     private var shuffleOrder: List<Int> = emptyList()
     private var repeatMode: RepeatModeState = RepeatModeState.NONE
     private var isShuffleEnabled: Boolean = false
@@ -88,6 +134,20 @@ class LocalMusicController(
         .setUsage(C.USAGE_MEDIA)
         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
         .build()
+
+    private val standbyListener = object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) {
+                standbyReady = true
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            if (!isCrossfadeInFlight) {
+                releaseStandbyPlayer()
+            }
+        }
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -102,10 +162,11 @@ class LocalMusicController(
             if (isPlaying) {
                 broadcastEffectSessionOpenIfNeeded()
                 startPositionTicker()
-                onLocalPlaybackStarted()
+                onLocalPlaybackStarted?.invoke()
             } else {
                 stopPositionTicker()
                 updatePositionSnapshot()
+                persistSnapshot()
             }
         }
 
@@ -136,10 +197,37 @@ class LocalMusicController(
             if (queueTracks.size > 1) {
                 val nextIdx = resolveNextIndex(manualSkip = false)
                 if (nextIdx != null && nextIdx != currentIndex) {
-                    startTrackAtIndex(nextIdx, autoCrossfade = false)
+                    startTrackAtIndex(nextIdx, initialPositionMs = 0L, applyPlayFade = false)
                 }
             }
         }
+    }
+
+    init {
+        playbackStore.load()?.let { saved ->
+            isShuffleEnabled = saved.isShuffleEnabled
+            repeatMode = saved.repeatMode
+            pendingResumePositionMs = saved.positionMs.coerceAtLeast(0L)
+        }
+        registerServiceCallbacks()
+    }
+
+    fun attachUiCallbacks(
+        onAudioSessionIdChanged: (Int) -> Unit,
+        onLocalPlaybackStarted: () -> Unit,
+    ) {
+        this.onAudioSessionIdChanged = onAudioSessionIdChanged
+        this.onLocalPlaybackStarted = onLocalPlaybackStarted
+        registerServiceCallbacks()
+        val sessionId = _state.value.audioSessionId
+        if (sessionId > 0) {
+            onAudioSessionIdChanged(sessionId)
+        }
+    }
+
+    fun detachUiCallbacks() {
+        onAudioSessionIdChanged = null
+        onLocalPlaybackStarted = null
     }
 
     fun updateAudioOptions(
@@ -148,8 +236,13 @@ class LocalMusicController(
         isPerformanceMode: Boolean,
     ) {
         this.fadeOnPlayPause = fadeOnPlayPause
-        this.crossfadeSeconds = LocalMusicConstants.normalizeCrossfadeSeconds(crossfadeSeconds)
+        val normalizedCrossfade = LocalMusicConstants.normalizeCrossfadeSeconds(crossfadeSeconds)
+        val crossfadeTurnedOff = this.crossfadeSeconds > 0 && normalizedCrossfade == 0
+        this.crossfadeSeconds = normalizedCrossfade
         this.isPerformanceMode = isPerformanceMode
+        if ((crossfadeTurnedOff || isPerformanceMode) && !isCrossfadeInFlight) {
+            mainHandler.post { releaseStandbyPlayer() }
+        }
     }
 
     fun getCurrentAudioSessionId(): Int = _state.value.audioSessionId
@@ -162,13 +255,14 @@ class LocalMusicController(
             if (isShuffleEnabled) {
                 rebuildShuffleOrder(anchorIndex = targetIdx)
             }
-            startTrackAtIndex(targetIdx, autoCrossfade = false)
+            pendingResumePositionMs = 0L
+            startTrackAtIndex(targetIdx, initialPositionMs = 0L, applyPlayFade = false)
         }
     }
 
     /**
-     * Preloads the scanned library queue and stages the first track (paused, ready to play)
-     * without allocating ExoPlayer until the user presses Play.
+     * Restores the saved queue, last track, position, shuffle, and repeat mode from disk without
+     * allocating ExoPlayer until playback starts. Never resets an already-loaded or playing queue.
      */
     fun preloadLibraryIfIdle(tracks: List<LocalTrack>) {
         if (tracks.isEmpty()) return
@@ -180,25 +274,43 @@ class LocalMusicController(
                 }
                 return@post
             }
-            queueTracks = tracks
-            currentIndex = 0
-            val first = tracks.first()
-            _positionMs.value = 0L
+            val saved = playbackStore.load()
+            val restored = LocalMusicConstants.restoreQueueState(tracks, saved)
+            if (restored.queue.isEmpty() || restored.currentIndex !in restored.queue.indices) {
+                return@post
+            }
+            queueTracks = restored.queue
+            currentIndex = restored.currentIndex
+            isShuffleEnabled = restored.isShuffleEnabled
+            repeatMode = restored.repeatMode
+            pendingResumePositionMs = restored.positionMs
+            if (isShuffleEnabled) {
+                rebuildShuffleOrder(anchorIndex = currentIndex)
+            } else {
+                shuffleOrder = emptyList()
+            }
+            val activeTrack = queueTracks[currentIndex]
+            _positionMs.value = pendingResumePositionMs
             _state.update {
                 it.copy(
                     hasLoadedTrack = true,
-                    queue = tracks,
-                    currentIndex = 0,
-                    currentTrack = first,
+                    queue = queueTracks,
+                    currentIndex = currentIndex,
+                    currentTrack = activeTrack,
                     isPlaying = false,
                     isBuffering = false,
-                    positionMs = 0L,
-                    durationMs = first.durationMs.coerceAtLeast(0L),
+                    positionMs = pendingResumePositionMs,
+                    durationMs = activeTrack.durationMs.coerceAtLeast(0L),
                     isShuffleEnabled = isShuffleEnabled,
                     repeatMode = repeatMode,
                 )
             }
-            loadArtworkAsync(first)
+            LocalMusicSessionRegistry.updateNowPlaying(
+                title = activeTrack.title,
+                artist = activeTrack.artist,
+                playing = false,
+            )
+            loadArtworkAsync(activeTrack)
         }
     }
 
@@ -215,8 +327,9 @@ class LocalMusicController(
                 shuffleOrder = emptyList()
                 0
             }
+            pendingResumePositionMs = 0L
             _state.update { it.copy(isShuffleEnabled = isShuffleEnabled) }
-            startTrackAtIndex(startIdx, autoCrossfade = false)
+            startTrackAtIndex(startIdx, initialPositionMs = 0L, applyPlayFade = false)
         }
     }
 
@@ -230,7 +343,46 @@ class LocalMusicController(
                 togglePlayPause()
                 return@post
             }
-            startTrackAtIndex(index, autoCrossfade = false)
+            pendingResumePositionMs = 0L
+            startTrackAtIndex(index, initialPositionMs = 0L, applyPlayFade = false)
+        }
+    }
+
+    /**
+     * Idempotent play/resume helper for car-start and Bluetooth auto-play. Never pauses playback
+     * if already running or starting.
+     */
+    fun playCurrentOrResume(fallbackTracks: List<LocalTrack> = emptyList()) {
+        mainHandler.post {
+            val player = primaryPlayer
+            if (player != null) {
+                if (player.isPlaying || player.playWhenReady) {
+                    return@post
+                }
+                if (player.playbackState == Player.STATE_ENDED) {
+                    player.seekTo(0L)
+                    _positionMs.value = 0L
+                }
+                playWithOptionalFade(player)
+                return@post
+            }
+            if (queueTracks.isEmpty() && fallbackTracks.isNotEmpty()) {
+                val restored = LocalMusicConstants.restoreQueueState(fallbackTracks, playbackStore.load())
+                queueTracks = restored.queue
+                currentIndex = restored.currentIndex
+                isShuffleEnabled = restored.isShuffleEnabled
+                repeatMode = restored.repeatMode
+                pendingResumePositionMs = restored.positionMs
+                if (isShuffleEnabled && queueTracks.isNotEmpty()) {
+                    rebuildShuffleOrder(anchorIndex = currentIndex.coerceAtLeast(0))
+                }
+            }
+            if (queueTracks.isNotEmpty()) {
+                val idx = currentIndex.takeIf { it in queueTracks.indices } ?: 0
+                val resumePos = pendingResumePositionMs.coerceAtLeast(0L)
+                pendingResumePositionMs = 0L
+                startTrackAtIndex(idx, initialPositionMs = resumePos, applyPlayFade = fadeOnPlayPause)
+            }
         }
     }
 
@@ -239,16 +391,20 @@ class LocalMusicController(
             val player = primaryPlayer ?: run {
                 if (queueTracks.isNotEmpty()) {
                     val idx = currentIndex.takeIf { it in queueTracks.indices } ?: 0
-                    startTrackAtIndex(idx, autoCrossfade = false)
+                    val resumePos = pendingResumePositionMs.coerceAtLeast(0L)
+                    pendingResumePositionMs = 0L
+                    startTrackAtIndex(idx, initialPositionMs = resumePos, applyPlayFade = fadeOnPlayPause)
                 }
                 return@post
             }
 
             if (player.isPlaying || player.playWhenReady) {
+                cancelCrossfadeAndReleaseStandby()
                 pauseWithOptionalFade(player)
             } else {
                 if (player.playbackState == Player.STATE_ENDED) {
                     player.seekTo(0L)
+                    _positionMs.value = 0L
                 }
                 playWithOptionalFade(player)
             }
@@ -258,29 +414,32 @@ class LocalMusicController(
     fun pauseImmediately() {
         mainHandler.post {
             fadeJob?.cancel()
-            crossfadeJob?.cancel()
-            releaseFadingOutPlayer()
+            cancelCrossfadeAndReleaseStandby()
             primaryPlayer?.let { p ->
-                p.volume = 1f
                 p.playWhenReady = false
             }
             _state.update { it.copy(isPlaying = false) }
             stopPositionTicker()
+            updatePositionSnapshot()
+            persistSnapshot()
         }
     }
 
+    /**
+     * Manual next track skip: always switches immediately with no fade-out, fade-in, or crossfade.
+     */
     fun skipNext() {
         mainHandler.post {
             val nextIdx = resolveNextIndex(manualSkip = true) ?: return@post
-            val shouldCrossfade = shouldUseCrossfade() && primaryPlayer?.isPlaying == true
-            if (shouldCrossfade) {
-                crossfadeToIndex(nextIdx, crossfadeSeconds * 1000L)
-            } else {
-                fadeOutThenSwitch(nextIdx)
-            }
+            pendingResumePositionMs = 0L
+            startTrackAtIndex(nextIdx, initialPositionMs = 0L, applyPlayFade = false)
         }
     }
 
+    /**
+     * Manual previous track skip: restarts track after 3.5s, otherwise switches immediately with
+     * no fade-out, fade-in, or crossfade.
+     */
     fun skipPrevious() {
         mainHandler.post {
             val player = primaryPlayer
@@ -289,25 +448,31 @@ class LocalMusicController(
                 return@post
             }
             val prevIdx = resolvePreviousIndex() ?: return@post
-            fadeOutThenSwitch(prevIdx)
+            pendingResumePositionMs = 0L
+            startTrackAtIndex(prevIdx, initialPositionMs = 0L, applyPlayFade = false)
         }
     }
 
     fun seekTo(positionMs: Long) {
         mainHandler.post {
-            val player = primaryPlayer ?: return@post
-            val duration = player.duration.takeIf { it > 0L } ?: _state.value.durationMs
+            val player = primaryPlayer
+            val duration = player?.duration?.takeIf { it > 0L } ?: _state.value.durationMs
             val clamped = if (duration > 0L) positionMs.coerceIn(0L, duration) else positionMs.coerceAtLeast(0L)
-            player.seekTo(clamped)
+            if (player != null) {
+                player.seekTo(clamped)
+            } else {
+                pendingResumePositionMs = clamped
+            }
             _positionMs.value = clamped
             _state.update { it.copy(positionMs = clamped) }
+            persistSnapshot(explicitPositionMs = clamped)
         }
     }
 
     fun seekBy(deltaMs: Long) {
         mainHandler.post {
-            val player = primaryPlayer ?: return@post
-            seekTo(player.currentPosition + deltaMs)
+            val current = primaryPlayer?.currentPosition ?: _positionMs.value
+            seekTo(current + deltaMs)
         }
     }
 
@@ -319,7 +484,11 @@ class LocalMusicController(
             } else {
                 shuffleOrder = emptyList()
             }
+            if (!isCrossfadeInFlight) {
+                releaseStandbyPlayer()
+            }
             _state.update { it.copy(isShuffleEnabled = isShuffleEnabled) }
+            persistSnapshot()
         }
     }
 
@@ -330,13 +499,28 @@ class LocalMusicController(
                 RepeatModeState.ALL -> RepeatModeState.ONE
                 RepeatModeState.ONE -> RepeatModeState.NONE
             }
+            if (!isCrossfadeInFlight) {
+                releaseStandbyPlayer()
+            }
             _state.update { it.copy(repeatMode = repeatMode) }
+            persistSnapshot()
+        }
+    }
+
+    fun saveStateSnapshot() {
+        mainHandler.post {
+            if (_state.value.hasLoadedTrack || primaryPlayer != null) {
+                updatePositionSnapshot()
+                persistSnapshot()
+            }
         }
     }
 
     fun onTrimMemory() {
         mainHandler.post {
-            releaseFadingOutPlayer()
+            if (!isCrossfadeInFlight) {
+                releaseStandbyPlayer()
+            }
             if (primaryPlayer?.isPlaying != true) {
                 _state.update { it.copy(albumArt = null) }
                 lastArtworkTrackId = null
@@ -346,11 +530,12 @@ class LocalMusicController(
 
     fun release() {
         mainHandler.post {
+            updatePositionSnapshot()
+            persistSnapshot()
             stopPositionTicker()
             fadeJob?.cancel()
-            crossfadeJob?.cancel()
+            cancelCrossfadeAndReleaseStandby()
             artworkJob?.cancel()
-            releaseFadingOutPlayer()
             broadcastEffectSessionClose()
             LocalMusicSessionRegistry.clearCallbacks()
             LocalMusicSessionRegistry.updateNowPlaying("", "", false)
@@ -360,7 +545,7 @@ class LocalMusicController(
             primaryPlayer?.removeListener(playerListener)
             runCatching { primaryPlayer?.release() }
             primaryPlayer = null
-            onAudioSessionIdChanged(0)
+            onAudioSessionIdChanged?.invoke(0)
             if (serviceStarted || LocalMusicSessionRegistry.isServiceRunning) {
                 runCatching { appContext.stopService(Intent(appContext, LocalMusicPlaybackService::class.java)) }
                 serviceStarted = false
@@ -369,14 +554,18 @@ class LocalMusicController(
         }
     }
 
+    private fun registerServiceCallbacks() {
+        LocalMusicSessionRegistry.onTogglePlayPause = ::togglePlayPause
+        LocalMusicSessionRegistry.onSkipNext = ::skipNext
+        LocalMusicSessionRegistry.onSkipPrevious = ::skipPrevious
+        LocalMusicSessionRegistry.onPauseAndSave = ::pauseImmediately
+        LocalMusicSessionRegistry.onSaveSnapshot = ::saveStateSnapshot
+    }
+
     private fun ensurePlayer(): ExoPlayer {
         primaryPlayer?.let { return it }
 
-        val player = ExoPlayer.Builder(appContext)
-            .setAudioAttributes(mediaAudioAttributes, /* handleAudioFocus = */ true)
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
-            .build()
+        val player = buildExoPlayer(handleAudioFocus = true)
         player.addListener(playerListener)
         primaryPlayer = player
 
@@ -385,13 +574,18 @@ class LocalMusicController(
             .build()
         mediaSession = session
         LocalMusicSessionRegistry.activeSession = session
-        LocalMusicSessionRegistry.onTogglePlayPause = ::togglePlayPause
-        LocalMusicSessionRegistry.onSkipNext = ::skipNext
-        LocalMusicSessionRegistry.onSkipPrevious = ::skipPrevious
+        registerServiceCallbacks()
 
         syncAudioSessionId(player.audioSessionId)
         return player
     }
+
+    private fun buildExoPlayer(handleAudioFocus: Boolean): ExoPlayer =
+        ExoPlayer.Builder(appContext)
+            .setAudioAttributes(mediaAudioAttributes, handleAudioFocus)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
 
     private fun startPlaybackServiceIfNeeded() {
         if (LocalMusicSessionRegistry.isServiceRunning) {
@@ -415,35 +609,31 @@ class LocalMusicController(
         serviceStarted = startedPlain
     }
 
-    private fun startTrackAtIndex(index: Int, autoCrossfade: Boolean) {
+    private fun startTrackAtIndex(
+        index: Int,
+        initialPositionMs: Long,
+        applyPlayFade: Boolean,
+    ) {
         if (index !in queueTracks.indices) return
         val track = queueTracks[index]
         currentIndex = index
         fadeJob?.cancel()
-        if (!autoCrossfade) {
-            crossfadeJob?.cancel()
-            releaseFadingOutPlayer()
-            isCrossfadeInFlight = false
-        }
+        cancelCrossfadeAndReleaseStandby()
 
         val player = ensurePlayer()
-        if (autoCrossfade) {
-            player.volume = 0f
-        }
-        player.setMediaItem(buildMediaItem(track))
+        val safeStartPos = initialPositionMs.coerceAtLeast(0L)
+        player.setMediaItem(buildMediaItem(track), safeStartPos)
         player.prepare()
-        if (fadeOnPlayPause && !autoCrossfade) {
+        if (applyPlayFade) {
             player.volume = 0f
             player.playWhenReady = true
             animatePrimaryVolume(from = 0f, to = 1f, durationMs = PLAY_FADE_MS)
-        } else if (!autoCrossfade) {
-            player.volume = 1f
-            player.playWhenReady = true
         } else {
+            player.volume = 1f
             player.playWhenReady = true
         }
 
-        _positionMs.value = 0L
+        _positionMs.value = safeStartPos
         _state.update {
             it.copy(
                 hasLoadedTrack = true,
@@ -452,7 +642,7 @@ class LocalMusicController(
                 currentTrack = track,
                 isPlaying = true,
                 isBuffering = true,
-                positionMs = 0L,
+                positionMs = safeStartPos,
                 durationMs = track.durationMs.coerceAtLeast(0L),
                 isShuffleEnabled = isShuffleEnabled,
                 repeatMode = repeatMode,
@@ -463,144 +653,220 @@ class LocalMusicController(
             artist = track.artist,
             playing = true,
         )
+        persistSnapshot(explicitPositionMs = safeStartPos)
         startPlaybackServiceIfNeeded()
         loadArtworkAsync(track)
         broadcastEffectSessionOpenIfNeeded()
         startPositionTicker()
-        onLocalPlaybackStarted()
+        onLocalPlaybackStarted?.invoke()
     }
 
-    private fun fadeOutThenSwitch(nextIdx: Int) {
-        val player = primaryPlayer
-        if (player == null || !fadeOnPlayPause || !player.isPlaying) {
-            startTrackAtIndex(nextIdx, autoCrossfade = false)
+    private fun prebufferStandbyTrack(nextIdx: Int) {
+        if (nextIdx !in queueTracks.indices || nextIdx == currentIndex) return
+        val track = queueTracks[nextIdx]
+        if (standbyPlayer != null && standbyIndex == nextIdx && standbyTrackId == track.id) {
             return
         }
-        fadeJob?.cancel()
-        fadeJob = scope.launch(Dispatchers.Main) {
-            val steps = 8
-            val startVol = runCatching { player.volume }.getOrDefault(1f)
-            val stepDelay = (SKIP_FADE_MS / steps).coerceAtLeast(16L)
-            for (i in 1..steps) {
-                if (primaryPlayer !== player) return@launch
-                val factor = 1f - LocalMusicConstants.fadeCurve(i.toFloat() / steps)
-                runCatching { player.volume = (startVol * factor).coerceIn(0f, 1f) }
-                delay(stepDelay)
+        releaseStandbyPlayer()
+
+        val player = runCatching {
+            buildExoPlayer(handleAudioFocus = false).apply {
+                volume = 0f
+                playWhenReady = false
+                addListener(standbyListener)
+                setMediaItem(buildMediaItem(track), 0L)
+                prepare()
             }
-            if (primaryPlayer !== player) return@launch
-            startTrackAtIndex(nextIdx, autoCrossfade = false)
-        }
+        }.getOrNull() ?: return
+
+        standbyPlayer = player
+        standbyIndex = nextIdx
+        standbyTrackId = track.id
+        standbyReady = false
     }
 
     /**
-     * Smooth crossfade that keeps [primaryPlayer]'s audioSessionId intact so DSP/equalizer apps
-     * and the live visualizer never drop out between songs.
+     * Smooth, clip-free crossfade using the already-buffered [standbyPlayer] so the playing
+     * outgoing track is never re-seeked or re-decoded.
      */
-    private fun crossfadeToIndex(nextIdx: Int, fadeDurationMs: Long) {
-        val current = primaryPlayer ?: run {
-            startTrackAtIndex(nextIdx, autoCrossfade = false)
-            return
-        }
-        val outgoingTrack = queueTracks.getOrNull(currentIndex) ?: run {
-            startTrackAtIndex(nextIdx, autoCrossfade = false)
-            return
-        }
-        val outgoingPos = current.currentPosition.coerceAtLeast(0L)
-        val outgoingVolume = current.volume.coerceIn(0f, 1f)
+    private fun beginCrossfadeSwap(nextIdx: Int, fadeDurationMs: Long) {
+        val outgoing = primaryPlayer ?: return
+        val incoming = standbyPlayer ?: return
+        val track = queueTracks.getOrNull(nextIdx) ?: return
+        if (!standbyReady || standbyIndex != nextIdx || standbyTrackId != track.id) return
 
+        val safeDuration = fadeDurationMs.coerceIn(MIN_CROSSFADE_MS, MAX_CROSSFADE_MS)
+        val outgoingStartVol = runCatching { outgoing.volume.coerceIn(0f, 1f) }.getOrDefault(1f)
+
+        fadeJob?.cancel()
         crossfadeJob?.cancel()
-        releaseFadingOutPlayer()
         isCrossfadeInFlight = true
 
-        // Spawn a transient player just to fade out the tail of the previous track.
-        val tailPlayer = runCatching {
-            ExoPlayer.Builder(appContext)
-                .setAudioAttributes(mediaAudioAttributes, /* handleAudioFocus = */ false)
-                .build()
-                .apply {
-                    setMediaItem(buildMediaItem(outgoingTrack))
-                    seekTo(outgoingPos)
-                    volume = outgoingVolume
-                    prepare()
-                    playWhenReady = true
-                }
-        }.getOrNull()
-        fadingOutPlayer = tailPlayer
+        // Start incoming silently while outgoing keeps playing uninterrupted.
+        runCatching {
+            incoming.volume = 0f
+            if (incoming.currentPosition > 100L) incoming.seekTo(0L)
+            incoming.playWhenReady = true
+        }
 
-        startTrackAtIndex(nextIdx, autoCrossfade = true)
-        current.volume = 0f
-        current.playWhenReady = true
-
-        val safeDuration = fadeDurationMs.coerceIn(1_500L, 6_500L)
-        val stepMs = 50L
-        val totalSteps = (safeDuration / stepMs).toInt().coerceAtLeast(10)
-
-        crossfadeJob = scope.launch(Dispatchers.Main) {
+        crossfadeJob = scope.launch(Dispatchers.Main.immediate) {
+            var promoted = false
             try {
-                for (step in 1..totalSteps) {
-                    val t = step.toFloat() / totalSteps.toFloat()
-                    val fadeIn = LocalMusicConstants.fadeCurve(t)
-                    val fadeOut = (1f - fadeIn) * outgoingVolume
-                    primaryPlayer?.volume = fadeIn
-                    fadingOutPlayer?.volume = fadeOut.coerceIn(0f, 1f)
-                    delay(stepMs)
+                // Allow AudioTrack warm-up so the blend starts smoothly without jumping mid-ramp.
+                val warmupStart = SystemClock.elapsedRealtime()
+                while (isActive && SystemClock.elapsedRealtime() - warmupStart < CROSSFADE_WARMUP_TIMEOUT_MS) {
+                    if (incoming.playbackState == Player.STATE_READY) break
+                    delay(FADE_FRAME_MS)
                 }
-                primaryPlayer?.volume = 1f
+
+                // Update visible metadata & artwork as the new song begins coming in.
+                currentIndex = nextIdx
+                _positionMs.value = 0L
+                _state.update {
+                    it.copy(
+                        hasLoadedTrack = true,
+                        queue = queueTracks,
+                        currentIndex = nextIdx,
+                        currentTrack = track,
+                        isPlaying = true,
+                        isBuffering = false,
+                        positionMs = 0L,
+                        durationMs = track.durationMs.coerceAtLeast(incoming.duration.coerceAtLeast(0L)),
+                        isShuffleEnabled = isShuffleEnabled,
+                        repeatMode = repeatMode,
+                    )
+                }
+                LocalMusicSessionRegistry.updateNowPlaying(
+                    title = track.title,
+                    artist = track.artist,
+                    playing = true,
+                )
+                LocalMusicPlaybackService.refreshNotification(appContext)
+                loadArtworkAsync(track)
+                persistSnapshot(explicitPositionMs = 0L)
+
+                val rampStart = SystemClock.elapsedRealtime()
+                while (isActive && isCrossfadeInFlight) {
+                    val elapsed = SystemClock.elapsedRealtime() - rampStart
+                    val t = (elapsed.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+                    val fadeIn = LocalMusicConstants.crossfadeGainIn(t)
+                    val fadeOut = LocalMusicConstants.crossfadeGainOut(t) * outgoingStartVol
+                    runCatching {
+                        outgoing.volume = fadeOut.coerceIn(0f, 1f)
+                        incoming.volume = fadeIn.coerceIn(0f, 1f)
+                    }
+                    if (t >= 1f) break
+                    delay(FADE_FRAME_MS)
+                }
+
+                if (!isActive || !isCrossfadeInFlight) return@launch
+
+                // Hold outgoing at silence briefly before releasing to prevent AudioTrack flush pops.
+                runCatching { outgoing.volume = 0f }
+                delay(SILENCE_HOLD_MS)
+
+                promoteStandbyToPrimary(outgoing = outgoing, incoming = incoming)
+                promoted = true
             } finally {
-                releaseFadingOutPlayer()
+                if (!promoted && isCrossfadeInFlight) {
+                    runCatching { primaryPlayer?.volume = 1f }
+                    releaseStandbyPlayer()
+                }
                 isCrossfadeInFlight = false
             }
         }
     }
 
+    private fun promoteStandbyToPrimary(outgoing: ExoPlayer, incoming: ExoPlayer) {
+        outgoing.removeListener(playerListener)
+        runCatching {
+            outgoing.setAudioAttributes(mediaAudioAttributes, false)
+            outgoing.stop()
+            outgoing.release()
+        }
+
+        incoming.removeListener(standbyListener)
+        incoming.addListener(playerListener)
+        runCatching {
+            incoming.volume = 1f
+            incoming.setAudioAttributes(mediaAudioAttributes, true)
+        }
+
+        primaryPlayer = incoming
+        standbyPlayer = null
+        standbyIndex = -1
+        standbyTrackId = null
+        standbyReady = false
+
+        runCatching { mediaSession?.setPlayer(incoming) }
+        syncAudioSessionId(incoming.audioSessionId)
+        val dur = incoming.duration.coerceAtLeast(0L)
+        if (dur > 0L) {
+            _state.update { it.copy(durationMs = dur, isPlaying = incoming.isPlaying || incoming.playWhenReady) }
+        }
+        startPositionTicker()
+        persistSnapshot()
+    }
+
     private fun playWithOptionalFade(player: ExoPlayer) {
         fadeJob?.cancel()
         if (!fadeOnPlayPause) {
-            player.volume = 1f
-            player.playWhenReady = true
+            runCatching {
+                player.volume = 1f
+                player.playWhenReady = true
+            }
             return
         }
-        player.volume = 0f
-        player.playWhenReady = true
+        runCatching {
+            player.volume = 0f
+            player.playWhenReady = true
+        }
         animatePrimaryVolume(from = 0f, to = 1f, durationMs = PLAY_FADE_MS)
     }
 
     private fun pauseWithOptionalFade(player: ExoPlayer) {
         fadeJob?.cancel()
         if (!fadeOnPlayPause || !player.isPlaying) {
-            player.volume = 1f
-            player.playWhenReady = false
-            return
-        }
-        fadeJob = scope.launch(Dispatchers.Main) {
-            val steps = 10
-            val startVol = runCatching { player.volume }.getOrDefault(1f)
-            val stepDelay = (PAUSE_FADE_MS / steps).coerceAtLeast(16L)
-            for (i in 1..steps) {
-                if (primaryPlayer !== player) return@launch
-                val factor = 1f - LocalMusicConstants.fadeCurve(i.toFloat() / steps)
-                runCatching { player.volume = (startVol * factor).coerceIn(0f, 1f) }
-                delay(stepDelay)
-            }
-            if (primaryPlayer !== player) return@launch
             runCatching {
                 player.playWhenReady = false
-                player.volume = 1f
             }
+            persistSnapshot()
+            return
+        }
+        fadeJob = scope.launch(Dispatchers.Main.immediate) {
+            val startVol = runCatching { player.volume.coerceIn(0f, 1f) }.getOrDefault(1f)
+            val startTime = SystemClock.elapsedRealtime()
+            while (isActive && primaryPlayer === player) {
+                val elapsed = SystemClock.elapsedRealtime() - startTime
+                val t = (elapsed.toFloat() / PAUSE_FADE_MS.toFloat()).coerceIn(0f, 1f)
+                val factor = 1f - LocalMusicConstants.fadeCurve(t)
+                runCatching { player.volume = (startVol * factor).coerceIn(0f, 1f) }
+                if (t >= 1f) break
+                delay(FADE_FRAME_MS)
+            }
+            if (primaryPlayer !== player) return@launch
+            runCatching { player.volume = 0f }
+            delay(SILENCE_HOLD_MS)
+            if (primaryPlayer !== player) return@launch
+            runCatching { player.playWhenReady = false }
+            updatePositionSnapshot()
+            persistSnapshot()
         }
     }
 
     private fun animatePrimaryVolume(from: Float, to: Float, durationMs: Long) {
         val player = primaryPlayer ?: return
         fadeJob?.cancel()
-        fadeJob = scope.launch(Dispatchers.Main) {
-            val steps = 12
-            val stepDelay = (durationMs / steps).coerceAtLeast(16L)
-            for (i in 1..steps) {
-                if (primaryPlayer !== player) return@launch
-                val curve = LocalMusicConstants.fadeCurve(i.toFloat() / steps)
+        fadeJob = scope.launch(Dispatchers.Main.immediate) {
+            val startTime = SystemClock.elapsedRealtime()
+            val safeDuration = durationMs.coerceAtLeast(16L)
+            while (isActive && primaryPlayer === player) {
+                val elapsed = SystemClock.elapsedRealtime() - startTime
+                val t = (elapsed.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+                val curve = LocalMusicConstants.fadeCurve(t)
                 runCatching { player.volume = (from + (to - from) * curve).coerceIn(0f, 1f) }
-                delay(stepDelay)
+                if (t >= 1f) break
+                delay(FADE_FRAME_MS)
             }
             if (primaryPlayer === player) {
                 runCatching { player.volume = to.coerceIn(0f, 1f) }
@@ -611,11 +877,14 @@ class LocalMusicController(
     private fun handleTrackEnded() {
         val nextIdx = resolveNextIndex(manualSkip = false)
         if (nextIdx != null) {
-            startTrackAtIndex(nextIdx, autoCrossfade = false)
+            pendingResumePositionMs = 0L
+            startTrackAtIndex(nextIdx, initialPositionMs = 0L, applyPlayFade = false)
         } else {
             _state.update { it.copy(isPlaying = false, positionMs = 0L) }
             _positionMs.value = 0L
+            pendingResumePositionMs = 0L
             stopPositionTicker()
+            persistSnapshot(explicitPositionMs = 0L)
         }
     }
 
@@ -668,7 +937,7 @@ class LocalMusicController(
 
     private fun startPositionTicker() {
         if (positionJob?.isActive == true) return
-        positionJob = scope.launch(Dispatchers.Main) {
+        positionJob = scope.launch(Dispatchers.Main.immediate) {
             while (isActive) {
                 val player = primaryPlayer ?: break
                 val pos = player.currentPosition.coerceAtLeast(0L)
@@ -679,15 +948,32 @@ class LocalMusicController(
                     _state.update { it.copy(durationMs = dur) }
                 }
 
-                // Trigger seamless crossfade before the end of the track when enabled.
+                val now = SystemClock.elapsedRealtime()
+                if (player.isPlaying && now - lastPersistedRealtimeMs >= PERIODIC_PERSIST_INTERVAL_MS) {
+                    persistSnapshot(explicitPositionMs = pos)
+                }
+
+                // Prebuffer silently ahead of the fade window, then swap roles cleanly when ready.
                 if (player.isPlaying && shouldUseCrossfade() && !isCrossfadeInFlight && dur > 0L) {
                     val fadeMs = (crossfadeSeconds * 1000L).coerceAtMost((dur * 0.45f).roundToLong())
                     val remaining = dur - pos
-                    if (fadeMs >= 1_500L && remaining in 400L..fadeMs) {
-                        val nextIdx = resolveNextIndex(manualSkip = false)
-                        if (nextIdx != null && nextIdx != currentIndex) {
-                            crossfadeToIndex(nextIdx, remaining)
+                    val nextIdx = resolveNextIndex(manualSkip = false)
+                    if (fadeMs >= MIN_CROSSFADE_MS && nextIdx != null && nextIdx != currentIndex) {
+                        if (standbyPlayer != null && standbyIndex != nextIdx) {
+                            releaseStandbyPlayer()
                         }
+                        if (remaining in (fadeMs + 100L)..(fadeMs + PREBUFFER_LEAD_MS)) {
+                            prebufferStandbyTrack(nextIdx)
+                        } else if (remaining in 150L..fadeMs) {
+                            if (standbyPlayer == null) {
+                                prebufferStandbyTrack(nextIdx)
+                            }
+                            if (standbyPlayer != null && standbyReady) {
+                                beginCrossfadeSwap(nextIdx, remaining.coerceAtMost(fadeMs))
+                            }
+                        }
+                    } else if (standbyPlayer != null) {
+                        releaseStandbyPlayer()
                     }
                 }
                 delay(POSITION_TICK_MS)
@@ -701,26 +987,55 @@ class LocalMusicController(
     }
 
     private fun updatePositionSnapshot() {
-        val pos = primaryPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        val pos = primaryPlayer?.currentPosition?.coerceAtLeast(0L) ?: pendingResumePositionMs.coerceAtLeast(0L)
         _positionMs.value = pos
         _state.update { it.copy(positionMs = pos) }
     }
 
-    private fun releaseFadingOutPlayer() {
-        fadingOutPlayer?.let { p ->
+    private fun persistSnapshot(explicitPositionMs: Long? = null) {
+        val track = queueTracks.getOrNull(currentIndex) ?: _state.value.currentTrack ?: return
+        val pos = (explicitPositionMs
+            ?: primaryPlayer?.currentPosition
+            ?: _positionMs.value).coerceAtLeast(0L)
+        lastPersistedRealtimeMs = SystemClock.elapsedRealtime()
+        playbackStore.save(
+            SavedLocalPlaybackState(
+                trackId = track.id,
+                trackUri = track.uriString,
+                positionMs = pos,
+                isShuffleEnabled = isShuffleEnabled,
+                repeatMode = repeatMode,
+                queueTrackIds = queueTracks.map { it.id },
+            ),
+        )
+    }
+
+    private fun cancelCrossfadeAndReleaseStandby() {
+        crossfadeJob?.cancel()
+        crossfadeJob = null
+        isCrossfadeInFlight = false
+        releaseStandbyPlayer()
+    }
+
+    private fun releaseStandbyPlayer() {
+        standbyPlayer?.let { p ->
+            p.removeListener(standbyListener)
             runCatching {
                 p.stop()
                 p.release()
             }
         }
-        fadingOutPlayer = null
+        standbyPlayer = null
+        standbyIndex = -1
+        standbyTrackId = null
+        standbyReady = false
     }
 
     private fun syncAudioSessionId(sessionId: Int) {
         val normalized = if (sessionId > 0) sessionId else 0
         if (_state.value.audioSessionId == normalized) return
         _state.update { it.copy(audioSessionId = normalized) }
-        onAudioSessionIdChanged(normalized)
+        onAudioSessionIdChanged?.invoke(normalized)
         if (_state.value.isPlaying && normalized > 0) {
             broadcastEffectSessionOpenIfNeeded()
         }
@@ -790,9 +1105,15 @@ class LocalMusicController(
 
     companion object {
         private const val MEDIA_SESSION_ID = "drivedeck_local_music_session"
-        private const val POSITION_TICK_MS = 250L
+        private const val POSITION_TICK_MS = 200L
+        private const val FADE_FRAME_MS = 16L
+        private const val SILENCE_HOLD_MS = 25L
         private const val PLAY_FADE_MS = 260L
         private const val PAUSE_FADE_MS = 240L
-        private const val SKIP_FADE_MS = 180L
+        private const val MIN_CROSSFADE_MS = 1_500L
+        private const val MAX_CROSSFADE_MS = 6_500L
+        private const val PREBUFFER_LEAD_MS = 3_500L
+        private const val CROSSFADE_WARMUP_TIMEOUT_MS = 240L
+        private const val PERIODIC_PERSIST_INTERVAL_MS = 3_000L
     }
 }

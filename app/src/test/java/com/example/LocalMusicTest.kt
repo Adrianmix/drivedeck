@@ -134,4 +134,102 @@ class LocalMusicTest {
         assertTrue(shadowService.isLastForegroundNotificationAttached || shadowService.isStoppedBySelf)
         controller.destroy()
     }
+
+    @Test
+    fun crossfadeGainsAreSmoothBoundedAndNeverClip() {
+        val steps = 20
+        for (i in 0..steps) {
+            val t = i.toFloat() / steps.toFloat()
+            val gainIn = LocalMusicConstants.crossfadeGainIn(t)
+            val gainOut = LocalMusicConstants.crossfadeGainOut(t)
+            assertTrue(gainIn in 0f..1f)
+            assertTrue(gainOut in 0f..1f)
+            assertEquals(1f, gainIn + gainOut, 0.0005f)
+        }
+        assertEquals(0f, LocalMusicConstants.crossfadeGainIn(0f), 0.0005f)
+        assertEquals(1f, LocalMusicConstants.crossfadeGainOut(0f), 0.0005f)
+        assertEquals(1f, LocalMusicConstants.crossfadeGainIn(1f), 0.0005f)
+        assertEquals(0f, LocalMusicConstants.crossfadeGainOut(1f), 0.0005f)
+    }
+
+    @Test
+    fun restoreQueueStateRestoresTrackQueuePositionAndModes() {
+        val library = listOf(
+            LocalTrack("a", "content://music/a", "A", "Art", "Alb", "/m", "m", 180_000L),
+            LocalTrack("b", "content://music/b", "B", "Art", "Alb", "/m", "m", 200_000L),
+            LocalTrack("c", "content://music/c", "C", "Art", "Alb", "/m", "m", 220_000L),
+        )
+        val saved = com.example.media.SavedLocalPlaybackState(
+            trackId = "b",
+            trackUri = "content://music/b",
+            positionMs = 84_500L,
+            isShuffleEnabled = true,
+            repeatMode = com.example.media.RepeatModeState.ALL,
+            queueTrackIds = listOf("c", "b", "a"),
+        )
+        val restored = LocalMusicConstants.restoreQueueState(library, saved)
+        assertEquals(listOf("c", "b", "a"), restored.queue.map { it.id })
+        assertEquals(1, restored.currentIndex)
+        assertEquals(84_500L, restored.positionMs)
+        assertTrue(restored.isShuffleEnabled)
+        assertEquals(com.example.media.RepeatModeState.ALL, restored.repeatMode)
+    }
+
+    @Test
+    fun restoreQueueStateFallsBackByUriAndHandlesMissingOrFinishedTrack() {
+        val library = listOf(
+            LocalTrack("1", "content://music/one", "One", "Art", "Alb", "/m", "m", 100_000L),
+            LocalTrack("2", "content://music/two", "Two", "Art", "Alb", "/m", "m", 100_000L),
+        )
+        val uriFallback = LocalMusicConstants.restoreQueueState(
+            library,
+            com.example.media.SavedLocalPlaybackState(
+                trackId = "changed_id",
+                trackUri = "content://music/two",
+                positionMs = 42_000L,
+            ),
+        )
+        assertEquals(1, uriFallback.currentIndex)
+        assertEquals(42_000L, uriFallback.positionMs)
+
+        val finishedTrack = LocalMusicConstants.restoreQueueState(
+            library,
+            com.example.media.SavedLocalPlaybackState(
+                trackId = "2",
+                trackUri = "content://music/two",
+                positionMs = 99_800L,
+            ),
+        )
+        assertEquals(1, finishedTrack.currentIndex)
+        assertEquals(0L, finishedTrack.positionMs)
+
+        val missingTrack = LocalMusicConstants.restoreQueueState(
+            library,
+            com.example.media.SavedLocalPlaybackState(
+                trackId = "deleted",
+                trackUri = "content://music/deleted",
+                positionMs = 55_000L,
+            ),
+        )
+        assertEquals(0, missingTrack.currentIndex)
+        assertEquals(0L, missingTrack.positionMs)
+    }
+
+    @Test
+    fun playbackStorePersistsAndRestoresState() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = com.example.media.LocalMusicPlaybackStore(context)
+        val saved = com.example.media.SavedLocalPlaybackState(
+            trackId = "42",
+            trackUri = "content://media/external/audio/media/42",
+            positionMs = 67_890L,
+            isShuffleEnabled = true,
+            repeatMode = com.example.media.RepeatModeState.ONE,
+            queueTrackIds = listOf("41", "42", "43"),
+        )
+        store.save(saved)
+        val loaded = store.load()
+        assertEquals(saved, loaded)
+    }
 }
+

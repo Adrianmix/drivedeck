@@ -220,11 +220,102 @@ object LocalMusicConstants {
     }
 
     /**
-     * Smooth equal-power-like curve (cosine S-curve) for pleasant audio fades and crossfades.
+     * Smooth cosine S-curve (0f..1f) with zero derivative at both endpoints (`f'(0) = f'(1) = 0`)
+     * for zipper-free audio fades.
      */
     fun fadeCurve(progress: Float): Float {
         val clamped = progress.coerceIn(0f, 1f)
         return (0.5 - 0.5 * kotlin.math.cos(clamped * Math.PI)).toFloat().coerceIn(0f, 1f)
+    }
+
+    /**
+     * Incoming track gain for crossfade. Paired with [crossfadeGainOut], the two gains always
+     * sum to exactly `1.0` so loud mastered tracks cannot hard-clip the Android audio mixer.
+     */
+    fun crossfadeGainIn(progress: Float): Float = fadeCurve(progress)
+
+    /**
+     * Outgoing track gain for crossfade (`1f - crossfadeGainIn(progress)`).
+     */
+    fun crossfadeGainOut(progress: Float): Float = (1f - fadeCurve(progress)).coerceIn(0f, 1f)
+
+    /**
+     * Restores the saved queue ordering, track index, and clamped playback position against a
+     * freshly scanned library. Falls back cleanly to track index `0` at `0 ms` only when the
+     * saved track no longer exists.
+     */
+    fun restoreQueueState(
+        libraryTracks: List<LocalTrack>,
+        saved: SavedLocalPlaybackState?,
+    ): RestoredLocalQueue {
+        if (libraryTracks.isEmpty()) {
+            return RestoredLocalQueue(
+                queue = emptyList(),
+                currentIndex = -1,
+                positionMs = 0L,
+                isShuffleEnabled = saved?.isShuffleEnabled ?: false,
+                repeatMode = saved?.repeatMode ?: RepeatModeState.NONE,
+            )
+        }
+        if (saved == null || (saved.trackId.isBlank() && saved.trackUri.isBlank())) {
+            return RestoredLocalQueue(
+                queue = libraryTracks,
+                currentIndex = 0,
+                positionMs = 0L,
+                isShuffleEnabled = saved?.isShuffleEnabled ?: false,
+                repeatMode = saved?.repeatMode ?: RepeatModeState.NONE,
+            )
+        }
+
+        val byId = libraryTracks.associateBy { it.id }
+        val restoredQueue = if (saved.queueTrackIds.isNotEmpty()) {
+            val matched = saved.queueTrackIds.mapNotNull { byId[it] }
+            if (matched.isNotEmpty()) matched else libraryTracks
+        } else {
+            libraryTracks
+        }
+
+        val matchById = saved.trackId.takeIf { it.isNotBlank() }?.let { id ->
+            restoredQueue.indexOfFirst { it.id == id }
+        }?.takeIf { it >= 0 }
+        val matchByUri = saved.trackUri.takeIf { it.isNotBlank() }?.let { uri ->
+            restoredQueue.indexOfFirst { it.uriString == uri }
+        }?.takeIf { it >= 0 }
+
+        var resolvedQueue = restoredQueue
+        var resolvedIndex = matchById ?: matchByUri
+
+        // If the saved queue didn't contain the track (e.g. library changed), search the full library.
+        if (resolvedIndex == null) {
+            val libMatch = saved.trackId.takeIf { it.isNotBlank() }?.let { id ->
+                libraryTracks.indexOfFirst { it.id == id }
+            }?.takeIf { it >= 0 } ?: saved.trackUri.takeIf { it.isNotBlank() }?.let { uri ->
+                libraryTracks.indexOfFirst { it.uriString == uri }
+            }?.takeIf { it >= 0 }
+            if (libMatch != null) {
+                resolvedQueue = libraryTracks
+                resolvedIndex = libMatch
+            }
+        }
+
+        val finalIndex = resolvedIndex ?: 0
+        val matchedTrack = resolvedQueue.getOrNull(finalIndex)
+        val rawPos = if (resolvedIndex != null) saved.positionMs.coerceAtLeast(0L) else 0L
+        val maxDuration = matchedTrack?.durationMs?.takeIf { it > 0L }
+        val clampedPos = if (maxDuration != null) {
+            // Avoid resuming at the exact EOF millisecond so Play restarts a finished song cleanly.
+            if (rawPos >= maxDuration - 1_000L) 0L else rawPos.coerceIn(0L, maxDuration)
+        } else {
+            rawPos
+        }
+
+        return RestoredLocalQueue(
+            queue = resolvedQueue,
+            currentIndex = finalIndex,
+            positionMs = clampedPos,
+            isShuffleEnabled = saved.isShuffleEnabled,
+            repeatMode = saved.repeatMode,
+        )
     }
 
     fun extractTitleFromFilename(filename: String): String {
@@ -232,3 +323,21 @@ object LocalMusicConstants {
         return withoutExt.replace('_', ' ').trim().ifEmpty { filename }
     }
 }
+
+data class SavedLocalPlaybackState(
+    val trackId: String = "",
+    val trackUri: String = "",
+    val positionMs: Long = 0L,
+    val isShuffleEnabled: Boolean = false,
+    val repeatMode: RepeatModeState = RepeatModeState.NONE,
+    val queueTrackIds: List<String> = emptyList(),
+)
+
+data class RestoredLocalQueue(
+    val queue: List<LocalTrack>,
+    val currentIndex: Int,
+    val positionMs: Long,
+    val isShuffleEnabled: Boolean,
+    val repeatMode: RepeatModeState,
+)
+

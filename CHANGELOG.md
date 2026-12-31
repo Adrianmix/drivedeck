@@ -4,6 +4,16 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.39] (versionCode 51) — 2026-12-30
+
+Makes the built-in **DriveDeck Music** player remember where you left off across restarts and play independently in the background, replaces the glitchy crossfade with a clip-free prebuffered blend (with no fade on manual skips), and fixes **Auto-Play on Start** for local music.
+
+### Fixed
+- **Remembers Last Song, Queue & Position (`LocalMusicPlaybackStore`):** Persists the active track ID/URI, queue order, playback position, shuffle, and repeat mode automatically while playing (every 3s), on pause, seek, track change, settings change, and car power-off/task removal. Resumes from the exact saved song and timestamp instead of resetting to track #1.
+- **Independent Background Playback (`LocalMusicRuntime`):** Moved `LocalMusicController` into a process-scoped runtime singleton so opening App Settings, changing themes, navigating launcher panels, or switching to other apps never stops music, kills the playback service, or resets the playlist.
+- **Glitch-Free Crossfade & Exact Fade Behavior (`LocalMusicController`):** Replaced the transient tail-player crossfade (which re-seeked the playing song and caused audio spikes, hiccups, and clips) with a dual-player **prebuffered standby role-swap** that waits for `STATE_READY` before blending on a smooth 60 Hz monotonic clock with non-clipping cosine S-curve gains (`gainIn + gainOut == 1.0`). Added a brief silence hold on pause to prevent AudioTrack flush pops, and ensured **manual track skips** (`Previous`, `Next`, selecting a track) switch immediately with **no fade or crossfade**.
+- **Auto-Play on Car Start & Bluetooth (`LauncherViewModel`):** Fixed the startup race where `autoPlayOnStart` checked the empty library before scanning finished and gave up. It now waits for the local library scan/restore (with retries for slow head-unit storage mounts), starts idempotently behind **Night Clock** if enabled, resumes from the saved position, and also supports the built-in player for **Bluetooth Auto-Play**.
+
 ## [3.38] (versionCode 50) — 2026-12-30
 
 Refines the **Playlist** and built-in **Music Panel** for faster, roomier car head-unit browsing with compact icon actions, a side-by-side two-pane Music Panel, album art thumbnails in lists, and a live USB removable storage music filter button.
