@@ -24,6 +24,8 @@ data class ShamsiDate(
         return "$day $monthName $year"
     }
 
+    fun weekdayPersian(): String = PERSIAN_WEEKDAYS[dayOfWeek].orEmpty()
+
     fun formatNumeric(): String =
         String.format(java.util.Locale.US, "%04d/%02d/%02d", year, month, day)
 

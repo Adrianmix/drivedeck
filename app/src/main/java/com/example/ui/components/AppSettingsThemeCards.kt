@@ -150,11 +150,15 @@ internal fun ThemesSettingsSection(
     nightClockStyle: NightClockStyle,
     nightClockConfig: NightClockConfig,
     openNightClockOnStart: Boolean,
+    showClockOnSpeedometer: Boolean = false,
+    dashboardClockStyle: NightClockStyle = NightClockStyle.DIGITAL_CLEAN,
     compactHeight: Boolean,
     onSelectDashboardTheme: (DashboardTheme) -> Unit,
     onSelectNightClockStyle: (NightClockStyle) -> Unit,
     onUpdateNightClockConfig: (NightClockConfig) -> Unit,
     onToggleOpenNightClockOnStart: (Boolean) -> Unit,
+    onToggleShowClockOnSpeedometer: (Boolean) -> Unit = {},
+    onSelectDashboardClockStyle: (NightClockStyle) -> Unit = {},
     onOpenNightClock: () -> Unit,
 ) {
     val autoColors = DriveDeckTheme.colors
@@ -270,6 +274,57 @@ internal fun ThemesSettingsSection(
                 onUpdateConfig = onUpdateNightClockConfig,
             )
         }
+
+        // Independent Dashboard Clock face picker (always uses active theme colors)
+        SettingsGroupCard(
+            title = stringResource(R.string.app_settings_dashboard_clock),
+            description = stringResource(R.string.app_settings_dashboard_clock_body),
+        ) {
+            SettingsRowItem(
+                icon = Icons.Rounded.Bedtime,
+                title = stringResource(R.string.app_settings_dashboard_clock_toggle),
+                subtitle = stringResource(R.string.app_settings_dashboard_clock_toggle_sub),
+            ) {
+                Switch(
+                    checked = showClockOnSpeedometer,
+                    onCheckedChange = onToggleShowClockOnSpeedometer,
+                    colors = driveDeckSwitchColors(),
+                    modifier = Modifier.testTag("settings_dashboard_clock_switch"),
+                )
+            }
+
+            SettingsHairlineDivider()
+
+            val styles = NightClockStyle.entries
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                styles.chunked(3).forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        row.forEach { style ->
+                            NightClockStyleCard(
+                                style = style,
+                                label = nightClockStyleLabel(style),
+                                selected = style == dashboardClockStyle,
+                                useThemeColors = true,
+                                testTagPrefix = "settings_dashboard_clock_style_",
+                                onClick = { onSelectDashboardClockStyle(style) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(3 - row.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -280,14 +335,17 @@ private fun NightClockStyleCard(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    useThemeColors: Boolean = false,
+    testTagPrefix: String = "settings_night_clock_style_",
 ) {
     val autoColors = DriveDeckTheme.colors
-    val palette = remember(style) { nightClockPaletteFor(style) }
+    val themePalette = if (useThemeColors) rememberDashboardClockPalette() else null
+    val palette = themePalette ?: remember(style) { nightClockPaletteFor(style) }
     val shape = RoundedCornerShape(14.dp)
     val borderColor by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primary else autoColors.cardBorder,
         animationSpec = tween(150),
-        label = "night_clock_style_border_${style.name}",
+        label = "${testTagPrefix}border_${style.name}",
     )
     val interaction = remember { MutableInteractionSource() }
 
@@ -305,7 +363,7 @@ private fun NightClockStyleCard(
                 onClick = onClick,
             )
             .padding(8.dp)
-            .testTag("settings_night_clock_style_${style.name.lowercase()}"),
+            .testTag("${testTagPrefix}${style.name.lowercase()}"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {

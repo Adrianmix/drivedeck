@@ -83,6 +83,25 @@ internal data class AboutCreditItem(
 
 internal val RECENT_RELEASE_HIGHLIGHTS: List<AboutReleaseHighlight> = listOf(
     AboutReleaseHighlight(
+        version = "3.45",
+        date = "2026-12-31",
+        bullets = listOf(
+            "Rebuilt all 6 Dashboard Clock faces natively so Flip Retro and digital clocks fit cleanly with no clipping",
+            "Moved Dashboard Clock toggle and 2×3 face picker into Settings → Themes (removed main-screen chip)",
+            "All Dashboard Clock faces now match the active DriveDeck theme palette uniformly",
+            "Added Show Shamsi Calendar Only toggle in Settings → System to hide the Gregorian date when Shamsi is enabled",
+        ),
+    ),
+    AboutReleaseHighlight(
+        version = "3.44",
+        date = "2026-12-31",
+        bullets = listOf(
+            "Tap the speedometer card to switch the whole panel to Clock, Date & Weather mode",
+            "Reuses all 6 Night Clock face styles with its own independent style selector chip",
+            "Shows live speed, Gregorian/Shamsi date, weather, and location — tap again to return to the gauge",
+        ),
+    ),
+    AboutReleaseHighlight(
         version = "3.43",
         date = "2026-12-30",
         bullets = listOf(

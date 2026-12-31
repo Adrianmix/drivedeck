@@ -1104,4 +1104,19 @@
     <string name="about_auto_check_updates">Auto-check updates</string>
     <string name="about_install_permission_needed">Allow DriveDeck to install updates, then tap Install</string>
     <string name="about_install_failed">Could not open Android installer</string>
+
+    <!-- v3.44 Speedometer Card Clock / Date / Weather Mode -->
+    <string name="cd_speedometer_switch_to_clock">Switch to clock, date, and weather</string>
+    <string name="cd_dashboard_clock_switch_to_speed">Switch back to speedometer</string>
+    <string name="cd_dashboard_clock_style_chip">Change clock face style: %1$s</string>
+    <string name="dashboard_clock_weather_unavailable">Weather unavailable</string>
+    <string name="dashboard_clock_weather_loading">Loading weather…</string>
+
+    <!-- v3.45 Dashboard Clock Settings & Shamsi-Only Option -->
+    <string name="app_settings_dashboard_clock">Dashboard Clock</string>
+    <string name="app_settings_dashboard_clock_body">Choose the face shown when you tap the main speedometer card (independent from Night Clock and always matched to your active theme)</string>
+    <string name="app_settings_dashboard_clock_toggle">Show Clock on Speedometer Card</string>
+    <string name="app_settings_dashboard_clock_toggle_sub">Same as tapping the speedometer on the home screen</string>
+    <string name="app_settings_shamsi_only">Show Shamsi Calendar Only</string>
+    <string name="app_settings_shamsi_only_body">Hide Gregorian date on the dashboard clock and Night Clock</string>
 </resources>

@@ -371,7 +371,7 @@ internal fun weatherConditionIcon(condition: WeatherCondition, isDay: Boolean): 
     }
 
 @Composable
-private fun weatherConditionLabel(condition: WeatherCondition): String = stringResource(
+internal fun weatherConditionLabel(condition: WeatherCondition): String = stringResource(
     when (condition) {
         WeatherCondition.CLEAR -> R.string.weather_clear
         WeatherCondition.PARTLY_CLOUDY -> R.string.weather_partly_cloudy

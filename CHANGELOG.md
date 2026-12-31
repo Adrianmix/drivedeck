@@ -4,6 +4,28 @@ All notable changes to **DriveDeck** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions correspond to `versionName` (`versionCode`) in `app/build.gradle.kts`.
 
+## [3.45] (versionCode 57) — 2026-12-31
+
+Fixes clipped **Dashboard Clock** faces on the main speedometer card, moves Dashboard Clock controls into **Settings → Themes**, unifies face colors with the active DriveDeck theme, and adds a **Show Shamsi Calendar Only** option.
+
+### Fixed
+- **Dashboard Clock Face Sizing (`SpeedometerClockFace`):** Replaced post-layout `graphicsLayer` scaling with dedicated responsive faces (`DashboardResponsiveClockFace`, `DashboardAnalogClock`, `DashboardFlipRetroClock`, `DashboardHudClock`, `DashboardFramedDigitalClock`) sized directly to the card pane constraints so every clock face fits cleanly with balanced padding and zero clipping.
+
+### Changed
+- **Dashboard Clock Settings (`AppSettingsThemeCards`, `AppSettingsOverlay`):** Removed the face-switcher chip from the main speedometer clock card and added a **Dashboard Clock** section under **Settings → Themes** with an independent mode toggle and 2×3 live preview face picker.
+- **Uniform Theme Palette (`SpeedometerClockFace`, `NightClockStyleCard`):** All 6 Dashboard Clock faces now strictly use the active DriveDeck theme colors via `rememberDashboardClockPalette()`, both on the dashboard card and in Settings previews.
+
+### Added
+- **Shamsi Calendar Only (`ShamsiDate`, `LauncherPreferences`, `SystemSettingsSection`):** Added a persisted `shamsiOnlyDate` toggle under **Shamsi Date** in **Settings → System** that hides the Gregorian weekday/date on both the Dashboard Clock card and Night Clock when Shamsi Date is active.
+
+## [3.44] (versionCode 56) — 2026-12-31
+
+Replaces tapping the main speedometer to toggle `km/h`/`mph` (still available in **Settings**) with a smooth full-card switch to **Clock, Date & Weather** mode using all 6 Night Clock styles independently.
+
+### Changed
+- **Speedometer Card Tap Mode (`SpeedometerCard`, `SpeedometerClockFace`):** Tapping the speedometer gauge now smoothly transitions the entire card between **Speedometer** and **Clock / Date / Weather** mode (tap anywhere on the clock face to return to the gauge). Keeps **Trip A/B**, **Journal**, and **Reset Trip** buttons working independently while in speedometer mode.
+- **Independent Dashboard Clock Style (`LauncherPreferences`, `LauncherViewModel`):** Added persisted `showClockOnSpeedometer` and `dashboardClockStyle` preferences completely separate from **Night Clock**, reusing all 6 clock face renderers (`Digital Clean`, `Analog Chrono`, `Analog Minimal`, `Flip Retro`, `Dash HUD`, `Night Red`) with theme-aware colors, Shamsi date support, live weather, and an inline style switcher chip.
+
 ## [3.43] (versionCode 55) — 2026-12-30
 
 Adds an automatic startup update checker with a floating new-version dashboard banner and built-in signed APK downloading and installation directly inside DriveDeck.

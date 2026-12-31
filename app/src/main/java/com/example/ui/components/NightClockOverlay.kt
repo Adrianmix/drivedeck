@@ -127,6 +127,7 @@ fun NightClockOverlay(
     clockStyle: NightClockStyle = NightClockStyle.DIGITAL_CLEAN,
     config: NightClockConfig = NightClockConfig(),
     showShamsiDate: Boolean = false,
+    shamsiOnlyDate: Boolean = false,
     mediaTitle: String = "",
     mediaArtist: String = "",
     mediaAlbumArt: ImageBitmap? = null,
@@ -577,12 +578,14 @@ fun NightClockOverlay(
 
                         if (hasBelowExtras) {
                             if (config.showDate && (formattedDate.isNotBlank() || shamsiText.isNotBlank())) {
+                                val showGregorian = !(showShamsiDate && shamsiOnlyDate && shamsiText.isNotBlank()) &&
+                                    formattedDate.isNotBlank()
                                 Spacer(modifier = Modifier.height(if (isAnalog) 4.dp else 8.dp))
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    if (formattedDate.isNotBlank()) {
+                                    if (showGregorian) {
                                         Text(
                                             text = formattedDate,
                                             style = TextStyle(
@@ -594,7 +597,7 @@ fun NightClockOverlay(
                                             maxLines = 1,
                                         )
                                     }
-                                    if (formattedDate.isNotBlank() && shamsiText.isNotBlank()) {
+                                    if (showGregorian && shamsiText.isNotBlank()) {
                                         Text(
                                             text = "·",
                                             style = TextStyle(fontSize = 15.sp),

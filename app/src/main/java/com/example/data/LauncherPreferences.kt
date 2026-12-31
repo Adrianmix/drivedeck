@@ -230,9 +230,12 @@ data class LauncherSettings(
     val visualizerColorMode: VisualizerColorMode = VisualizerColorMode.AUTO,
     val visualizerManualColorArgb: Long = LauncherPreferences.DEFAULT_VISUALIZER_MANUAL_COLOR_ARGB,
     val nightClockStyle: NightClockStyle = NightClockStyle.DIGITAL_CLEAN,
+    val showClockOnSpeedometer: Boolean = false,
+    val dashboardClockStyle: NightClockStyle = NightClockStyle.DIGITAL_CLEAN,
     val openNightClockOnStart: Boolean = false,
     val nightClockConfig: NightClockConfig = NightClockConfig(),
     val showShamsiDate: Boolean = false,
+    val shamsiOnlyDate: Boolean = false,
     val autoSunsetTheme: Boolean = false,
     val autoShowNavCard: Boolean = true,
     val showMapModule: Boolean = false,
@@ -297,9 +300,12 @@ class LauncherPreferences(private val context: Context) {
         val VISUALIZER_COLOR_MODE = stringPreferencesKey("visualizer_color_mode")
         val VISUALIZER_MANUAL_COLOR = longPreferencesKey("visualizer_manual_color_argb")
         val NIGHT_CLOCK_STYLE = stringPreferencesKey("night_clock_style")
+        val SHOW_CLOCK_ON_SPEEDOMETER = booleanPreferencesKey("show_clock_on_speedometer")
+        val DASHBOARD_CLOCK_STYLE = stringPreferencesKey("dashboard_clock_style")
         val OPEN_NIGHT_CLOCK_ON_START = booleanPreferencesKey("open_night_clock_on_start")
         val NIGHT_CLOCK_CONFIG_JSON = stringPreferencesKey("night_clock_config_json")
         val SHOW_SHAMSI_DATE = booleanPreferencesKey("show_shamsi_date")
+        val SHAMSI_ONLY_DATE = booleanPreferencesKey("shamsi_only_date")
         val HOME_SHAMSI_DATE = booleanPreferencesKey("home_shamsi_date")
         val AUTO_SUNSET_THEME = booleanPreferencesKey("auto_sunset_theme")
         val AUTO_SHOW_NAV_CARD = booleanPreferencesKey("auto_show_nav_card")
@@ -373,12 +379,15 @@ class LauncherPreferences(private val context: Context) {
             ?.takeIf { it != 0L }
             ?: DEFAULT_VISUALIZER_MANUAL_COLOR_ARGB
         val nightClockStyle = decodeNightClockStyle(prefs[Keys.NIGHT_CLOCK_STYLE])
+        val showClockOnSpeedometer = prefs[Keys.SHOW_CLOCK_ON_SPEEDOMETER] ?: false
+        val dashboardClockStyle = decodeNightClockStyle(prefs[Keys.DASHBOARD_CLOCK_STYLE])
         val openNightClockOnStart = prefs[Keys.OPEN_NIGHT_CLOCK_ON_START] ?: false
         val nightClockConfig = decodeNightClockConfig(prefs[Keys.NIGHT_CLOCK_CONFIG_JSON])
         // Unified Shamsi date toggle; fall back to legacy home_shamsi_date if previously enabled.
         val showShamsiDate = prefs[Keys.SHOW_SHAMSI_DATE]
             ?: prefs[Keys.HOME_SHAMSI_DATE]
             ?: false
+        val shamsiOnlyDate = prefs[Keys.SHAMSI_ONLY_DATE] ?: false
         val autoSunset = prefs[Keys.AUTO_SUNSET_THEME] ?: false
         val autoShowNav = prefs[Keys.AUTO_SHOW_NAV_CARD] ?: true
         val showMapModule = prefs[Keys.SHOW_MAP_MODULE] ?: false
@@ -420,9 +429,12 @@ class LauncherPreferences(private val context: Context) {
             visualizerColorMode = visualizerColorMode,
             visualizerManualColorArgb = visualizerManualColor,
             nightClockStyle = nightClockStyle,
+            showClockOnSpeedometer = showClockOnSpeedometer,
+            dashboardClockStyle = dashboardClockStyle,
             openNightClockOnStart = openNightClockOnStart,
             nightClockConfig = nightClockConfig,
             showShamsiDate = showShamsiDate,
+            shamsiOnlyDate = shamsiOnlyDate,
             autoSunsetTheme = autoSunset,
             autoShowNavCard = autoShowNav,
             showMapModule = showMapModule,
@@ -600,6 +612,18 @@ class LauncherPreferences(private val context: Context) {
         }
     }
 
+    suspend fun setShowClockOnSpeedometer(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.SHOW_CLOCK_ON_SPEEDOMETER] = enabled
+        }
+    }
+
+    suspend fun setDashboardClockStyle(style: NightClockStyle) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.DASHBOARD_CLOCK_STYLE] = style.name
+        }
+    }
+
     suspend fun setSpeedometerStyle(style: SpeedometerStyle) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.SPEEDOMETER_STYLE] = style.name
@@ -626,6 +650,12 @@ class LauncherPreferences(private val context: Context) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.SHOW_SHAMSI_DATE] = enabled
             prefs[Keys.HOME_SHAMSI_DATE] = enabled
+        }
+    }
+
+    suspend fun setShamsiOnlyDate(enabled: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            prefs[Keys.SHAMSI_ONLY_DATE] = enabled
         }
     }
 
@@ -817,9 +847,12 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.VISUALIZER_COLOR_MODE] = parsed.visualizerColorMode.name
             prefs[Keys.VISUALIZER_MANUAL_COLOR] = parsed.visualizerManualColorArgb
             prefs[Keys.NIGHT_CLOCK_STYLE] = parsed.nightClockStyle.name
+            prefs[Keys.SHOW_CLOCK_ON_SPEEDOMETER] = parsed.showClockOnSpeedometer
+            prefs[Keys.DASHBOARD_CLOCK_STYLE] = parsed.dashboardClockStyle.name
             prefs[Keys.OPEN_NIGHT_CLOCK_ON_START] = parsed.openNightClockOnStart
             prefs[Keys.NIGHT_CLOCK_CONFIG_JSON] = encodeNightClockConfig(parsed.nightClockConfig)
             prefs[Keys.SHOW_SHAMSI_DATE] = parsed.showShamsiDate
+            prefs[Keys.SHAMSI_ONLY_DATE] = parsed.shamsiOnlyDate
             prefs[Keys.HOME_SHAMSI_DATE] = parsed.showShamsiDate
             prefs[Keys.AUTO_SUNSET_THEME] = parsed.autoSunsetTheme
             prefs[Keys.AUTO_SHOW_NAV_CARD] = parsed.autoShowNavCard
@@ -874,9 +907,12 @@ class LauncherPreferences(private val context: Context) {
             prefs[Keys.VISUALIZER_COLOR_MODE] = d.visualizerColorMode.name
             prefs[Keys.VISUALIZER_MANUAL_COLOR] = d.visualizerManualColorArgb
             prefs[Keys.NIGHT_CLOCK_STYLE] = d.nightClockStyle.name
+            prefs[Keys.SHOW_CLOCK_ON_SPEEDOMETER] = d.showClockOnSpeedometer
+            prefs[Keys.DASHBOARD_CLOCK_STYLE] = d.dashboardClockStyle.name
             prefs[Keys.OPEN_NIGHT_CLOCK_ON_START] = d.openNightClockOnStart
             prefs[Keys.NIGHT_CLOCK_CONFIG_JSON] = encodeNightClockConfig(d.nightClockConfig)
             prefs[Keys.SHOW_SHAMSI_DATE] = d.showShamsiDate
+            prefs[Keys.SHAMSI_ONLY_DATE] = d.shamsiOnlyDate
             prefs[Keys.HOME_SHAMSI_DATE] = d.showShamsiDate
             prefs[Keys.AUTO_SUNSET_THEME] = d.autoSunsetTheme
             prefs[Keys.AUTO_SHOW_NAV_CARD] = d.autoShowNavCard
@@ -1109,9 +1145,12 @@ class LauncherPreferences(private val context: Context) {
             put("visualizerColorMode", s.visualizerColorMode.name)
             put("visualizerManualColorArgb", s.visualizerManualColorArgb)
             put("nightClockStyle", s.nightClockStyle.name)
+            put("showClockOnSpeedometer", s.showClockOnSpeedometer)
+            put("dashboardClockStyle", s.dashboardClockStyle.name)
             put("openNightClockOnStart", s.openNightClockOnStart)
             put("nightClockConfig", JSONObject(encodeNightClockConfig(s.nightClockConfig)))
             put("showShamsiDate", s.showShamsiDate)
+            put("shamsiOnlyDate", s.shamsiOnlyDate)
             put("autoSunsetTheme", s.autoSunsetTheme)
             put("autoShowNavCard", s.autoShowNavCard)
             put("showMapModule", s.showMapModule)
@@ -1174,11 +1213,14 @@ class LauncherPreferences(private val context: Context) {
                     visualizerManualColorArgb = obj.optLong("visualizerManualColorArgb", d.visualizerManualColorArgb)
                         .takeIf { it != 0L } ?: d.visualizerManualColorArgb,
                     nightClockStyle = decodeNightClockStyle(obj.optString("nightClockStyle")),
+                    showClockOnSpeedometer = obj.optBoolean("showClockOnSpeedometer", d.showClockOnSpeedometer),
+                    dashboardClockStyle = decodeNightClockStyle(obj.optString("dashboardClockStyle")),
                     openNightClockOnStart = obj.optBoolean("openNightClockOnStart", d.openNightClockOnStart),
                     nightClockConfig = obj.optJSONObject("nightClockConfig")
                         ?.let { decodeNightClockConfig(it.toString()) }
                         ?: decodeNightClockConfig(obj.optString("nightClockConfig")),
                     showShamsiDate = obj.optBoolean("showShamsiDate", obj.optBoolean("homeShamsiDate", d.showShamsiDate)),
+                    shamsiOnlyDate = obj.optBoolean("shamsiOnlyDate", d.shamsiOnlyDate),
                     autoSunsetTheme = obj.optBoolean("autoSunsetTheme", d.autoSunsetTheme),
                     autoShowNavCard = obj.optBoolean("autoShowNavCard", d.autoShowNavCard),
                     showMapModule = obj.optBoolean("showMapModule", d.showMapModule),

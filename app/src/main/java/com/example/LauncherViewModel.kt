@@ -1001,6 +1001,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun toggleSpeedometerClockMode() {
+        viewModelScope.launch {
+            val next = !uiState.value.settings.showClockOnSpeedometer
+            preferences.setShowClockOnSpeedometer(next)
+        }
+    }
+
+    fun setDashboardClockStyle(style: NightClockStyle) {
+        viewModelScope.launch {
+            preferences.setDashboardClockStyle(style)
+        }
+    }
+
     fun setSpeedometerStyle(style: SpeedometerStyle) {
         viewModelScope.launch {
             preferences.setSpeedometerStyle(style)
@@ -1022,6 +1035,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setShowShamsiDate(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setShowShamsiDate(enabled)
+        }
+    }
+
+    fun setShamsiOnlyDate(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setShamsiOnlyDate(enabled)
         }
     }
 

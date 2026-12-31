@@ -1381,6 +1381,7 @@ internal fun SystemSettingsSection(
     launchOnBoot: Boolean,
     keepScreenOn: Boolean,
     showShamsiDate: Boolean,
+    shamsiOnlyDate: Boolean = false,
     performanceMode: PerformanceMode,
     offlineCities: List<com.example.system.OfflineCityPack>,
     offlineWeatherCache: com.example.system.OfflineWeatherCache,
@@ -1391,6 +1392,7 @@ internal fun SystemSettingsSection(
     onToggleLaunchOnBoot: (Boolean) -> Unit,
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onToggleShowShamsiDate: (Boolean) -> Unit,
+    onToggleShamsiOnlyDate: (Boolean) -> Unit = {},
     onSelectPerformanceMode: (PerformanceMode) -> Unit,
     onChangeNavigationApp: () -> Unit,
     onChangeDefaultMusicApp: () -> Unit,
@@ -1547,6 +1549,24 @@ internal fun SystemSettingsSection(
                     colors = driveDeckSwitchColors(),
                     modifier = Modifier.testTag("settings_shamsi_date_switch"),
                 )
+            }
+
+            androidx.compose.animation.AnimatedVisibility(visible = showShamsiDate) {
+                Column {
+                    SettingsHairlineDivider()
+                    SettingsRowItem(
+                        icon = Icons.Rounded.CalendarMonth,
+                        title = stringResource(R.string.app_settings_shamsi_only),
+                        subtitle = stringResource(R.string.app_settings_shamsi_only_body),
+                    ) {
+                        Switch(
+                            checked = shamsiOnlyDate,
+                            onCheckedChange = onToggleShamsiOnlyDate,
+                            colors = driveDeckSwitchColors(),
+                            modifier = Modifier.testTag("settings_shamsi_only_switch"),
+                        )
+                    }
+                }
             }
 
             SettingsHairlineDivider()

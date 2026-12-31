@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -9,6 +10,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -82,12 +88,14 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.ActiveTrip
+import com.example.data.NightClockStyle
 import com.example.data.SpeedUnit
 import com.example.data.SpeedometerStyle
 import com.example.system.GpsStatus
 import com.example.system.LocationSpeedState
 import com.example.system.SpeedLimitAlert
 import com.example.system.SpeedometerTracker
+import com.example.system.WeatherState
 import com.example.ui.theme.AutomotiveColors
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.DriveDeckTheme
@@ -116,7 +124,13 @@ fun SpeedometerCard(
     speedometerStyle: SpeedometerStyle = SpeedometerStyle.ARC_CLASSIC,
     speedLimitValue: Int,
     streetName: String,
-    onToggleUnit: () -> Unit,
+    weather: WeatherState = WeatherState(),
+    use24HourClock: Boolean = false,
+    showShamsiDate: Boolean = false,
+    shamsiOnlyDate: Boolean = false,
+    showClockMode: Boolean = false,
+    dashboardClockStyle: NightClockStyle = NightClockStyle.DIGITAL_CLEAN,
+    onToggleClockMode: () -> Unit = {},
     onSwitchTrip: (ActiveTrip) -> Unit,
     onOpenJournal: () -> Unit,
     onResetTrip: () -> Unit,
@@ -153,6 +167,7 @@ fun SpeedometerCard(
             "$baseGaugeCd ${stringResource(R.string.cd_speedometer_over_limit, speedLimitValue, unitLabel)}"
         SpeedLimitAlert.NONE -> baseGaugeCd
     }
+    val contextSwitchClockCd = stringResource(R.string.cd_speedometer_switch_to_clock)
 
     val targetFraction = (displaySpeed.toFloat() / maxScale).coerceIn(0f, 1f)
     val animatedFraction by animateFloatAsState(
@@ -306,7 +321,29 @@ fun SpeedometerCard(
         val compactHeight = containerHeight < 235.dp
         val tightHeight = containerHeight < 200.dp
 
-        if (wideLayout) {
+        AnimatedContent(
+            targetState = showClockMode,
+            transitionSpec = {
+                (fadeIn(tween(220)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220)))
+                    .togetherWith(fadeOut(tween(170)) + scaleOut(targetScale = 0.96f, animationSpec = tween(170)))
+            },
+            label = "speedometer_clock_mode",
+            modifier = Modifier.fillMaxSize(),
+        ) { isClockMode ->
+            if (isClockMode) {
+                SpeedometerClockFace(
+                    clockStyle = dashboardClockStyle,
+                    use24HourClock = use24HourClock,
+                    showShamsiDate = showShamsiDate,
+                    shamsiOnlyDate = shamsiOnlyDate,
+                    weather = weather,
+                    speedUnit = speedUnit,
+                    displaySpeed = displaySpeed,
+                    unitLabel = unitLabel,
+                    streetName = streetName,
+                    onSwitchToSpeedometer = onToggleClockMode,
+                )
+            } else if (wideLayout) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -341,9 +378,11 @@ fun SpeedometerCard(
                         .clickable(
                             interactionSource = gaugeInteraction,
                             indication = ripple(bounded = true),
-                            onClick = onToggleUnit,
+                            onClick = onToggleClockMode,
                         )
-                        .semantics(mergeDescendants = true) { contentDescription = gaugeCd },
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = "$gaugeCd. ${contextSwitchClockCd}"
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
@@ -552,9 +591,11 @@ fun SpeedometerCard(
                             .clickable(
                                 interactionSource = gaugeInteraction,
                                 indication = ripple(bounded = true),
-                                onClick = onToggleUnit,
+                                onClick = onToggleClockMode,
                             )
-                            .semantics(mergeDescendants = true) { contentDescription = gaugeCd },
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = "$gaugeCd. ${contextSwitchClockCd}"
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         SpeedGaugeDial(
@@ -598,6 +639,7 @@ fun SpeedometerCard(
                     }
                 }
             }
+        }
         }
     }
 }
