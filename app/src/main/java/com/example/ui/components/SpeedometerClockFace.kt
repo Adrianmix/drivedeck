@@ -677,48 +677,52 @@ private fun DashboardFlipRetroClock(
     palette: NightClockPalette,
 ) {
     val hasAmPm = amPmText.isNotBlank()
-    val gap = 6.dp
-    val colonSlot = 12.dp
-    val amPmReserve = if (hasAmPm) 24.dp else 0.dp
-    val tileW = ((maxWidth - colonSlot - (gap * 2) - amPmReserve) / 2f).coerceIn(44.dp, 112.dp)
-    val tileH = min(maxHeight * 0.78f, tileW * 1.18f).coerceIn(54.dp, 132.dp)
-    val fontSp = (min(tileW * 0.56f, tileH * 0.52f).value).coerceIn(22f, 60f)
+    val gap = 8.dp
+    val colonSlot = 10.dp
+    val amPmReserveH = if (hasAmPm) 22.dp else 0.dp
+    val usableHeight = (maxHeight - amPmReserveH).coerceAtLeast(48.dp)
+    val tileW = ((maxWidth - colonSlot - (gap * 2) - 4.dp) / 2f).coerceIn(44.dp, 118.dp)
+    val tileH = min(usableHeight * 0.86f, tileW * 1.18f).coerceIn(52.dp, 134.dp)
+    val fontSp = (min(tileW * 0.56f, tileH * 0.52f).value).coerceIn(22f, 62f)
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(gap),
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.testTag("dashboard_clock_time"),
         ) {
-            DashboardFlipTile(value = hourText, width = tileW, height = tileH, fontSp = fontSp, palette = palette)
-            Column(verticalArrangement = Arrangement.spacedBy((tileH * 0.12f).coerceIn(6.dp, 14.dp))) {
-                Box(
-                    modifier = Modifier
-                        .size((tileW * 0.08f).coerceIn(5.dp, 8.dp))
-                        .clip(RoundedCornerShape(50))
-                        .background(palette.accent),
-                )
-                Box(
-                    modifier = Modifier
-                        .size((tileW * 0.08f).coerceIn(5.dp, 8.dp))
-                        .clip(RoundedCornerShape(50))
-                        .background(palette.accent),
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                DashboardFlipTile(value = hourText, width = tileW, height = tileH, fontSp = fontSp, palette = palette)
+                Column(verticalArrangement = Arrangement.spacedBy((tileH * 0.14f).coerceIn(6.dp, 14.dp))) {
+                    Box(
+                        modifier = Modifier
+                            .size((tileW * 0.085f).coerceIn(5.dp, 8.dp))
+                            .clip(RoundedCornerShape(50))
+                            .background(palette.accent),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size((tileW * 0.085f).coerceIn(5.dp, 8.dp))
+                            .clip(RoundedCornerShape(50))
+                            .background(palette.accent),
+                    )
+                }
+                DashboardFlipTile(value = minuteText, width = tileW, height = tileH, fontSp = fontSp, palette = palette)
             }
-            DashboardFlipTile(value = minuteText, width = tileW, height = tileH, fontSp = fontSp, palette = palette)
             if (hasAmPm) {
                 Text(
                     text = amPmText,
                     style = TextStyle(
                         fontFamily = DisplayFontFamily,
-                        fontSize = (fontSp * 0.25f).coerceIn(10f, 15f).sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.2.sp,
                     ),
                     color = palette.secondaryText,
                     maxLines = 1,
-                    modifier = Modifier
-                        .align(Alignment.Bottom)
-                        .padding(bottom = 6.dp),
                 )
             }
         }
